@@ -11407,7 +11407,7 @@ mod errand_tests {
             let root = tempfile::tempdir().unwrap();
             let piper = fake_piper(root.path());
             let mut placement = mid_talk();
-            placement.placement = Some(crate::domain::PlacementBrief { age: None, closing: false });
+            placement.placement = Some(crate::domain::PlacementBrief { age: None, closing: false, returning: false });
             let mut closing = mid_talk();
             closing.turn = FREE_TOPIC_TURNS - 1;
             let mut last = mid_talk();
