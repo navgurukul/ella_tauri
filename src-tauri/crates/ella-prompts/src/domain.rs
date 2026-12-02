@@ -80,3 +80,11 @@ pub struct Focus {
     /// The skill's name, as the recap and Home give it: "Present perfect".
     pub label: String,
 }
+
+/// A skill a finished talk is judged against: its progress key and what it
+/// says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scorable {
+    pub key: String,
+    pub text: String,
+}

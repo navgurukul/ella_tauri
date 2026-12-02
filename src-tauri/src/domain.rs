@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-pub use ella_prompts::domain::{Focus, Message, Pitch, Speaker, Topic};
+pub use ella_prompts::domain::{Focus, Message, Pitch, Scorable, Speaker, Topic};
 
 /// The one learner on this laptop. There is only ever one, so there is no id
 /// to carry: every session on the laptop is theirs.
@@ -471,14 +471,6 @@ pub struct PlacementReading {
     pub level: String,
     /// One warm sentence to end on, when the model wrote a usable one.
     pub closing: Option<String>,
-}
-
-/// A skill a finished talk is judged against: its progress key and what it
-/// says.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Scorable {
-    pub key: String,
-    pub text: String,
 }
 
 /// The learner's answers with their grammar mistakes fixed, as a judge wrote
