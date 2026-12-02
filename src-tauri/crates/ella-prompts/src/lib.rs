@@ -12,3 +12,4 @@ pub mod curriculum;
 pub mod skill_forms;
 pub mod domain;
 pub mod topics;
+pub mod lesson_prompt;
