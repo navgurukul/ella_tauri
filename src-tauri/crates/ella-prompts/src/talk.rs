@@ -61,6 +61,19 @@ pub fn scene_for(topic_id: &str) -> Scene {
 /// the conversation winds down instead of asking one more question forever.
 pub const FREE_TOPIC_TURNS: u32 = 6;
 
+/// The free-talk reply length and question complexity for each CEFR level.
+pub fn cefr_guidance(level: &str) -> &'static str {
+    match level {
+        "A0" => "At A0, keep the complete reply, including its final question, to at most 12 words. Use common words and present tense. Ask one simple yes/no question or one question with two choices. ",
+        "A1" => "At A1, keep the complete reply, including its final question, to at most 15 words. Use simple present or simple past. Ask one simple yes/no, what, where or who question, or offer two choices. ",
+        "A2" => "At A2, keep the complete reply, including its final question, to at most 20 words. Ask one simple what, where, when or who question, or offer two choices. Avoid double or nested questions. ",
+        "B1" => "At B1, keep the complete reply, including its final question, to at most 25 words. You may ask why or how questions, invite a short story, or ask for an opinion with a reason. ",
+        "B2" => "At B2, keep the complete reply, including its final question, to at most 30 words. Use open questions and invite opinions, reasons, comparisons or simple hypotheticals. ",
+        "C1" => "At C1, keep the complete reply, including its final question, to at most 30 words. Ask nuanced questions that invite the learner to weigh perspectives, explore hypotheticals or discuss ideas beyond their own life. ",
+        _ => "Use everyday words at the learner's level or a shade above, and keep each sentence under about twelve words. ",
+    }
+}
+
 /// A free conversation's instructions for its topic, the same for every talk
 /// on the topic at the learner's level, which llama.cpp keeps on disk between
 /// talks and between launches: a talk on a topic done before only evaluates
@@ -103,7 +116,7 @@ pub fn ella_topic_prompt(learner_name: &str, topic_id: &str, topic_label: &str, 
          nothing after the question. Say it the way a person says it out loud, in whole \
          sentences — never a bare word, a bare number, or a fragment on its own. Use \
          everyday words pitched at their level or a shade above, and keep each sentence \
-         under about twelve words. Answer the \
+         under about twelve words. {cefr_guidance}Answer the \
          thing they actually said: put it back to them in your own words before you ask \
          anything new. Before asking another question, assess whether the learner \
          has responded to your previous question: unanswered, partially answered, \
@@ -153,6 +166,7 @@ pub fn ella_topic_prompt(learner_name: &str, topic_id: &str, topic_label: &str, 
          \"you're hot\"). Treat a new way of saying one of these the same as the \
          examples themselves — the exact words are never the point, what they are \
          asking for or saying to you is.",
+        cefr_guidance = cefr_guidance(level),
         role = scene.role,
         owns = scene.owns,
         draw_out = scene.draw_out,
