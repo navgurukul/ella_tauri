@@ -1,0 +1,13 @@
+[package]
+name = "ella-prompts"
+version = "0.1.0"
+description = "What Ella asks the cloud's model, built without the app, so the desktop app and the prompt playground share one copy"
+authors = ["NavGurukul"]
+edition = "2021"
+publish = false
+
+[dependencies]
+# No `clock`: the calendar is the app's to read.
+chrono = { version = "0.4", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,5 +1,5 @@
 pub mod application;
-pub mod curriculum;
+pub use ella_prompts::curriculum;
 pub mod domain;
 pub mod error;
 pub mod infrastructure;
@@ -11,7 +11,7 @@ pub mod placement_recheck;
 pub mod notes;
 pub mod progress;
 mod setup;
-pub mod skill_forms;
+pub use ella_prompts::skill_forms;
 mod telemetry;
 mod telemetry_policy;
 mod telemetry_queue;

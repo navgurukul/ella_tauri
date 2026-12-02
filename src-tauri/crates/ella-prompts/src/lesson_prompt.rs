@@ -418,6 +418,35 @@ pub fn pacing(answers: u32, uses: usize, short: bool) -> Pacing {
     }
 }
 
+/// What this turn of a lesson must do: `pacing`, from the learner's answers
+/// in `messages` and their latest, `latest`, and Ella's judgement of the
+/// earlier ones (`judged`, by message id).
+pub fn turn_pacing(messages: &[Message], judged: &HashMap<String, bool>, latest: &str) -> Pacing {
+    let earlier: Vec<&Message> = messages
+        .iter()
+        .filter(|message| message.speaker == Speaker::Learner)
+        .collect();
+    let uses = earlier
+        .iter()
+        .filter(|answer| judged.get(&answer.id) == Some(&true))
+        .count();
+    let short = earlier.last().is_some_and(|before| very_short(&before.content)) && very_short(latest);
+    pacing(earlier.len() as u32 + 1, uses, short)
+}
+
+/// Everything the cloud's model is asked for a lesson's reply: its
+/// instructions, the lesson so far, and this turn's note (`turn_pacing`) just
+/// before the learner's latest answer.
+pub fn cloud_messages(ask: &LessonAsk, messages: &[Message], judged: &HashMap<String, bool>, latest: &str) -> Vec<Value> {
+    let mut chat = vec![json!({"role": "system", "content": system_prompt(ask)})];
+    chat.extend(history(messages, judged, latest));
+    chat.insert(
+        chat.len() - 1,
+        json!({"role": "system", "content": turn_pacing(messages, judged, latest).note}),
+    );
+    chat
+}
+
 /// Whether an answer is a word or two in the laptop's lesson, contractions
 /// written out: "I'm reading." is a whole sentence of three.
 pub fn laptop_short(answer: &str) -> bool {

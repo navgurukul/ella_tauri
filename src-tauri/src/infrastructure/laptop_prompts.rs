@@ -191,7 +191,8 @@ pub(super) fn chore_prompt(learner_name: &str, context: &ChoreContext) -> String
 
 #[cfg(test)]
 mod tests {
-    use super::super::{chore_system_prompt, ella_topic_prompt};
+    use super::super::chore_system_prompt;
+    use ella_prompts::talk::ella_topic_prompt;
     use super::*;
     use crate::domain::{find_character, find_chore, LedgerTurn, WinCondition};
 

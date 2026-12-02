@@ -1,5 +1,5 @@
 {
-  "_source": "Ella Mobile's topics (supabase/functions/ella/catalog.ts and topics.ts, as of f7c564a): the design's eleven, then twelve for each level, word for word, except that the desktop's seven keep their ids, openers and scenes, and an opener that would follow the greeting badly is the desktop's own. Each topic's subject and scene are the desktop's, for the instructions its language model is given (src-tauri/src/infrastructure/engines.rs). Read by the Rust backend (src-tauri/src/topics.rs) and the browser preview (src/lib/topics.ts).",
+  "_source": "Ella Mobile's topics (supabase/functions/ella/catalog.ts and topics.ts, as of f7c564a): the design's eleven, then twelve for each level, word for word, except that the desktop's seven keep their ids, openers and scenes, and an opener that would follow the greeting badly is the desktop's own. Each topic's subject and scene are the desktop's, for the instructions its language model is given (src-tauri/crates/ella-prompts/src/talk.rs). Read by the Rust backend (src-tauri/crates/ella-prompts/src/topics.rs) and the browser preview (src/lib/topics.ts).",
   "defaults": {
     "greeting": "Hi {name}!",
     "role": "yourself, sitting with them over a cup of chai",
