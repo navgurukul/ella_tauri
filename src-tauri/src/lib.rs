@@ -9,7 +9,7 @@ mod ipc;
 mod machine;
 pub mod placement_recheck;
 pub use ella_prompts::notes;
-pub mod progress;
+pub use ella_prompts::progress;
 mod setup;
 pub use ella_prompts::skill_forms;
 mod telemetry;

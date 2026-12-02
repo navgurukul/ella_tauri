@@ -123,3 +123,44 @@ pub enum Direction {
     Down,
     Up,
 }
+
+/// One skill a talk counted, for the summary: its short label and how many
+/// talks have shown it so far.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SkillGrowth {
+    pub label: String,
+    pub count: u32,
+}
+
+/// How far a skill has come, short of the numbers.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillStanding {
+    /// Passed, as its step asks, or in a step behind the learner.
+    Done,
+    /// Shown in a talk, not yet enough to pass.
+    Shown,
+    /// A talk the learner spoke in aimed at it, and it has not shown yet.
+    Practising,
+    /// Neither.
+    NotStarted,
+}
+
+/// How sure the judge would be of the learner's level, if asked now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confidence {
+    Low,
+    Medium,
+    High,
+}
+
+impl Confidence {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_lowercase().as_str() {
+            "low" => Some(Self::Low),
+            "medium" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            _ => None,
+        }
+    }
+}

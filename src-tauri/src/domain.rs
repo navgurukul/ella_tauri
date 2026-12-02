@@ -2,7 +2,9 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-pub use ella_prompts::domain::{ChoreRecap, Direction, Fix, Focus, Message, Pitch, Scorable, Speaker, Topic};
+pub use ella_prompts::domain::{
+    ChoreRecap, Confidence, Direction, Fix, Focus, Message, Pitch, Scorable, SkillGrowth, SkillStanding, Speaker, Topic,
+};
 
 /// The one learner on this laptop. There is only ever one, so there is no id
 /// to carry: every session on the laptop is theirs.
@@ -266,14 +268,6 @@ pub enum Advance {
     Level,
 }
 
-/// One skill a talk counted, for the summary: its short label and how many
-/// talks have shown it so far.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SkillGrowth {
-    pub label: String,
-    pub count: u32,
-}
-
 /// The skill a talk aimed at, as the recap names it: its short label, and
 /// what the learner can do with it, in the curriculum's words.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -406,20 +400,6 @@ pub struct LevelSkillView {
     pub topics: Vec<String>,
 }
 
-/// How far a skill has come, short of the numbers.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum SkillStanding {
-    /// Passed, as its step asks, or in a step behind the learner.
-    Done,
-    /// Shown in a talk, not yet enough to pass.
-    Shown,
-    /// A talk the learner spoke in aimed at it, and it has not shown yet.
-    Practising,
-    /// Neither.
-    NotStarted,
-}
-
 /// A turn of the placement chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlacementBrief {
@@ -429,25 +409,6 @@ pub struct PlacementBrief {
     /// The chat is the required level check (`crate::placement_recheck`):
     /// Ella and the learner already know each other.
     pub returning: bool,
-}
-
-/// How sure the judge would be of the learner's level, if asked now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Confidence {
-    Low,
-    Medium,
-    High,
-}
-
-impl Confidence {
-    pub fn parse(text: &str) -> Option<Self> {
-        match text.trim().to_lowercase().as_str() {
-            "low" => Some(Self::Low),
-            "medium" => Some(Self::Medium),
-            "high" => Some(Self::High),
-            _ => None,
-        }
-    }
 }
 
 /// Whether the placement chat has heard enough to read a level.
