@@ -1,5 +1,5 @@
 {
-  "_source": "Transcribed word for word from Ella Docs, \"Curriculum & Skills Mapping\" (ella.navgurukul.org/curriculum), by way of Ella Mobile's supabase/functions/ella/curriculum.ts. Each skill's short label is ours. Read by the Rust backend (src-tauri/src/curriculum.rs) and the browser preview (src/lib/curriculum.ts).",
+  "_source": "Transcribed word for word from Ella Docs, \"Curriculum & Skills Mapping\" (ella.navgurukul.org/curriculum), by way of Ella Mobile's supabase/functions/ella/curriculum.ts. Each skill's short label is ours. Read by the Rust backend (src-tauri/crates/ella-prompts/src/curriculum.rs) and the browser preview (src/lib/curriculum.ts).",
   "start": {
     "level": "A2",
     "step": 1

@@ -172,7 +172,7 @@ number on the ladder, 1 to 6.
 - **The curriculum** is Ella Docs' six levels, A0 to C1, of five steps each —
   117 skills, word for word, with Ella Mobile's short labels. It lives in
   [`shared/curriculum.json`](shared/curriculum.json), which the backend
-  ([`curriculum.rs`](src-tauri/src/curriculum.rs)) and the browser preview
+  ([`curriculum.rs`](src-tauri/crates/ella-prompts/src/curriculum.rs)) and the browser preview
   ([`src/lib/curriculum.ts`](src/lib/curriculum.ts)) both read. Everyone
   starts at Step 1 of A2 until a placement says otherwise.
 - **The placement chat** replaces the one-question first talk. Ella climbs from
@@ -357,7 +357,7 @@ v8): she says the skill in plain words with an example, praises each good use
 by quoting it and saying why it works, leads a slip back with questions rather
 than the answer, has the learner spot the pattern, livens up two one-word
 answers with a booster, and ends on what they say they learned
-([`lesson_prompt.rs`](src-tauri/src/infrastructure/lesson_prompt.rs)).
+([`lesson_prompt.rs`](src-tauri/crates/ella-prompts/src/lesson_prompt.rs)).
 Grammar, vocabulary and fluency are each taught their own way. Every count is
 the app's, never the model's: a note just before the learner's latest answer
 says what this reply must do — the pattern check after the second good use,
@@ -366,7 +366,7 @@ lesson closes on her goodbye, by the eighth answer.
 
 **On the laptop**, without the internet, Ella's Qwen2.5-3B teaches the same
 lesson in smaller pieces (`laptop_*` in
-[`lesson_prompt.rs`](src-tauri/src/infrastructure/lesson_prompt.rs)). Told the
+[`lesson_prompt.rs`](src-tauri/crates/ella-prompts/src/lesson_prompt.rs)). Told the
 cloud's lesson, it taught badly: on 2026-10-13 it marked 6 of 24 answers,
 praised a "Yes." as a good use, invented the learner's last talk and asked the
 same three questions four replies running; on 2026-10-14 testers' lessons that
@@ -381,7 +381,7 @@ writing a mark and nothing else. So on the laptop:
   it can never be a mark alone, and an answer of a word or two can only be
   marked a miss.
 - Where the answer's words show the skill's form, the app reads the mark
-  itself ([`skill_forms.rs`](src-tauri/src/skill_forms.rs)): have and a past
+  itself ([`skill_forms.rs`](src-tauri/crates/ella-prompts/src/skill_forms.rs)): have and a past
   participle for the present perfect, if and will for the first conditional,
   the skill's own words for "Contrast words", about half of the A0–B1 skills.
 - The app says what the mark means: a short praise for a use, or the skill and
