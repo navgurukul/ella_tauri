@@ -9,3 +9,4 @@
 //! playground.
 
 pub mod curriculum;
+pub mod skill_forms;
