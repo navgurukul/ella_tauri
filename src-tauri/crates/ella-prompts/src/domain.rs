@@ -80,3 +80,87 @@ pub struct Focus {
     /// The skill's name, as the recap and Home give it: "Present perfect".
     pub label: String,
 }
+
+/// A skill a finished talk is judged against: its progress key and what it
+/// says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scorable {
+    pub key: String,
+    pub text: String,
+}
+
+/// A phrase the learner said, word for word, and the same phrase said right.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Fix {
+    pub said: String,
+    pub better: String,
+}
+
+/// How a ledger chore ended, for the recap's role-play band.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChoreRecap {
+    pub chore_id: String,
+    pub character_id: String,
+    pub unit: String,
+    pub direction: Direction,
+    pub target: i32,
+    /// Where the figure stood when the talk ended.
+    pub figure: i32,
+    pub agreed: bool,
+    /// The goal met: agreed, at or past the target.
+    pub met: bool,
+    /// Finished talks that met this chore's goal, this one included.
+    pub times_met: u32,
+    /// The character's last line, for the speech bubble.
+    pub last_line: Option<String>,
+}
+
+/// Which way the learner is pushing the number. `Down` is a price to be talked
+/// lower; `Up` is a refund, an extension, a larger portion.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    Down,
+    Up,
+}
+
+/// One skill a talk counted, for the summary: its short label and how many
+/// talks have shown it so far.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SkillGrowth {
+    pub label: String,
+    pub count: u32,
+}
+
+/// How far a skill has come, short of the numbers.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillStanding {
+    /// Passed, as its step asks, or in a step behind the learner.
+    Done,
+    /// Shown in a talk, not yet enough to pass.
+    Shown,
+    /// A talk the learner spoke in aimed at it, and it has not shown yet.
+    Practising,
+    /// Neither.
+    NotStarted,
+}
+
+/// How sure the judge would be of the learner's level, if asked now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confidence {
+    Low,
+    Medium,
+    High,
+}
+
+impl Confidence {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_lowercase().as_str() {
+            "low" => Some(Self::Low),
+            "medium" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            _ => None,
+        }
+    }
+}

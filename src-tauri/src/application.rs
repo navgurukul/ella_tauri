@@ -3223,12 +3223,7 @@ fn to_json(assessment: &Assessment) -> EllaResult<String> {
 
 /// What the learner said in a talk, answer by answer.
 fn answers_in(session: &Session) -> Vec<&str> {
-    session
-        .messages
-        .iter()
-        .filter(|message| message.speaker == Speaker::Learner)
-        .map(|message| message.content.as_str())
-        .collect()
+    ella_prompts::judges::learner_lines(&session.messages)
 }
 
 fn read_assessment(kept: &str) -> EllaResult<Assessment> {

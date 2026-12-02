@@ -2,7 +2,9 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-pub use ella_prompts::domain::{Focus, Message, Pitch, Speaker, Topic};
+pub use ella_prompts::domain::{
+    ChoreRecap, Confidence, Direction, Fix, Focus, Message, Pitch, Scorable, SkillGrowth, SkillStanding, Speaker, Topic,
+};
 
 /// The one learner on this laptop. There is only ever one, so there is no id
 /// to carry: every session on the laptop is theirs.
@@ -266,14 +268,6 @@ pub enum Advance {
     Level,
 }
 
-/// One skill a talk counted, for the summary: its short label and how many
-/// talks have shown it so far.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SkillGrowth {
-    pub label: String,
-    pub count: u32,
-}
-
 /// The skill a talk aimed at, as the recap names it: its short label, and
 /// what the learner can do with it, in the curriculum's words.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -355,13 +349,6 @@ pub struct TalkNotes {
     pub checked: bool,
 }
 
-/// A phrase the learner said, word for word, and the same phrase said right.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Fix {
-    pub said: String,
-    pub better: String,
-}
-
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LevelState {
@@ -413,20 +400,6 @@ pub struct LevelSkillView {
     pub topics: Vec<String>,
 }
 
-/// How far a skill has come, short of the numbers.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum SkillStanding {
-    /// Passed, as its step asks, or in a step behind the learner.
-    Done,
-    /// Shown in a talk, not yet enough to pass.
-    Shown,
-    /// A talk the learner spoke in aimed at it, and it has not shown yet.
-    Practising,
-    /// Neither.
-    NotStarted,
-}
-
 /// A turn of the placement chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlacementBrief {
@@ -436,25 +409,6 @@ pub struct PlacementBrief {
     /// The chat is the required level check (`crate::placement_recheck`):
     /// Ella and the learner already know each other.
     pub returning: bool,
-}
-
-/// How sure the judge would be of the learner's level, if asked now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Confidence {
-    Low,
-    Medium,
-    High,
-}
-
-impl Confidence {
-    pub fn parse(text: &str) -> Option<Self> {
-        match text.trim().to_lowercase().as_str() {
-            "low" => Some(Self::Low),
-            "medium" => Some(Self::Medium),
-            "high" => Some(Self::High),
-            _ => None,
-        }
-    }
 }
 
 /// Whether the placement chat has heard enough to read a level.
@@ -471,14 +425,6 @@ pub struct PlacementReading {
     pub level: String,
     /// One warm sentence to end on, when the model wrote a usable one.
     pub closing: Option<String>,
-}
-
-/// A skill a finished talk is judged against: its progress key and what it
-/// says.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Scorable {
-    pub key: String,
-    pub text: String,
 }
 
 /// The learner's answers with their grammar mistakes fixed, as a judge wrote
@@ -665,25 +611,6 @@ pub struct SessionSummary {
     pub new_words: Option<crate::vocab::TalkWords>,
 }
 
-/// How a ledger chore ended, for the recap's role-play band.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ChoreRecap {
-    pub chore_id: String,
-    pub character_id: String,
-    pub unit: String,
-    pub direction: Direction,
-    pub target: i32,
-    /// Where the figure stood when the talk ended.
-    pub figure: i32,
-    pub agreed: bool,
-    /// The goal met: agreed, at or past the target.
-    pub met: bool,
-    /// Finished talks that met this chore's goal, this one included.
-    pub times_met: u32,
-    /// The character's last line, for the speech bubble.
-    pub last_line: Option<String>,
-}
-
 #[derive(Debug, Clone)]
 pub struct TutorRequest {
     pub learner_name: String,
@@ -788,15 +715,6 @@ impl Track {
             Self::Work => "work",
         }
     }
-}
-
-/// Which way the learner is pushing the number. `Down` is a price to be talked
-/// lower; `Up` is a refund, an extension, a larger portion.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Direction {
-    Down,
-    Up,
 }
 
 /// When winning is a quantity, the app owns the quantity. A 3B model asked to
