@@ -3,6 +3,23 @@
 
 use serde::{Deserialize, Serialize};
 
+/// A topic as the window shows it, from `shared/topics.json` (`crate::topics`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Topic {
+    pub id: String,
+    pub label: String,
+    /// `role_play`, `vocab`, `grammar`, `real_life`, `culture`, `debate` or
+    /// `fluency`.
+    pub kind: String,
+    pub minutes: u8,
+    /// The card's mono line: "ROLE-PLAY · ~5 MIN", or a cadence of its own.
+    pub meta: String,
+    /// The "Today's talk" card's line about it.
+    pub blurb: String,
+    /// What Ella says first, after greeting the learner; the tall card quotes it.
+    pub opener: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Speaker {

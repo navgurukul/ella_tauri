@@ -7,5 +7,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+# No `clock`: the calendar is the app's to read.
+chrono = { version = "0.4", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

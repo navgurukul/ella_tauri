@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-pub use ella_prompts::domain::{Focus, Message, Pitch, Speaker};
+pub use ella_prompts::domain::{Focus, Message, Pitch, Speaker, Topic};
 
 /// The one learner on this laptop. There is only ever one, so there is no id
 /// to carry: every session on the laptop is theirs.
@@ -124,23 +124,6 @@ pub struct LevelUp {
     pub day: String,
     /// A placement, rather than a talk that finished a level.
     pub placement: bool,
-}
-
-/// A topic as the window shows it, from `shared/topics.json` (`crate::topics`).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Topic {
-    pub id: String,
-    pub label: String,
-    /// `role_play`, `vocab`, `grammar`, `real_life`, `culture`, `debate` or
-    /// `fluency`.
-    pub kind: String,
-    pub minutes: u8,
-    /// The card's mono line: "ROLE-PLAY · ~5 MIN", or a cadence of its own.
-    pub meta: String,
-    /// The "Today's talk" card's line about it.
-    pub blurb: String,
-    /// What Ella says first, after greeting the learner; the tall card quotes it.
-    pub opener: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
