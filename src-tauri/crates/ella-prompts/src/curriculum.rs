@@ -84,7 +84,7 @@ struct Curriculum {
 fn curriculum() -> &'static Curriculum {
     static CURRICULUM: OnceLock<Curriculum> = OnceLock::new();
     CURRICULUM.get_or_init(|| {
-        serde_json::from_str(include_str!("../../shared/curriculum.json"))
+        serde_json::from_str(include_str!("../../../../shared/curriculum.json"))
             .expect("shared/curriculum.json is checked in, and a test reads it")
     })
 }

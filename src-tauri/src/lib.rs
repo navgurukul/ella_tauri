@@ -1,5 +1,5 @@
 pub mod application;
-pub mod curriculum;
+pub use ella_prompts::curriculum;
 pub mod domain;
 pub mod error;
 pub mod infrastructure;

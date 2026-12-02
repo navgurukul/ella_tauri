@@ -7,3 +7,5 @@
 //! the app's, byte for byte, until they edit it. Nothing here may need a
 //! file, a clock, a thread or the network, or it would not build for the
 //! playground.
+
+pub mod curriculum;
