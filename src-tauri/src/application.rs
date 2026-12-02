@@ -6,13 +6,14 @@ use std::{
     thread,
     time::Instant,
 };
+use ella_prompts::domain::{focus_for, strand_of};
 use uuid::Uuid;
 
 use crate::{
     curriculum::{self, Position},
     domain::{
         chores, find_character, find_chore, topics, Advance, AppSnapshot, Assessment,
-        ChoreContext, ChoreRecap, Fix, Focus, LedgerTurn, AudioPayload, LedgerView, Learner, LearnerProfile,
+        ChoreContext, ChoreRecap, Fix, LedgerTurn, AudioPayload, LedgerView, Learner, LearnerProfile,
         LearnerProgress, LessonTurn, LevelSkillView, LevelState, LevelView, MentorLesson, Message, PhonemeSpan,
         Pitch, PlacementBrief, PlacementReading, PlacementRecheck, Readiness, Scorable, Session, SessionSummary, SkillAim,
         SpeechStreamEvent, SpokenLine, Standing, StepView, TalkNotes, TurnSignal, WinCondition,
@@ -3110,22 +3111,6 @@ fn aim_of(target: &str) -> Option<SkillAim> {
         label: skill.label.clone(),
         text: skill.text.clone(),
     })
-}
-
-/// What a talk's instructions say about the skill it aims at.
-fn focus_for(target: &str) -> Option<Focus> {
-    curriculum::skill_at(target).map(|(_, step, skill)| Focus {
-        step_title: step.title.clone(),
-        step_focus: step.focus.clone(),
-        skill: skill.text.clone(),
-        label: skill.label.clone(),
-    })
-}
-
-/// Whether the skill a lesson aims at is grammar, vocabulary or fluency,
-/// each taught its own way.
-fn strand_of(target: &str) -> Option<curriculum::Strand> {
-    curriculum::skill_at(target).map(|(_, _, skill)| skill.strand)
 }
 
 /// What Ella's lesson in `topic` is asked with, the same for its opening and
