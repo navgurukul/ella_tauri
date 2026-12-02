@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-pub use ella_prompts::domain::{Focus, Message, Pitch, Scorable, Speaker, Topic};
+pub use ella_prompts::domain::{ChoreRecap, Direction, Fix, Focus, Message, Pitch, Scorable, Speaker, Topic};
 
 /// The one learner on this laptop. There is only ever one, so there is no id
 /// to carry: every session on the laptop is theirs.
@@ -355,13 +355,6 @@ pub struct TalkNotes {
     pub checked: bool,
 }
 
-/// A phrase the learner said, word for word, and the same phrase said right.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Fix {
-    pub said: String,
-    pub better: String,
-}
-
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LevelState {
@@ -657,25 +650,6 @@ pub struct SessionSummary {
     pub new_words: Option<crate::vocab::TalkWords>,
 }
 
-/// How a ledger chore ended, for the recap's role-play band.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ChoreRecap {
-    pub chore_id: String,
-    pub character_id: String,
-    pub unit: String,
-    pub direction: Direction,
-    pub target: i32,
-    /// Where the figure stood when the talk ended.
-    pub figure: i32,
-    pub agreed: bool,
-    /// The goal met: agreed, at or past the target.
-    pub met: bool,
-    /// Finished talks that met this chore's goal, this one included.
-    pub times_met: u32,
-    /// The character's last line, for the speech bubble.
-    pub last_line: Option<String>,
-}
-
 #[derive(Debug, Clone)]
 pub struct TutorRequest {
     pub learner_name: String,
@@ -780,15 +754,6 @@ impl Track {
             Self::Work => "work",
         }
     }
-}
-
-/// Which way the learner is pushing the number. `Down` is a price to be talked
-/// lower; `Up` is a refund, an extension, a larger portion.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Direction {
-    Down,
-    Up,
 }
 
 /// When winning is a quantity, the app owns the quantity. A 3B model asked to

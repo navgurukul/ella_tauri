@@ -15,3 +15,4 @@ pub mod topics;
 pub mod lesson_prompt;
 pub mod talk;
 pub mod judges;
+pub mod notes;

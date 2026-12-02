@@ -8,7 +8,7 @@ pub mod lesson;
 mod ipc;
 mod machine;
 pub mod placement_recheck;
-pub mod notes;
+pub use ella_prompts::notes;
 pub mod progress;
 mod setup;
 pub use ella_prompts::skill_forms;
