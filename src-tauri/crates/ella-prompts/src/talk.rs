@@ -262,18 +262,44 @@ pub struct Turn<'a> {
 /// before the learner's latest answer, the closing note and the aim on the
 /// turns that have them.
 pub fn cloud_messages(turn: &Turn) -> Vec<Value> {
-    let system = ella_system_prompt(turn.learner_name, turn.topic_id, turn.topic_label, turn.pitch);
-    let mut chat = vec![json!({"role": "system", "content": system})];
-    chat.extend(chat_messages(turn.messages));
     let aim = turn
         .pitch
         .focus
         .as_ref()
         .filter(|_| aims_at_skill(turn.turn))
         .map(aim_note);
+    let mut chat = asked(turn, aim);
+    chat.push(json!({"role": "user", "content": turn.learner_text}));
+    chat
+}
+
+/// What Ella is told when her reply asked `already` again, a question the
+/// learner has answered: she writes the reply once more with it.
+pub fn rewrite_note(already: &str) -> String {
+    format!(
+        "You already asked them: \"{already}\". Do not ask it again, even in different \
+         words. In at most 25 words, briefly respond to their latest answer and ask \
+         one concise question about something new."
+    )
+}
+
+/// What the cloud's model is asked for that second reply: the talk as
+/// before, without the aim, and `rewrite_note` after the learner's answer.
+pub fn rewrite_messages(turn: &Turn, already: &str) -> Vec<Value> {
+    let mut chat = asked(turn, None);
+    chat.push(json!({"role": "user", "content": turn.learner_text}));
+    chat.push(json!({"role": "system", "content": rewrite_note(already)}));
+    chat
+}
+
+/// The instructions, the talk so far and the turn's notes, up to the
+/// learner's latest answer.
+fn asked(turn: &Turn, aim: Option<String>) -> Vec<Value> {
+    let system = ella_system_prompt(turn.learner_name, turn.topic_id, turn.topic_label, turn.pitch);
+    let mut chat = vec![json!({"role": "system", "content": system})];
+    chat.extend(chat_messages(turn.messages));
     for note in free_closing_note(turn.turn).into_iter().chain(aim) {
         chat.push(json!({"role": "system", "content": note}));
     }
-    chat.push(json!({"role": "user", "content": turn.learner_text}));
     chat
 }

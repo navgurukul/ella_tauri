@@ -62,7 +62,7 @@ use ella_prompts::questions::{
     without_repeated_questions,
 };
 use ella_prompts::talk::{
-    aim_note, aims_at_skill, chat_messages, ella_system_prompt, free_closing_note, opening_for, scene_for,
+    aim_note, aims_at_skill, chat_messages, ella_system_prompt, free_closing_note, opening_for, rewrite_note, scene_for,
 };
 
 #[derive(Debug)]
@@ -4554,11 +4554,7 @@ impl TutorEngine for LocalEngine {
             if let Some(already) = repeated_question(&text, &asked) {
                 eprintln!("[LATENCY]     llm> repeated question: {already:?} - regenerating once");
                 telemetry::note("repeated_question");
-                let corrective = format!(
-                    "You already asked them: \"{already}\". Do not ask it again, even in different \
-                     words. In at most 25 words, briefly respond to their latest answer and ask \
-                     one concise question about something new."
-                );
+                let corrective = rewrite_note(&already);
                 // Piper stops reading the first attempt rather than compete with
                 // the model's second one. In the rare case that the second
                 // comes back empty, the caller says the first one itself.
@@ -8645,6 +8641,9 @@ mod errand_tests {
         cloud_refuses: Arc<AtomicBool>,
         /// How long the stand-in's proxy is silent before it answers a chat.
         cloud_quiet_ms: Arc<AtomicU64>,
+        /// Replies the stand-in's proxy writes in order, one per talk turn
+        /// asked for, before falling back to `REPLY`.
+        cloud_replies: Arc<Mutex<VecDeque<String>>>,
         slots: tempfile::TempDir,
         _model: tempfile::NamedTempFile,
     }
@@ -8654,6 +8653,7 @@ mod errand_tests {
         seen: Arc<Mutex<Vec<Seen>>>,
         cloud_refuses: Arc<AtomicBool>,
         cloud_quiet_ms: Arc<AtomicU64>,
+        cloud_replies: Arc<Mutex<VecDeque<String>>>,
         /// Held while a request is worked on: one at a time.
         slot: Mutex<()>,
         slot_dir: PathBuf,
@@ -8678,11 +8678,13 @@ mod errand_tests {
             let seen = Arc::new(Mutex::new(Vec::new()));
             let cloud_refuses = Arc::new(AtomicBool::new(false));
             let cloud_quiet_ms = Arc::new(AtomicU64::new(0));
+            let cloud_replies = Arc::new(Mutex::new(VecDeque::new()));
             let served = Arc::new(Served {
                 pace,
                 seen: Arc::clone(&seen),
                 cloud_refuses: Arc::clone(&cloud_refuses),
                 cloud_quiet_ms: Arc::clone(&cloud_quiet_ms),
+                cloud_replies: Arc::clone(&cloud_replies),
                 slot: Mutex::new(()),
                 slot_dir: slots.path().to_path_buf(),
                 model: model.path().display().to_string(),
@@ -8701,6 +8703,7 @@ mod errand_tests {
                 seen,
                 cloud_refuses,
                 cloud_quiet_ms,
+                cloud_replies,
                 slots,
                 _model: model,
             }
@@ -8796,7 +8799,8 @@ mod errand_tests {
                             _ if judged => JUDGED,
                             _ => REPLY,
                         };
-                        stream_parts(&mut stream, text, 3, Duration::ZERO)
+                        let scripted = (text == REPLY).then(|| self.cloud_replies.lock().unwrap().pop_front()).flatten();
+                        stream_parts(&mut stream, scripted.as_deref().unwrap_or(text), 3, Duration::ZERO)
                     }
                 };
                 self.seen.lock().unwrap().push(Seen { path, body, dropped: false });
@@ -10453,6 +10457,7 @@ mod errand_tests {
         /// the app does.
         #[test]
         fn a_free_talks_cloud_request_is_what_ella_prompts_builds() {
+            let mut rewritten = 0;
             let talks = scenarios()
                 .into_iter()
                 .filter(|scenario| {
@@ -10462,10 +10467,13 @@ mod errand_tests {
             for scenario in talks {
                 let fake = FakeLlama::scripted(pace(1, 1, 2), scenario.replies);
                 let engine = fake.engine_with_cloud(Duration::from_secs(60));
+                // The cloud writes what the laptop would, so a repeat is
+                // written again by the cloud too.
+                fake.cloud_replies.lock().unwrap().extend(scenario.replies.iter().map(|reply| (*reply).to_owned()));
                 engine.reply(&scenario.request).unwrap();
                 let asked = fake.cloud_chats().remove(0).body["messages"].clone();
                 let request = &scenario.request;
-                let built = ella_prompts::talk::cloud_messages(&ella_prompts::talk::Turn {
+                let turn = ella_prompts::talk::Turn {
                     learner_name: &request.learner_name,
                     topic_id: &request.topic_id,
                     topic_label: &request.topic_label,
@@ -10473,9 +10481,18 @@ mod errand_tests {
                     messages: &request.messages,
                     learner_text: &request.learner_text,
                     turn: request.turn,
-                });
+                };
+                let built = ella_prompts::talk::cloud_messages(&turn);
                 assert_eq!(asked, Value::Array(built), "{}", scenario.name);
+                if let Some(rewrite) = fake.cloud_chats().get(1) {
+                    let answered = answered_questions(&request.messages, Some(&request.learner_text));
+                    let already = repeated_question(scenario.replies[0], &answered).expect("a rewrite is asked only for a repeat");
+                    let rebuilt = ella_prompts::talk::rewrite_messages(&turn, &already);
+                    assert_eq!(rewrite.body["messages"], Value::Array(rebuilt), "{}: the rewrite", scenario.name);
+                    rewritten += 1;
+                }
             }
+            assert_eq!(rewritten, 1, "talk_10's reply is written again");
         }
 
         /// Said when the cloud's prompt moved: the laptop's talk and chore
