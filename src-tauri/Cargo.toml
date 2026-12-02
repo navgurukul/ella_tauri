@@ -8,6 +8,8 @@ default-run = "ella-tauri"
 
 [workspace]
 members = ["crates/ella-prompts"]
+# So a plain `cargo test` here (`npm run check`) runs the prompts' tests too.
+default-members = [".", "crates/ella-prompts"]
 
 [lib]
 name = "ella_tauri_lib"
