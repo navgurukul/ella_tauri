@@ -11076,6 +11076,36 @@ mod errand_tests {
             );
         }
 
+        /// The playground asks the cloud for a free talk's reply with
+        /// `ella_prompts::talk::cloud_messages`, so it must ask exactly what
+        /// the app does.
+        #[test]
+        fn a_free_talks_cloud_request_is_what_ella_prompts_builds() {
+            let talks = scenarios()
+                .into_iter()
+                .filter(|scenario| {
+                    let request = &scenario.request;
+                    request.chore.is_none() && request.placement.is_none() && request.lesson.is_none()
+                });
+            for scenario in talks {
+                let fake = FakeLlama::scripted(pace(1, 1, 2), scenario.replies);
+                let engine = fake.engine_with_cloud(Duration::from_secs(60));
+                engine.reply(&scenario.request).unwrap();
+                let asked = fake.cloud_chats().remove(0).body["messages"].clone();
+                let request = &scenario.request;
+                let built = ella_prompts::talk::cloud_messages(&ella_prompts::talk::Turn {
+                    learner_name: &request.learner_name,
+                    topic_id: &request.topic_id,
+                    topic_label: &request.topic_label,
+                    pitch: &request.pitch,
+                    messages: &request.messages,
+                    learner_text: &request.learner_text,
+                    turn: request.turn,
+                });
+                assert_eq!(asked, Value::Array(built), "{}", scenario.name);
+            }
+        }
+
         /// Said when the cloud's prompt moved: the laptop's talk and chore
         /// instructions are its own, and nothing else says they fell behind.
         const MIRROR_ON_THE_LAPTOP: &str = "\nThe laptop's model has its own talk and chore \

@@ -232,3 +232,38 @@ pub fn chat_messages(messages: &[Message]) -> Vec<Value> {
         })
         .collect()
 }
+
+/// One reply of a free talk, as its prompts read it.
+pub struct Turn<'a> {
+    pub learner_name: &'a str,
+    pub topic_id: &'a str,
+    pub topic_label: &'a str,
+    pub pitch: &'a Pitch,
+    /// The talk so far, from Ella's opening line.
+    pub messages: &'a [Message],
+    /// The learner's latest answer, not yet in `messages`.
+    pub learner_text: &'a str,
+    /// Which of the learner's answers `learner_text` is, from 1.
+    pub turn: u32,
+}
+
+/// Everything the cloud's model is asked for a free talk's reply, in the
+/// app's order: the topic's instructions, the talk so far, and then, just
+/// before the learner's latest answer, the closing note and the aim on the
+/// turns that have them.
+pub fn cloud_messages(turn: &Turn) -> Vec<Value> {
+    let system = ella_system_prompt(turn.learner_name, turn.topic_id, turn.topic_label, turn.pitch);
+    let mut chat = vec![json!({"role": "system", "content": system})];
+    chat.extend(chat_messages(turn.messages));
+    let aim = turn
+        .pitch
+        .focus
+        .as_ref()
+        .filter(|_| aims_at_skill(turn.turn))
+        .map(aim_note);
+    for note in free_closing_note(turn.turn).into_iter().chain(aim) {
+        chat.push(json!({"role": "system", "content": note}));
+    }
+    chat.push(json!({"role": "user", "content": turn.learner_text}));
+    chat
+}
