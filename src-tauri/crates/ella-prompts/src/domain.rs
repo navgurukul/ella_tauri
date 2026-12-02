@@ -182,3 +182,12 @@ pub fn focus_for(target: &str) -> Option<Focus> {
 pub fn strand_of(target: &str) -> Option<curriculum::Strand> {
     curriculum::skill_at(target).map(|(_, _, skill)| skill.strand)
 }
+
+/// What the character signed off with. Extracted from a bare token rather than
+/// inferred, so no model is asked to grade anything.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TurnSignal {
+    Deal,
+    Walk,
+}
