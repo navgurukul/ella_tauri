@@ -42,7 +42,6 @@ use crate::{
     },
     machine,
     telemetry::{self, record_judge, EngineDetails, JudgeTiming, LlmRun, WarmUpReport},
-    topics,
 };
 
 // Beside this file, not in an `engines/` folder, which `.gitignore` leaves out.
@@ -55,7 +54,7 @@ use ella_prompts::judges::{
     score_request, CORRECTION_PROMPT,
 };
 use ella_prompts::talk::{
-    aim_note, aims_at_skill, chat_messages, ella_system_prompt, free_closing_note, scene_for,
+    aim_note, aims_at_skill, chat_messages, ella_system_prompt, free_closing_note, opening_for, scene_for,
 };
 
 #[derive(Debug)]
@@ -4146,12 +4145,8 @@ fn words_in(text: &str) -> Vec<String> {
 /// instructions, waiting `first_word` for it to start; `None` for one it
 /// does not write, or that leaves nothing to say.
 fn cloud_opening(cloud: &CloudLlm, ask: &LessonAsk, first_word: Duration) -> Option<String> {
-    let messages = [
-        json!({"role": "system", "content": lesson_prompt::system_prompt(ask)}),
-        json!({"role": "user", "content": lesson_prompt::opening_request(ask)}),
-    ];
     let asked = cloud.ask(
-        &messages,
+        &lesson_prompt::opening_messages(ask),
         Ask {
             max_tokens: LESSON_BUDGET.cloud,
             temperature: 0.65,
@@ -6563,16 +6558,6 @@ fn fallback_opening(context: &ChoreContext) -> String {
     )
 }
 
-/// A topic's first line: its greeting with the learner's name, then its
-/// opener, both authored in `shared/topics.json` rather than generated, for
-/// the same reason the chores' are (`chore_opening_for`).
-fn opening_for(topic_id: &str, learner_name: &str) -> String {
-    topics::find(topic_id).map_or_else(
-        || format!("Hi {learner_name}! What would you like to tell me about today?"),
-        |topic| topic.opening(learner_name),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6862,6 +6847,7 @@ mod ledger_tests {
     use super::*;
     use super::tests::history_message;
     use crate::domain::{find_chore, WinCondition};
+    use crate::topics;
 
     fn market_spec() -> LedgerSpec {
         match find_chore("market-cloth-price").unwrap().win {
@@ -8971,6 +8957,7 @@ mod errand_tests {
 
     use super::*;
     use crate::domain::{find_character, find_chore, Focus, LedgerTurn, WinCondition};
+    use crate::topics;
     use std::collections::VecDeque;
     use std::net::{TcpListener, TcpStream};
 

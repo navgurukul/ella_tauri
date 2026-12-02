@@ -233,6 +233,16 @@ pub fn chat_messages(messages: &[Message]) -> Vec<Value> {
         .collect()
 }
 
+/// A topic's first line: its greeting with the learner's name, then its
+/// opener, both authored in `shared/topics.json` rather than generated, for
+/// the same reason the app's chores' are.
+pub fn opening_for(topic_id: &str, learner_name: &str) -> String {
+    topics::find(topic_id).map_or_else(
+        || format!("Hi {learner_name}! What would you like to tell me about today?"),
+        |topic| topic.opening(learner_name),
+    )
+}
+
 /// One reply of a free talk, as its prompts read it.
 pub struct Turn<'a> {
     pub learner_name: &'a str,
