@@ -4452,25 +4452,6 @@ fn lesson_ask(request: &TutorRequest) -> Option<LessonAsk> {
     })
 }
 
-/// What this turn of a lesson must do: `lesson_prompt::pacing`, from the
-/// learner's answers so far, this one (`request.learner_text`) included, and
-/// Ella's judgement of the earlier ones.
-fn lesson_pacing(request: &TutorRequest) -> lesson_prompt::Pacing {
-    let judged = request.lesson.as_ref().map(|lesson| &lesson.judged);
-    let earlier: Vec<&Message> = request
-        .messages
-        .iter()
-        .filter(|message| message.speaker == Speaker::Learner)
-        .collect();
-    let uses = earlier
-        .iter()
-        .filter(|answer| judged.and_then(|judged| judged.get(&answer.id)) == Some(&true))
-        .count();
-    let short = earlier.last().is_some_and(|before| lesson_prompt::very_short(&before.content))
-        && lesson_prompt::very_short(&request.learner_text);
-    lesson_prompt::pacing(earlier.len() as u32 + 1, uses, short)
-}
-
 impl LocalEngine {
     pub fn from_environment(paths: EnginePaths) -> Self {
         let engine_root = resolve_engine_root(paths.engine_root);
@@ -5638,7 +5619,7 @@ impl LocalEngine {
         }
         log_prompt(&system, self.llm_slot);
         let (written, writer) = self.stream_reply(
-            noted(&system, lesson_pacing(request).note),
+            lesson_prompt::cloud_messages(ask, &request.messages, &judged, &request.learner_text),
             Some(laptop),
             false,
             None,
