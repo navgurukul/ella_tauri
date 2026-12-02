@@ -11240,6 +11240,25 @@ mod errand_tests {
                     request: second_lesson_answer("Yesterday I ate chaat."),
                     replies: &["[USED] You said ate. Where did you eat it?"],
                 },
+                Scenario {
+                    name: "lesson_02_stuck_short_answer",
+                    request: {
+                        let mut stuck = second_lesson_answer("Chaat.");
+                        stuck.lesson.as_mut().unwrap().strengths = None;
+                        stuck
+                    },
+                    replies: &["[NOT USED] Chaat is tasty! Tell me in a sentence: what did you eat yesterday?"],
+                },
+                Scenario {
+                    name: "lesson_03_ending",
+                    request: lesson_answer(lesson_prompt::LESSON_ENDING_AT, "Then we walked home and slept."),
+                    replies: &["[USED] You walked home and slept. That was a lovely day!"],
+                },
+                Scenario {
+                    name: "lesson_04_goodbye",
+                    request: lesson_answer(lesson_prompt::LESSON_GOODBYE_BY, "We went home after that."),
+                    replies: &["[USED] You went home. Well done today, Souvik! [BYE]"],
+                },
             ]
         }
 
