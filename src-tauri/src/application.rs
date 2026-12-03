@@ -6,7 +6,10 @@ use std::{
     thread,
     time::Instant,
 };
-use ella_prompts::domain::{focus_for, strand_of};
+use ella_prompts::{
+    domain::{focus_for, strand_of},
+    judges::scorable,
+};
 use uuid::Uuid;
 
 use crate::{
@@ -15,7 +18,7 @@ use crate::{
         chores, find_character, find_chore, topics, Advance, AppSnapshot, Assessment,
         ChoreContext, ChoreRecap, Fix, LedgerTurn, AudioPayload, LedgerView, Learner, LearnerProfile,
         LearnerProgress, LessonTurn, LevelSkillView, LevelState, LevelView, MentorLesson, Message, PhonemeSpan,
-        Pitch, PlacementBrief, PlacementReading, PlacementRecheck, Readiness, Scorable, Session, SessionSummary, SkillAim,
+        Pitch, PlacementBrief, PlacementReading, PlacementRecheck, Readiness, Session, SessionSummary, SkillAim,
         SpeechStreamEvent, SpokenLine, Standing, StepView, TalkNotes, TurnSignal, WinCondition,
         Speaker, Topic, TurnResult, TutorRequest, WordShown, WordSpan,
     },
@@ -1872,7 +1875,7 @@ impl AppService {
             (None, Some(context)) => {
                 turn >= context.max_turns || ledger_view.as_ref().is_some_and(|ledger| ledger.agreed)
             }
-            (None, None) if lesson.is_some() => lesson_over(turn, generated.marks.goodbye),
+            (None, None) if lesson.is_some() => lesson_prompt::lesson_over(turn, generated.marks.goodbye),
             (None, None) => turn >= FREE_TOPIC_TURNS,
         };
         trace.record_talk_over(conversation_over);
@@ -3129,29 +3132,8 @@ fn lesson_ask(learner: &Learner, topic: &Topic, level: &str, plan: &LessonPlan) 
     })
 }
 
-/// Whether the reply to the learner's `turn`-th answer ends Ella's lesson:
-/// by the eighth answer, its goodbye whatever was said; before that, a
-/// goodbye she marked once the ending has begun. One she marks earlier, as
-/// when the learner says they have to go, leaves the lesson open for End
-/// talk rather than risk closing one she never meant to.
-fn lesson_over(turn: u32, goodbye: bool) -> bool {
-    turn >= lesson_prompt::LESSON_GOODBYE_BY || (goodbye && turn > lesson_prompt::LESSON_ENDING_AT)
-}
-
 fn keys_of(placed: &[progress::Placed]) -> Vec<String> {
     placed.iter().map(|placed| placed.key.clone()).collect()
-}
-
-/// `placed` as the scoring judge is asked about them: the same skills in the
-/// same order give the same instructions, the ones got ready ahead.
-fn scorable(placed: &[progress::Placed]) -> Vec<Scorable> {
-    placed
-        .iter()
-        .map(|placed| Scorable {
-            key: placed.key.clone(),
-            text: placed.skill.text.clone(),
-        })
-        .collect()
 }
 
 /// `keys` with each one once, in the order they first came.
@@ -4301,7 +4283,7 @@ mod tests {
 mod curriculum_flow_tests {
     use super::*;
     use crate::{
-        domain::{Confidence, Corrections, EngineStatus},
+        domain::{Confidence, Corrections, EngineStatus, Scorable},
         infrastructure::{
             database::Database,
             engines::{DemoEngine, SynthesizedAudio},

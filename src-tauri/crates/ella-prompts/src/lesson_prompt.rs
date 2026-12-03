@@ -427,6 +427,15 @@ pub fn pacing(answers: u32, uses: usize, short: bool) -> Pacing {
     }
 }
 
+/// Whether the reply to the learner's `turn`-th answer ends Ella's lesson:
+/// by the eighth answer, its goodbye whatever was said; before that, a
+/// goodbye she marked once the ending has begun. One she marks earlier, as
+/// when the learner says they have to go, leaves the lesson open for End
+/// talk rather than risk closing one she never meant to.
+pub fn lesson_over(turn: u32, goodbye: bool) -> bool {
+    turn >= LESSON_GOODBYE_BY || (goodbye && turn > LESSON_ENDING_AT)
+}
+
 /// What this turn of a lesson must do: `pacing`, from the learner's answers
 /// in `messages` and their latest, `latest`, and Ella's judgement of the
 /// earlier ones (`judged`, by message id).

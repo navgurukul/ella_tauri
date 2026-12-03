@@ -809,6 +809,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ella-prompts-wasm"
+version = "0.1.0"
+dependencies = [
+ "ella-prompts",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "ella-tauri"
 version = "0.1.29"
 dependencies = [

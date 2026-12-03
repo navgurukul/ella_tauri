@@ -1583,6 +1583,31 @@ written anywhere else:
 read -s KEY && supabase secrets set --project-ref xoeydvvslyvslvpaajmi DEEPSEEK_API_KEY="$KEY"; unset KEY
 ```
 
+## Prompt playground
+
+A page for trying changes to Ella's prompts without touching the app, as Ella
+Mobile has: a prompt designer sets up a talk or a lesson, edits what Ella is
+told, talks to her by typing, and sees the scores and recap the app would give.
+Its function, `ella-playground`, and its page are still to come; what is here
+is what lets it ask exactly what the app asks.
+
+Everything the cloud's model is asked in a talk or a lesson, and how its
+answers are read, lives in one crate,
+[`ella-prompts`](src-tauri/crates/ella-prompts), which the app is built from.
+[`ella-prompts-wasm`](src-tauri/crates/ella-prompts-wasm) compiles it to
+WebAssembly for the function, so the playground runs the app's own code rather
+than a copy of it, and [`prompts.ts`](supabase/functions/ella-playground/prompts.ts)
+reads its answers as typed values. The build lands in the function's `wasm/`
+folder, which git leaves out: it is made fresh from the code on the branch
+before the tests and before every deploy.
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.127 --locked   # the version the crate pins
+./scripts/build-prompts-wasm.sh
+cd supabase/functions/ella-playground && deno task test
+```
+
 ## Where a learner's data is kept
 
 The learner's profile, talks and answers are kept in one SQLite database,
