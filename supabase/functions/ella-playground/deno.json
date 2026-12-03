@@ -8,13 +8,18 @@
   "tasks": {
     "build": "../../../scripts/build-prompts-wasm.sh",
     "test": "deno test --allow-read=.",
+    "serve": "deno run --allow-env --allow-net --allow-read=. index.ts",
     "check": "deno check . && deno lint . && deno fmt --check ."
   },
   "lint": {
-    "exclude": ["wasm/"]
+    "exclude": [
+      "wasm/"
+    ]
   },
   "fmt": {
     "lineWidth": 100,
-    "exclude": ["wasm/"]
+    "exclude": [
+      "wasm/"
+    ]
   }
 }
