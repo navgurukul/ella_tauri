@@ -7,8 +7,11 @@
 
 use ella_prompts::{
     curriculum,
-    domain::{focus_for, strand_of, Message, Pitch, Speaker},
+    curriculum::Position,
+    domain::{focus_for, strand_of, Message, Pitch, Scorable, Speaker},
+    judges::{self, json_object_in, learner_lines, scorable},
     lesson_prompt::{self, LessonAsk},
+    notes, progress,
     questions::{answered_questions, repeated_question, without_repeated_questions},
     reply::{one_line, sayable_opening, strip_bracket_tokens, take_signal},
     talk, topics,
@@ -253,6 +256,117 @@ fn lesson_ask(setup: &LessonSetup) -> Result<LessonAsk, JsError> {
         strand: strand_of(&setup.skill).ok_or_else(no_skill)?,
         strengths: setup.strengths.clone(),
     })
+}
+
+/// A finished talk, and where the learner stood in the curriculum for it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Finished {
+    /// The CEFR code of the learner's level, and their step in it.
+    level: String,
+    step: u8,
+    lines: Vec<Line>,
+}
+
+/// What the score judge is asked of a finished talk, and the skills it is
+/// asked about: those in play at the learner's step. `messages` is `null`
+/// when there are none.
+#[wasm_bindgen(js_name = scoreAsk)]
+pub fn score_ask(finished: &str) -> Result<String, JsError> {
+    let finished: Finished = read(finished)?;
+    let skills = in_play(&finished);
+    let messages = messages(&finished.lines)?;
+    Ok(to_json(&json!({
+        "skills": skills.iter().map(|skill| json!({ "key": skill.key, "text": skill.text })).collect::<Vec<_>>(),
+        "messages": (!skills.is_empty()).then(|| judges::score_request(&skills, &messages)),
+    })))
+}
+
+/// The score judge's answer as the app reads it: each skill it showed, by
+/// progress key, for the quotes the learner really said. `scores` is `null`
+/// for an answer that could not be read.
+#[wasm_bindgen(js_name = scoreRead)]
+pub fn score_read(finished: &str, answer: &str) -> Result<String, JsError> {
+    let finished: Finished = read(finished)?;
+    let messages = messages(&finished.lines)?;
+    let scores = json_object_in(answer)
+        .and_then(|value| judges::read_scores(&value, &in_play(&finished), &learner_lines(&messages)));
+    Ok(to_json(&json!({ "scores": scores })))
+}
+
+/// What the correction judge is asked of a finished talk: the answers worth
+/// correcting, and the most it may write. `null` for a talk too short for
+/// notes, which the app does not correct.
+#[wasm_bindgen(js_name = correctionAsk)]
+pub fn correction_ask(finished: &str) -> Result<String, JsError> {
+    let finished: Finished = read(finished)?;
+    let messages = messages(&finished.lines)?;
+    let answers = learner_lines(&messages);
+    if notes::too_short(&answers) {
+        return Ok("null".into());
+    }
+    let checked = notes::answers_to_check(&answers);
+    let (request, max_tokens) = judges::correction_request(&checked);
+    Ok(to_json(&json!({ "answers": checked, "messages": request, "maxTokens": max_tokens })))
+}
+
+/// A finished talk and what its judges answered, for its recap.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Recap {
+    #[serde(flatten)]
+    finished: Finished,
+    topic_id: String,
+    /// The progress key of the skill the talk aimed at.
+    skill: Option<String>,
+    #[serde(default)]
+    lesson: bool,
+    scores: Option<HashMap<String, f64>>,
+    corrected: Option<String>,
+}
+
+/// A finished talk's recap, as the app would give it a learner new to the
+/// skills in play: what went well and the fixes, `null` for a talk too short
+/// for notes, and the skills that grew. `scores` is `scoreRead`'s;
+/// `corrected` is the correction judge's answer to `correctionAsk`, read as
+/// the cloud's.
+#[wasm_bindgen]
+pub fn recap(recap: &str) -> Result<String, JsError> {
+    let recap: Recap = read(recap)?;
+    let messages = messages(&recap.finished.lines)?;
+    let answers = learner_lines(&messages);
+    let notes = (!notes::too_short(&answers)).then(|| {
+        let checked = notes::answers_to_check(&answers);
+        let fixes = recap
+            .corrected
+            .as_deref()
+            .and_then(json_object_in)
+            .and_then(|value| judges::read_corrections(&value, checked.len()))
+            .map(|corrected| notes::fixes_from(&checked, &corrected, notes::MAX_FIXES));
+        json!({
+            "wentWell": notes::went_well(&answers, None),
+            "fixes": fixes.map(|fixes| fixes.iter().map(|fix| json!({ "said": fix.said, "better": fix.better })).collect::<Vec<_>>()),
+        })
+    });
+    let grown = recap.scores.as_ref().map(|scores| {
+        let mut keys: Vec<String> = in_play(&recap.finished).into_iter().map(|skill| skill.key).collect();
+        for key in scores.keys().chain(recap.skill.as_ref()) {
+            if !keys.contains(key) {
+                keys.push(key.clone());
+            }
+        }
+        let before: Vec<_> = keys.iter().map(|key| progress::SkillProgress::fresh(key)).collect();
+        let after = progress::apply_scores(&before, scores, recap.skill.as_deref(), &recap.topic_id, "", recap.lesson);
+        progress::grown_skills(&before, &after, scores, recap.skill.as_deref())
+            .iter()
+            .map(|skill| json!({ "label": skill.label, "count": skill.count }))
+            .collect::<Vec<_>>()
+    });
+    Ok(to_json(&json!({ "notes": notes, "grown": grown })))
+}
+
+fn in_play(finished: &Finished) -> Vec<Scorable> {
+    scorable(&progress::skills_in_play(&Position::new(&finished.level, finished.step)))
 }
 
 /// A free talk's turn as the app's types hold it.

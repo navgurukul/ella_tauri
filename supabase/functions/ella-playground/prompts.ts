@@ -164,3 +164,66 @@ export function lessonTurn(turn: LessonTurn): LessonAsk {
 export function lessonReply(turn: number, written: string): LessonOutcome {
   return JSON.parse(wasm.lessonReply(turn, written));
 }
+
+/** A finished talk, and where the learner stood in the curriculum for it. */
+export interface Finished {
+  /** The CEFR code of the learner's level, and their step in it. */
+  level: string;
+  step: number;
+  lines: Line[];
+}
+
+export interface ScoreAsk {
+  /** The skills in play at that step, as the judge is asked about them. */
+  skills: { key: string; text: string }[];
+  /** `null` when no skills are in play. */
+  messages: ChatMessage[] | null;
+}
+
+export interface CorrectionAsk {
+  /** The answers worth correcting. */
+  answers: string[];
+  messages: ChatMessage[];
+  maxTokens: number;
+}
+
+export interface RecapAsk extends Finished {
+  topicId: string;
+  /** The progress key of the skill the talk aimed at. */
+  skill?: string;
+  lesson?: boolean;
+  /** `scoreRead`'s scores. */
+  scores?: Record<string, number> | null;
+  /** The correction judge's answer to `correctionAsk`. */
+  corrected?: string;
+}
+
+export interface Fix {
+  said: string;
+  better: string;
+}
+
+export interface Recap {
+  /** `null` for a talk too short for notes. */
+  notes: { wentWell: string[]; fixes: Fix[] | null } | null;
+  /** The skills that grew, for a learner new to them; `null` when unscored. */
+  grown: { label: string; count: number }[] | null;
+}
+
+export function scoreAsk(finished: Finished): ScoreAsk {
+  return JSON.parse(wasm.scoreAsk(JSON.stringify(finished)));
+}
+
+/** The skills the judge's `answer` showed, by progress key; `null` when it could not be read. */
+export function scoreRead(finished: Finished, answer: string): Record<string, number> | null {
+  return JSON.parse(wasm.scoreRead(JSON.stringify(finished), answer)).scores;
+}
+
+/** `null` for a talk too short for notes, which is not corrected. */
+export function correctionAsk(finished: Finished): CorrectionAsk | null {
+  return JSON.parse(wasm.correctionAsk(JSON.stringify(finished)));
+}
+
+export function recap(ask: RecapAsk): Recap {
+  return JSON.parse(wasm.recap(JSON.stringify(ask)));
+}

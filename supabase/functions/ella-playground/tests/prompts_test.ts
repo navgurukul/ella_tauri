@@ -1,11 +1,16 @@
 import { assert, assertEquals } from "@std/assert";
 import {
   catalog,
+  correctionAsk,
+  type Finished,
   lessonOpening,
   lessonOpeningLine,
   lessonReply,
   lessonTurn,
   type Line,
+  recap,
+  scoreAsk,
+  scoreRead,
   talkOpening,
   talkReply,
   type TalkTurn,
@@ -124,4 +129,62 @@ Deno.test("lessonReply: her mark read, the line cleaned, the goodbye closing it"
   });
   assertEquals(lessonReply(8, "[USED] Well done today! [BYE]").over, true);
   assertEquals(lessonReply(3, "[NOT USED] Bye for now! [BYE]").over, false, "too early to close");
+});
+
+const SAID = [
+  "Yesterday I goed to the market with my mother.",
+  "We buyed two kilo of mangoes and some tomatoes.",
+  "Then we ate pani puri near the bus stop.",
+];
+
+function finished(): Finished {
+  const lines: Line[] = [{ speaker: "ella", content: "Hi Asha! What did you do yesterday?" }];
+  for (const answer of SAID) {
+    lines.push({ speaker: "learner", content: answer });
+    lines.push({ speaker: "ella", content: "That sounds lovely. What happened next?" });
+  }
+  return { level: "A2", step: 1, lines };
+}
+
+Deno.test("scoreAsk and scoreRead: a claim counts only on the learner's own words", () => {
+  const ask = scoreAsk(finished());
+  assert(ask.skills.length > 0);
+  assertEquals(ask.messages?.map((message) => message.role), ["system", "user"]);
+  const key = ask.skills[0].key;
+  const answer = (quote: string) => JSON.stringify({ shown: [{ skill: 1, quote, sure: 0.9 }] });
+  assertEquals(scoreRead(finished(), answer("we ate pani puri near the bus stop")), { [key]: 0.9 });
+  assertEquals(scoreRead(finished(), answer("we visited the museum")), {});
+  assertEquals(scoreRead(finished(), "not JSON"), null);
+});
+
+Deno.test("correctionAsk and recap: the fixes read off the corrections", () => {
+  const ask = correctionAsk(finished());
+  assert(ask !== null);
+  assertEquals(ask.answers, SAID);
+  const corrected = JSON.stringify({
+    lines: [
+      "Yesterday I went to the market with my mother.",
+      "We bought two kilos of mangoes and some tomatoes.",
+      "Then we ate pani puri near the bus stop.",
+    ],
+  });
+  const { notes, grown } = recap({ ...finished(), topicId: "street-food", corrected });
+  assert(notes !== null);
+  assertEquals(notes.wentWell.length, 2);
+  assert(notes.fixes !== null && notes.fixes.length > 0, JSON.stringify(notes));
+  assertEquals(notes.fixes[0].said.includes("goed"), true);
+  assertEquals(grown, null, "unscored");
+});
+
+Deno.test("recap: a skill the judge saw grows; a short talk has no notes", () => {
+  const { skills } = scoreAsk(finished());
+  const { grown } = recap({
+    ...finished(),
+    topicId: "street-food",
+    scores: { [skills[0].key]: 0.9 },
+  });
+  assertEquals(grown?.length, 1);
+  const short = { ...finished(), lines: finished().lines.slice(0, 3) };
+  assertEquals(correctionAsk(short), null);
+  assertEquals(recap({ ...short, topicId: "street-food" }).notes, null);
 });
