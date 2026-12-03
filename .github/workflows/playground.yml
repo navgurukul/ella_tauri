@@ -1,0 +1,104 @@
+# Deploys the prompt playground's function, `ella-playground`, whenever what
+# it runs changes on main, so the playground always asks what the app on main
+# asks. It runs the app's prompt code (src-tauri/crates/ella-prompts) built for
+# Deno, which is made fresh here every time (scripts/build-prompts-wasm.sh).
+#
+# Needs one repository secret, SUPABASE_ACCESS_TOKEN: a Supabase access token
+# (Account → Access Tokens) of someone allowed to deploy functions to the
+# desktop project. The function's own secrets (its passcode, the DeepSeek key)
+# stay on Supabase and are never read here.
+#
+# Run it by hand from the Actions tab to redeploy without a change.
+name: Playground
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - src-tauri/crates/ella-prompts/**
+      - src-tauri/crates/ella-prompts-wasm/**
+      - src-tauri/Cargo.lock
+      - shared/topics.json
+      - shared/curriculum.json
+      - supabase/functions/ella-playground/**
+      - supabase/config.toml
+      - scripts/build-prompts-wasm.sh
+      - .github/workflows/playground.yml
+  workflow_dispatch:
+
+# One deploy at a time, the newest last; none is cut off halfway.
+concurrency:
+  group: playground-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PROJECT_REF: xoeydvvslyvslvpaajmi
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check the deploy token is set
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::Add the SUPABASE_ACCESS_TOKEN repository secret (see the top of this workflow)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: playground
+
+      # Exactly the version ella-prompts-wasm pins; the build script checks.
+      - name: Install the wasm-bindgen CLI
+        run: |
+          version="$(sed -n 's/^wasm-bindgen = "=\(.*\)"$/\1/p' src-tauri/crates/ella-prompts-wasm/Cargo.toml)"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+
+      - name: Build the app's prompt code for Deno
+        run: ./scripts/build-prompts-wasm.sh
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Test the function
+        working-directory: supabase/functions/ella-playground
+        run: deno task test
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Deploy
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          supabase functions deploy ella-playground --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+
+      # The function loads its WebAssembly as it starts, so a health check
+      # that answers means the deployed build runs.
+      - name: Check it answers
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS "https://$PROJECT_REF.supabase.co/functions/v1/ella-playground/healthz"; then
+              echo
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::The deployed playground does not answer /healthz."
+          exit 1
