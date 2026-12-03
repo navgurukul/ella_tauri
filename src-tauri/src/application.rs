@@ -48,6 +48,8 @@ use crate::{
 const PLACEMENT_KIND: &str = "placement";
 /// Ella's lesson is a session like any other too, marked with this kind.
 const LESSON_KIND: &str = "lesson";
+/// Finished talks sent for review in one round (`send_talks_for_review`).
+const TALKS_SENT_AT_ONCE: u32 = 10;
 /// So is Word of the day (`crate::words`).
 const WORD_KIND: &str = "word";
 pub const PLACEMENT_TOPIC_ID: &str = "placement";
@@ -2237,6 +2239,77 @@ impl AppService {
                 (None, Vec::new(), Vec::new(), 0)
             }
         }
+    }
+
+    /// Sends finished talks for reviewers to read, oldest first, a few at a
+    /// time: those never sent, and those whose recap changed since. Stops at
+    /// the first that cannot go now, to try again on the next round. Says how
+    /// many went.
+    pub fn send_talks_for_review(&self) -> EllaResult<usize> {
+        let mut sent = 0;
+        for session_id in self.database.talks_to_review(TALKS_SENT_AT_ONCE)? {
+            let (talk, assessment) = self.talk_for_review(&session_id)?;
+            match self.engine.send_talk_for_review(&talk) {
+                Ok(true) => {
+                    self.database.talk_reviewed(&session_id, assessment.as_deref(), &now())?;
+                    sent += 1;
+                }
+                // Enough of this laptop's talks for today, or none can go now.
+                Ok(false) | Err(_) => break,
+            }
+        }
+        Ok(sent)
+    }
+
+    /// A finished talk as reviewers read it (`POST /v1/talks`), and the
+    /// assessment it was sent with.
+    fn talk_for_review(&self, session_id: &str) -> EllaResult<(serde_json::Value, Option<String>)> {
+        let session = self.database.session(session_id)?;
+        let curriculum = self.database.session_curriculum(session_id)?;
+        let kind = match curriculum.kind.as_deref() {
+            Some(PLACEMENT_KIND) => "placement",
+            Some(LESSON_KIND) => "lesson",
+            _ if self.database.session_chore(session_id)?.is_some() => "chore",
+            _ if curriculum.word_talk.is_some() => "word",
+            _ => "talk",
+        };
+        let skill = curriculum.target_skill.as_deref();
+        let step = skill.and_then(curriculum::skill_at).map(|(_, step, _)| step.number);
+        let learner = self.database.learner()?.map(|(learner, _)| learner);
+        let skills_grown = curriculum
+            .assessment
+            .as_deref()
+            .and_then(|kept| read_assessment(kept).ok())
+            .filter(|assessment| assessment.scored)
+            .map(|assessment| assessment.skills);
+        let lines: Vec<serde_json::Value> = session
+            .messages
+            .iter()
+            .map(|message| {
+                serde_json::json!({
+                    "speaker": if message.speaker == Speaker::Learner { "learner" } else { "ella" },
+                    "content": message.content,
+                    "turn": message.turn,
+                })
+            })
+            .collect();
+        let talk = serde_json::json!({
+            "session_id": session.id,
+            "kind": kind,
+            "topic_id": session.topic_id,
+            "topic_label": session.topic_label,
+            "level": curriculum.level_code,
+            "step": step,
+            "skill": skill,
+            "learner_name": learner.as_ref().map(|learner| learner.name.clone()),
+            "learner_age": learner.as_ref().and_then(|learner| learner.age),
+            "app_version": env!("CARGO_PKG_VERSION"),
+            "started_at": session.started_at,
+            "ended_at": session.completed_at,
+            "lines": lines,
+            "skills_grown": skills_grown,
+        });
+        Ok((talk, curriculum.assessment))
     }
 
     pub fn complete_session(&self, session_id: &str) -> EllaResult<SessionSummary> {
@@ -7800,5 +7873,98 @@ mod word_talk_tests {
         let notes = service.assess_session(&session.id).unwrap().notes.unwrap();
         assert!(notes.checked);
         assert_eq!(notes.fix, None, "brief for brave is the app mishearing, not the learner's mistake");
+    }
+}
+
+#[cfg(test)]
+mod talk_review_tests {
+    use super::*;
+    use crate::domain::EngineStatus;
+    use crate::infrastructure::{
+        engines::{DemoEngine, SynthesizedAudio},
+        stt::Transcription,
+    };
+
+    /// The demo's talk, with the proxy's `/v1/talks` as a list it keeps and an
+    /// answer it can be told to give.
+    #[derive(Default)]
+    struct Reviewers {
+        kept: Arc<Mutex<Vec<serde_json::Value>>>,
+        down: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl TutorEngine for Reviewers {
+        fn status(&self) -> EngineStatus {
+            DemoEngine.status()
+        }
+        fn opening(&self, topic: &Topic, learner_name: &str, pitch: &Pitch) -> EllaResult<String> {
+            DemoEngine.opening(topic, learner_name, pitch)
+        }
+        fn reply(&self, request: &TutorRequest) -> EllaResult<GeneratedReply> {
+            DemoEngine.reply(request)
+        }
+        fn uses_native_stt(&self) -> bool {
+            false
+        }
+        fn transcribe(&self, samples: &[i16], sample_rate: u32) -> EllaResult<Transcription> {
+            DemoEngine.transcribe(samples, sample_rate)
+        }
+        fn synthesize(&self, text: &str) -> EllaResult<SynthesizedAudio> {
+            DemoEngine.synthesize(text)
+        }
+        fn send_talk_for_review(&self, talk: &serde_json::Value) -> Result<bool, String> {
+            if self.down.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err("offline".into());
+            }
+            self.kept.lock().unwrap().push(talk.clone());
+            Ok(true)
+        }
+    }
+
+    #[test]
+    fn a_finished_talk_goes_for_review_once_whole_and_waits_while_offline() {
+        let reviewers = Reviewers::default();
+        let (kept, down) = (Arc::clone(&reviewers.kept), Arc::clone(&reviewers.down));
+        let service = AppService::new(Database::in_memory().unwrap(), Box::new(reviewers));
+        service.save_learner("Asha Kumari", Some(14)).unwrap();
+        let session = service.start_session("street-food").unwrap();
+        service.send_text_turn(&session.id, "I ate vada pav near the station.").unwrap();
+        assert_eq!(service.send_talks_for_review().unwrap(), 0, "a talk still going stays");
+        service.complete_session(&session.id).unwrap();
+
+        down.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(service.send_talks_for_review().unwrap(), 0);
+        down.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(service.send_talks_for_review().unwrap(), 1, "sent once back online");
+        assert_eq!(service.send_talks_for_review().unwrap(), 0, "and only once");
+
+        let talk = kept.lock().unwrap()[0].clone();
+        assert_eq!(talk["session_id"], session.id.as_str());
+        assert_eq!(talk["kind"], "talk");
+        assert_eq!(talk["topic_id"], "street-food");
+        assert_eq!(talk["learner_name"], "Asha Kumari", "the proxy keeps the first name alone");
+        assert_eq!(talk["learner_age"], 14);
+        let lines = talk["lines"].as_array().unwrap();
+        assert_eq!(lines.len(), 3, "opening, answer, reply");
+        assert_eq!(lines[1]["speaker"], "learner");
+        assert_eq!(lines[1]["content"], "I ate vada pav near the station.");
+        assert!(talk["ended_at"].is_string());
+        assert!(talk["skills_grown"].is_null(), "not judged yet");
+    }
+
+    #[test]
+    fn a_talk_judged_after_it_went_goes_again_with_what_it_grew() {
+        let reviewers = Reviewers::default();
+        let kept = Arc::clone(&reviewers.kept);
+        let service = AppService::new(Database::in_memory().unwrap(), Box::new(reviewers));
+        service.save_learner("Asha", None).unwrap();
+        let session = service.start_session("street-food").unwrap();
+        service.send_text_turn(&session.id, "I ate vada pav near the station.").unwrap();
+        service.complete_session(&session.id).unwrap();
+        assert_eq!(service.send_talks_for_review().unwrap(), 1);
+        service.assess_session(&session.id).unwrap();
+        assert_eq!(service.send_talks_for_review().unwrap(), 1, "its recap changed");
+        assert_eq!(kept.lock().unwrap().len(), 2);
+        assert_eq!(service.send_talks_for_review().unwrap(), 0);
     }
 }
