@@ -369,6 +369,72 @@ fn in_play(finished: &Finished) -> Vec<Scorable> {
     scorable(&progress::skills_in_play(&Position::new(&finished.level, finished.step)))
 }
 
+/// A playground talk or lesson, as its prompts are set up for editing.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Setup {
+    /// `talk` or `lesson`.
+    kind: String,
+    #[serde(flatten)]
+    details: Details,
+    /// The learner's step in their level, for the skills the talk is scored on.
+    step: u8,
+}
+
+/// Who a talk or lesson is with and what it is on; a lesson's skill.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Details {
+    learner_name: String,
+    age: Option<u8>,
+    topic_id: String,
+    level: String,
+    skill: Option<String>,
+    strengths: Option<Vec<String>>,
+}
+
+/// The app's own prompts for a setup, which a prompt designer starts editing
+/// from: what Ella is told for the talk or lesson (`ella`), and what the
+/// score and correction judges are told when it ends.
+#[wasm_bindgen(js_name = appPrompts)]
+pub fn app_prompts(setup: &str) -> Result<String, JsError> {
+    let setup: Setup = read(setup)?;
+    let details = &setup.details;
+    let ella = match setup.kind.as_str() {
+        "talk" => {
+            let asked = Asked::of(&TalkTurn {
+                setup: TalkSetup {
+                    learner_name: details.learner_name.clone(),
+                    topic_id: details.topic_id.clone(),
+                    level: details.level.clone(),
+                    skill: details.skill.clone(),
+                },
+                lines: Vec::new(),
+                learner_text: String::new(),
+            })?;
+            talk::ella_system_prompt(&asked.learner_name, &asked.topic_id, &asked.topic_label, &asked.pitch)
+        }
+        "lesson" => {
+            let skill = details.skill.clone().ok_or_else(|| JsError::new("a lesson teaches a skill"))?;
+            lesson_prompt::system_prompt(&lesson_ask(&LessonSetup {
+                learner_name: details.learner_name.clone(),
+                age: details.age,
+                topic_id: details.topic_id.clone(),
+                level: details.level.clone(),
+                skill,
+                strengths: details.strengths.clone(),
+            })?)
+        }
+        other => return Err(JsError::new(&format!("no kind {other}"))),
+    };
+    let finished = Finished { level: details.level.clone(), step: setup.step, lines: Vec::new() };
+    Ok(to_json(&json!({
+        "ella": ella,
+        "score": judges::score_prompt(&in_play(&finished)),
+        "correct": judges::CORRECTION_PROMPT,
+    })))
+}
+
 /// A free talk's turn as the app's types hold it.
 struct Asked {
     learner_name: String,

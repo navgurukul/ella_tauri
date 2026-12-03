@@ -227,3 +227,30 @@ export function correctionAsk(finished: Finished): CorrectionAsk | null {
 export function recap(ask: RecapAsk): Recap {
   return JSON.parse(wasm.recap(JSON.stringify(ask)));
 }
+
+/** A playground talk or lesson, as it is set up. */
+export interface Setup {
+  kind: "talk" | "lesson";
+  learnerName: string;
+  age?: number;
+  topicId: string;
+  /** The CEFR code of the learner's level, and their step in it. */
+  level: string;
+  step: number;
+  /** The skill aimed at: required for a lesson, optional for a talk. */
+  skill?: string;
+  /** A lesson's strengths; left out for a stuck skill. */
+  strengths?: string[];
+}
+
+/** The prompts a designer edits: what Ella is told, and the two judges. */
+export interface Prompts {
+  ella: string;
+  score: string;
+  correct: string;
+}
+
+/** The app's own prompts for a setup, to start editing from. */
+export function appPrompts(setup: Setup): Prompts {
+  return JSON.parse(wasm.appPrompts(JSON.stringify(setup)));
+}
