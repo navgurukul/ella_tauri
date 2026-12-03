@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ella Desktop Prompt Playground</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2232%22 fill=%22%239347dd%22/%3E%3Ctext x=%2232%22 y=%2244%22 font-size=%2236%22 font-family=%22Arial%22 font-weight=%22700%22 text-anchor=%22middle%22 fill=%22white%22%3EE%3C/text%3E%3C/svg%3E">
+<style>
+  /* Ella Mobile's playground's look: warm greys, white panels with hairline
+     borders, and Ella's purple kept for what can be pressed. */
+  :root {
+    --bg: #f7f7f5; --surface: #ffffff; --surface-2: #f3f2ef; --surface-3: #e9e8e4;
+    --ink: #1e1d1b; --ink-2: #5c5a55; --ink-3: #8b8882; --line: #e6e4df;
+    --accent: #8f45d9; --accent-dark: #7434b8; --accent-soft: #f3ecfb; --accent-ink: #ffffff;
+    --app: #0f7b6c; --app-soft: #e4f3f0;
+    --good: #2f7a1f; --good-soft: #e7f2e0; --warn: #9a4a00; --warn-soft: #fbf0e2;
+    --bad: #b3261e; --bad-soft: #fbeceb;
+    --ella: #f3f2ef; --learner: #2a2826; --learner-ink: #ffffff;
+    --radius: 10px; --radius-sm: 8px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Helvetica, Arial, sans-serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #171716; --surface: #1f1f1d; --surface-2: #292927; --surface-3: #33322f;
+      --ink: #edece8; --ink-2: #b6b3ad; --ink-3: #86837d; --line: #363532;
+      --accent: #b88af3; --accent-dark: #cfaef8; --accent-soft: #2f2640; --accent-ink: #1a1222;
+      --app: #5fd3c0; --app-soft: #15302c;
+      --good: #9bd45a; --good-soft: #223019; --warn: #ffb36b; --warn-soft: #382a19;
+      --bad: #ff8a80; --bad-soft: #3a1f1f;
+      --ella: #292927; --learner: #edece8; --learner-ink: #1a1a19;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #171716; --surface: #1f1f1d; --surface-2: #292927; --surface-3: #33322f;
+    --ink: #edece8; --ink-2: #b6b3ad; --ink-3: #86837d; --line: #363532;
+    --accent: #b88af3; --accent-dark: #cfaef8; --accent-soft: #2f2640; --accent-ink: #1a1222;
+    --app: #5fd3c0; --app-soft: #15302c;
+    --good: #9bd45a; --good-soft: #223019; --warn: #ffb36b; --warn-soft: #382a19;
+    --bad: #ff8a80; --bad-soft: #3a1f1f;
+    --ella: #292927; --learner: #edece8; --learner-ink: #1a1a19;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 14.5px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    padding: 7px 13px; border-radius: var(--radius-sm); cursor: pointer;
+    font-size: 13.5px; font-weight: 600; line-height: 1.2; white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--ink-3); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-dark); border-color: var(--accent-dark); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
+  .btn.ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    background: var(--surface-2); color: var(--ink-2);
+  }
+  .pill.accent { background: var(--accent-soft); color: var(--accent-dark); }
+  .pill.app { background: var(--app-soft); color: var(--app); }
+  .pill.good { background: var(--good-soft); color: var(--good); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+  .muted { color: var(--ink-2); }
+  .tiny { font-size: 12.5px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line); background: var(--surface);
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header .spacer { flex: 1; }
+  .mark {
+    width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--accent); color: var(--accent-ink); font-weight: 700;
+  }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; padding: 16px 20px; max-width: 1500px; margin: 0 auto; }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+  section.card { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  h2 { font-size: 14px; margin: 0; font-weight: 600; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+  label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--ink-2); font-weight: 600; }
+  label.field.wide { grid-column: 1 / -1; }
+  input[type="text"], input[type="number"], input[type="password"], select, textarea {
+    border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-sm);
+    padding: 7px 9px; font-weight: 400; color: var(--ink); min-width: 0; width: 100%;
+  }
+  textarea { font: 13px/1.5 var(--mono); resize: vertical; }
+  #prompt { min-height: 360px; }
+
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+  .tabs button {
+    border: 0; background: none; padding: 7px 12px; cursor: pointer; color: var(--ink-2);
+    font-weight: 600; font-size: 13.5px; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+
+  #chat { display: flex; flex-direction: column; gap: 10px; min-height: 240px; max-height: 60vh; overflow-y: auto; padding: 4px 2px; }
+  .line { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .line.ella { background: var(--ella); align-self: flex-start; border-bottom-left-radius: 4px; }
+  .line.learner { background: var(--learner); color: var(--learner-ink); align-self: flex-end; border-bottom-right-radius: 4px; }
+  .line .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  details.sent { font-size: 12.5px; color: var(--ink-2); margin-top: 4px; }
+  details.sent summary { cursor: pointer; }
+  details.sent pre {
+    white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 var(--mono);
+    background: var(--surface-2); border-radius: var(--radius-sm); padding: 8px; max-height: 320px; overflow: auto; margin: 6px 0 0;
+  }
+  .composer { display: flex; gap: 8px; }
+  .composer input { flex: 1; }
+  .error { color: var(--bad); background: var(--bad-soft); border-radius: var(--radius-sm); padding: 8px 10px; }
+  .notice { background: var(--warn-soft); color: var(--warn); border-radius: var(--radius-sm); padding: 8px 10px; }
+  #recap .block { border-top: 1px solid var(--line); padding-top: 10px; }
+  #recap ul { margin: 6px 0 0; padding-left: 18px; }
+
+  #gate { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+  #gate .card { padding: 24px; width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; }
+</style>
+</head>
+<body>
+
+<div id="gate" hidden>
+  <form class="card" id="gate-form">
+    <div class="row"><span class="mark">E</span><h1 style="margin:0;font-size:17px">Ella Desktop Prompt Playground</h1></div>
+    <p class="muted" style="margin:0">For trying changes to Ella's prompts. What you change here never reaches learners.</p>
+    <label class="field">Passcode<input type="password" id="gate-key" autocomplete="current-password" required></label>
+    <div id="gate-error" class="error" hidden></div>
+    <button class="btn primary" type="submit">Open</button>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <span class="mark">E</span>
+    <h1>Ella Desktop Prompt Playground</h1>
+    <span class="pill app" title="Every request is built by the desktop app's own code">The app's own prompts</span>
+    <span class="spacer"></span>
+    <button class="btn ghost" id="lock" type="button">Lock</button>
+  </header>
+
+  <main>
+    <section class="card" aria-labelledby="setup-title">
+      <div class="row"><h2 id="setup-title">You're testing</h2></div>
+      <div class="grid">
+        <label class="field">Kind
+          <select id="kind"><option value="talk">Free talk</option><option value="lesson">Lesson</option></select>
+        </label>
+        <label class="field">Learner's name<input type="text" id="name" maxlength="40" value="Asha"></label>
+        <label class="field">Age<input type="number" id="age" min="5" max="99" placeholder="unknown"></label>
+        <label class="field">Level<select id="level"></select></label>
+        <label class="field">Step<select id="step"></select></label>
+        <label class="field">Topic<select id="topic"></select></label>
+        <label class="field wide">Skill <span class="tiny muted" id="skill-hint"></span><select id="skill"></select></label>
+        <label class="field wide" id="strengths-field">Strengths she opens on (comma separated; leave empty when nothing grew)
+          <input type="text" id="strengths" placeholder="e.g. Saying hello, Past time words">
+        </label>
+        <label class="row tiny" id="stuck-field"><input type="checkbox" id="stuck"> A lesson on a stuck skill: no strengths</label>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button role="tab" data-prompt="ella" aria-selected="true">Ella</button>
+        <button role="tab" data-prompt="score" aria-selected="false">Score judge</button>
+        <button role="tab" data-prompt="correct" aria-selected="false">Correction judge</button>
+      </div>
+      <div class="row">
+        <span id="prompt-state" class="pill">The app's</span>
+        <span class="tiny muted" id="prompt-hint"></span>
+        <span style="flex:1"></span>
+        <button class="btn ghost" id="copy" type="button">Copy</button>
+        <button class="btn ghost" id="reset" type="button">Back to the app's</button>
+      </div>
+      <div id="prompt-notice" class="notice tiny" hidden></div>
+      <textarea id="prompt" spellcheck="false" aria-label="Prompt"></textarea>
+    </section>
+
+    <section class="card" aria-labelledby="try-title">
+      <div class="row">
+        <h2 id="try-title">Try it</h2>
+        <span class="pill" id="turn-count"></span>
+        <span style="flex:1"></span>
+        <button class="btn ghost" id="undo" type="button">Undo</button>
+        <button class="btn ghost" id="restart" type="button">Start again</button>
+        <button class="btn" id="end" type="button">End the talk</button>
+      </div>
+      <div id="chat" aria-live="polite"></div>
+      <div id="error" class="error" hidden></div>
+      <form class="composer" id="composer">
+        <input type="text" id="answer" placeholder="Answer as the learner…" maxlength="2000" autocomplete="off">
+        <button class="btn primary" type="submit" id="send">Send</button>
+      </form>
+      <div id="recap" hidden></div>
+    </section>
+  </main>
+</div>
+
+<script>
+"use strict";
+// The desktop's ella-playground function; `?api=` points the page at another,
+// such as `deno task serve` on http://localhost:8787.
+const API = new URLSearchParams(location.search).get("api")
+  || "https://xoeydvvslyvslvpaajmi.supabase.co/functions/v1/ella-playground";
+const STORE = "ella-desktop-pg-";
+const $ = (id) => document.getElementById(id);
+
+const HINTS = {
+  ella: "What Ella is told for this talk or lesson. The notes the app adds on some turns stay the app's.",
+  score: "What the judge is told when the talk ends, to say which skills the learner showed.",
+  correct: "What the judge is told when the talk ends, to correct the answers the fixes are read from.",
+};
+
+const state = {
+  catalog: null,
+  /** The app's prompts for the current setup. */
+  app: { ella: "", score: "", correct: "" },
+  /** The designer's edits, by tab; a tab left out is the app's. */
+  edits: load("edits", {}),
+  tab: "ella",
+  lines: [],
+  /** A lesson's marks on each answer, by line id. */
+  judged: {},
+  over: false,
+  busy: false,
+};
+
+function load(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(STORE + key)) ?? fallback; } catch { return fallback; }
+}
+function save(key, value) {
+  try { localStorage.setItem(STORE + key, JSON.stringify(value)); } catch { /* private window */ }
+}
+
+async function api(path, body) {
+  const response = await fetch(API + path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "x-playground-key": load("key", ""), "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const answer = await response.json().catch(() => ({ error: `The playground answered ${response.status}.` }));
+  if (response.status === 401) { lock(answer.error); throw new Error(answer.error); }
+  if (!response.ok) throw new Error(answer.error || `The playground answered ${response.status}.`);
+  return answer;
+}
+
+// ------------------------------------------------------------------ gate
+
+function lock(message) {
+  save("key", "");
+  $("app").hidden = true;
+  $("gate").hidden = false;
+  $("gate-error").hidden = !message;
+  $("gate-error").textContent = message || "";
+  $("gate-key").focus();
+}
+
+$("gate-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  save("key", $("gate-key").value);
+  try { await open(); } catch (error) { if (!$("gate").hidden) showGateError(error); }
+});
+$("lock").addEventListener("click", () => lock(""));
+
+function showGateError(error) {
+  $("gate-error").hidden = false;
+  $("gate-error").textContent = error.message;
+}
+
+async function open() {
+  state.catalog = await api("/catalog");
+  $("gate").hidden = true;
+  $("app").hidden = false;
+  fillLevels();
+  restoreSetup();
+  await setupChanged();
+}
+
+// ------------------------------------------------------------------ setup
+
+function option(value, label) {
+  const element = document.createElement("option");
+  element.value = value;
+  element.textContent = label;
+  return element;
+}
+
+function fillLevels() {
+  $("level").replaceChildren(...state.catalog.levels.map((level) => option(level.code, `${level.code} · ${level.name}`)));
+}
+
+function level() {
+  return state.catalog.levels.find((l) => l.code === $("level").value);
+}
+
+function fillForLevel() {
+  const steps = level().steps;
+  const step = $("step").value;
+  $("step").replaceChildren(...steps.map((s) => option(String(s.number), `${s.number} · ${s.title}`)));
+  if (steps.some((s) => String(s.number) === step)) $("step").value = step;
+  const topic = $("topic").value;
+  const topics = state.catalog.topics.filter((t) => t.levels.includes(level().code));
+  $("topic").replaceChildren(...topics.map((t) => option(t.id, t.label)));
+  if (topics.some((t) => t.id === topic)) $("topic").value = topic;
+  fillSkills();
+}
+
+function fillSkills() {
+  const skill = $("skill").value;
+  const lesson = $("kind").value === "lesson";
+  const options = lesson ? [] : [option("", "None: the talk aims at no skill")];
+  for (const step of level().steps) {
+    for (const s of step.skills) options.push(option(s.key, `Step ${step.number} · ${s.label}: ${s.text}`));
+  }
+  $("skill").replaceChildren(...options);
+  if ([...$("skill").options].some((o) => o.value === skill)) $("skill").value = skill;
+  $("skill-hint").textContent = lesson ? "the lesson teaches" : "the talk quietly aims at, if any";
+  $("strengths-field").hidden = !lesson;
+  $("stuck-field").hidden = !lesson;
+  $("strengths").disabled = $("stuck").checked;
+}
+
+function setup() {
+  const kind = $("kind").value;
+  const age = $("age").value.trim();
+  const result = {
+    kind,
+    learnerName: $("name").value.trim() || "Asha",
+    topicId: $("topic").value,
+    level: $("level").value,
+    step: Number($("step").value),
+  };
+  if (age !== "") result.age = Number(age);
+  if ($("skill").value !== "") result.skill = $("skill").value;
+  if (kind === "lesson" && !$("stuck").checked) {
+    result.strengths = $("strengths").value.split(",").map((s) => s.trim()).filter(Boolean);
+  }
+  return result;
+}
+
+function restoreSetup() {
+  const saved = load("setup", null);
+  if (saved) {
+    $("kind").value = saved.kind;
+    $("name").value = saved.learnerName;
+    $("age").value = saved.age ?? "";
+    if (state.catalog.levels.some((l) => l.code === saved.level)) $("level").value = saved.level;
+  }
+  fillForLevel();
+  if (saved) {
+    $("step").value = String(saved.step);
+    $("topic").value = saved.topicId;
+    fillSkills();
+    $("skill").value = saved.skill ?? "";
+    $("stuck").checked = saved.kind === "lesson" && saved.strengths === undefined;
+    $("strengths").value = (saved.strengths ?? []).join(", ");
+    fillSkills();
+  }
+}
+
+async function setupChanged() {
+  const current = setup();
+  save("setup", current);
+  try {
+    const before = state.app;
+    state.app = await api("/prompts", { setup: current });
+    // An edit made against the app's old prompt stays, but says it was.
+    const moved = Object.keys(state.edits).filter((tab) => before[tab] && before[tab] !== state.app[tab]);
+    $("prompt-notice").hidden = moved.length === 0;
+    $("prompt-notice").textContent = moved.length === 0 ? "" :
+      `The app's prompt for this setup is different now (${moved.join(", ")}). Your edit is kept; "Back to the app's" shows the new one.`;
+    showPrompt();
+    await restart();
+  } catch (error) {
+    showError(error);
+  }
+}
+
+for (const id of ["kind", "level", "step", "topic", "skill", "stuck"]) {
+  $(id).addEventListener("change", () => {
+    if (id === "level") fillForLevel();
+    if (id === "kind" || id === "stuck") fillSkills();
+    if ($("kind").value === "lesson" && $("skill").value === "") $("skill").selectedIndex = 0;
+    setupChanged();
+  });
+}
+for (const id of ["name", "age", "strengths"]) $(id).addEventListener("change", setupChanged);
+
+// ------------------------------------------------------------------ prompts
+
+function showPrompt() {
+  const tab = state.tab;
+  const edited = tab in state.edits;
+  $("prompt").value = edited ? state.edits[tab] : state.app[tab];
+  $("prompt-state").textContent = edited ? "Edited" : "The app's";
+  $("prompt-state").className = edited ? "pill accent" : "pill";
+  $("prompt-hint").textContent = HINTS[tab];
+  for (const button of document.querySelectorAll("[data-prompt]")) {
+    button.setAttribute("aria-selected", String(button.dataset.prompt === tab));
+  }
+}
+
+for (const button of document.querySelectorAll("[data-prompt]")) {
+  button.addEventListener("click", () => { state.tab = button.dataset.prompt; showPrompt(); });
+}
+
+$("prompt").addEventListener("input", () => {
+  const text = $("prompt").value;
+  if (text === state.app[state.tab]) delete state.edits[state.tab];
+  else state.edits[state.tab] = text;
+  save("edits", state.edits);
+  showPrompt();
+});
+
+$("reset").addEventListener("click", () => {
+  delete state.edits[state.tab];
+  save("edits", state.edits);
+  showPrompt();
+});
+
+$("copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("prompt").value);
+    $("copy").textContent = "Copied";
+    setTimeout(() => { $("copy").textContent = "Copy"; }, 1500);
+  } catch { /* the clipboard is the browser's to refuse */ }
+});
+
+// ------------------------------------------------------------------ talking
+
+function showError(error) {
+  $("error").hidden = !error;
+  $("error").textContent = error ? error.message : "";
+}
+
+function pill(text, kind = "") {
+  const element = document.createElement("span");
+  element.className = `pill ${kind}`;
+  element.textContent = text;
+  return element;
+}
+
+/** What the model was asked for a line, each request as it went. */
+function sentDetails(sent) {
+  const details = document.createElement("details");
+  details.className = "sent";
+  const summary = document.createElement("summary");
+  summary.textContent = `What was sent (${sent.map((s) => s.what + (s.edited ? ", edited" : "")).join(" · ")})`;
+  details.append(summary);
+  for (const request of sent) {
+    const pre = document.createElement("pre");
+    pre.textContent = `=== ${request.what}${request.edited ? " (your prompt)" : ""}\n` +
+      request.messages.map((m) => `--- ${m.role}\n${m.content}`).join("\n") +
+      `\n=== answer\n${request.answer}`;
+    details.append(pre);
+  }
+  return details;
+}
+
+function render() {
+  const chat = $("chat");
+  chat.replaceChildren();
+  for (const line of state.lines) {
+    const bubble = document.createElement("div");
+    bubble.className = `line ${line.speaker}`;
+    bubble.textContent = line.content;
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const shown = line.shown || {};
+    if (shown.used === true) meta.append(pill("Used the skill", "good"));
+    if (shown.used === false) meta.append(pill("Did not use it", "warn"));
+    if (shown.aim) meta.append(pill("Told the aim", "accent"));
+    if (shown.closing) meta.append(pill("Closing note", "app"));
+    if (shown.repeated) meta.append(pill(`Rewritten: asked "${shown.repeated}" again`, "warn"));
+    if (shown.over) meta.append(pill("Ends here", "app"));
+    if (meta.childElementCount > 0) bubble.append(meta);
+    if (line.sent && line.sent.length > 0) bubble.append(sentDetails(line.sent));
+    chat.append(bubble);
+  }
+  chat.scrollTop = chat.scrollHeight;
+  const answers = state.lines.filter((l) => l.speaker === "learner").length;
+  $("turn-count").textContent = `${answers} ${answers === 1 ? "answer" : "answers"}`;
+  $("answer").disabled = state.busy || state.over || state.lines.length === 0;
+  $("send").disabled = $("answer").disabled;
+  $("undo").disabled = state.busy || answers === 0;
+  $("end").disabled = state.busy || answers === 0;
+  $("restart").disabled = state.busy;
+}
+
+async function busy(work) {
+  state.busy = true;
+  showError(null);
+  render();
+  try { await work(); } catch (error) { showError(error); }
+  state.busy = false;
+  render();
+}
+
+function edits() {
+  return Object.keys(state.edits).length > 0 ? state.edits : undefined;
+}
+
+async function restart() {
+  state.lines = [];
+  state.judged = {};
+  state.over = false;
+  $("recap").hidden = true;
+  await busy(async () => {
+    const started = await api("/start", { setup: setup(), prompts: edits() });
+    state.lines = [{ speaker: "ella", content: started.line, sent: started.sent }];
+  });
+  $("answer").focus();
+}
+$("restart").addEventListener("click", restart);
+
+$("composer").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const answer = $("answer").value.trim();
+  if (answer === "" || state.busy) return;
+  busy(async () => {
+    const id = `l${state.lines.length}`;
+    const replied = await api("/turn", {
+      setup: setup(),
+      prompts: edits(),
+      lines: state.lines.map(({ speaker, content, id }) => ({ speaker, content, id })),
+      learnerText: answer,
+      judged: state.judged,
+    });
+    state.lines.push({ speaker: "learner", content: answer, id });
+    if (replied.used === true || replied.used === false) state.judged[id] = replied.used;
+    state.lines.push({
+      speaker: "ella",
+      content: replied.text,
+      sent: replied.sent,
+      shown: {
+        used: replied.used,
+        aim: replied.notes.aim,
+        closing: replied.notes.closing,
+        repeated: replied.repeated,
+        over: replied.over,
+      },
+    });
+    state.over = replied.over;
+    $("answer").value = "";
+  });
+});
+
+$("undo").addEventListener("click", () => {
+  const at = state.lines.map((l) => l.speaker).lastIndexOf("learner");
+  if (at < 0) return;
+  for (const line of state.lines.slice(at)) delete state.judged[line.id];
+  state.lines = state.lines.slice(0, at);
+  state.over = false;
+  $("recap").hidden = true;
+  render();
+});
+
+$("end").addEventListener("click", () => busy(async () => {
+  const ended = await api("/end", {
+    setup: setup(),
+    prompts: edits(),
+    lines: state.lines.map(({ speaker, content, id }) => ({ speaker, content, id })),
+  });
+  showRecap(ended);
+}));
+
+function heading(text) {
+  const element = document.createElement("h2");
+  element.textContent = text;
+  return element;
+}
+
+function list(items) {
+  const ul = document.createElement("ul");
+  for (const item of items) {
+    const li = document.createElement("li");
+    li.textContent = item;
+    ul.append(li);
+  }
+  return ul;
+}
+
+function block(title, ...children) {
+  const element = document.createElement("div");
+  element.className = "block";
+  element.append(heading(title), ...children);
+  return element;
+}
+
+function note(text) {
+  const p = document.createElement("p");
+  p.className = "muted tiny";
+  p.style.margin = "6px 0 0";
+  p.textContent = text;
+  return p;
+}
+
+function showRecap(ended) {
+  const recap = $("recap");
+  const blocks = [];
+  blocks.push(block("Skills the score judge saw",
+    ended.scores === null ? note("Its answer could not be read, twice; the app would not count the talk.")
+      : ended.scores.length === 0 ? note("None.")
+      : list(ended.scores.map((s) => `${s.text} (${Math.round(s.sure * 100)}% sure)`))));
+  if (ended.grown !== null) {
+    blocks.push(block("Skills the recap says grew",
+      ended.grown.length === 0 ? note("None.") : list(ended.grown.map((g) => g.label)),
+      note("For a learner new to these skills.")));
+  }
+  if (ended.notes === null) {
+    blocks.push(block("Notes", note("Too short for notes: the app gives none.")));
+  } else {
+    blocks.push(block("What went well", list(ended.notes.wentWell)));
+    blocks.push(block("Fixes",
+      ended.notes.fixes === null ? note("The correction could not be read.")
+        : ended.notes.fixes.length === 0 ? note("Nothing to fix.")
+        : list(ended.notes.fixes.map((f) => `"${f.said}" → "${f.better}"`))));
+  }
+  if (ended.sent.length > 0) blocks.push(sentDetails(ended.sent));
+  recap.replaceChildren(...blocks);
+  recap.hidden = false;
+  recap.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// ------------------------------------------------------------------ start
+
+if (load("key", "")) open().catch((error) => { if ($("app").hidden) lock(error.message); });
+else lock("");
+</script>
+</body>
+</html>

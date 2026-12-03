@@ -1588,7 +1588,12 @@ read -s KEY && supabase secrets set --project-ref xoeydvvslyvslvpaajmi DEEPSEEK_
 A page for trying changes to Ella's prompts without touching the app, as Ella
 Mobile has: a prompt designer sets up a talk or a lesson, edits what Ella is
 told, talks to her by typing, and sees the scores and recap the app would give.
-Its page is still to come. Its function,
+Its page is [`playground/index.html`](playground/index.html), one file with
+no build, served by this repository's GitHub Pages at
+`https://navgurukul.github.io/ella_tauri/playground/` (Settings → Pages:
+deploy from the `main` branch, root folder). The repository is public, so the
+page is too; the passcode is what keeps the function closed. It can also be
+opened as a file. Its function,
 [`ella-playground`](supabase/functions/ella-playground), takes one passcode,
 shared by everyone who uses it, and answers `/catalog`, `/prompts` (the app's
 own prompts for a setup, to start editing from), `/start`, `/turn` and `/end`
@@ -1624,12 +1629,12 @@ supabase functions deploy ella-playground --project-ref xoeydvvslyvslvpaajmi --n
 read -s CODE && supabase secrets set --project-ref xoeydvvslyvslvpaajmi PLAYGROUND_PASSCODE="$CODE"; unset CODE
 ```
 
-To run it locally, serve it with a key and send it the passcode as the
-`x-playground-key` header:
+To run it locally, serve it with a key and point the page at it:
 
 ```bash
 cd supabase/functions/ella-playground
 PLAYGROUND_PASSCODE=dev DEEPSEEK_API_KEY=<key> PLAYGROUND_PORT=8787 deno task serve
+# then open playground/index.html?api=http://localhost:8787, passcode "dev"
 ```
 
 ## Where a learner's data is kept
