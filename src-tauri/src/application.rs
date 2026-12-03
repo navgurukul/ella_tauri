@@ -1875,7 +1875,7 @@ impl AppService {
             (None, Some(context)) => {
                 turn >= context.max_turns || ledger_view.as_ref().is_some_and(|ledger| ledger.agreed)
             }
-            (None, None) if lesson.is_some() => lesson_over(turn, generated.marks.goodbye),
+            (None, None) if lesson.is_some() => lesson_prompt::lesson_over(turn, generated.marks.goodbye),
             (None, None) => turn >= FREE_TOPIC_TURNS,
         };
         trace.record_talk_over(conversation_over);
@@ -3130,15 +3130,6 @@ fn lesson_ask(learner: &Learner, topic: &Topic, level: &str, plan: &LessonPlan) 
         strand: plan.target.skill.strand,
         strengths: plan.strengths.clone(),
     })
-}
-
-/// Whether the reply to the learner's `turn`-th answer ends Ella's lesson:
-/// by the eighth answer, its goodbye whatever was said; before that, a
-/// goodbye she marked once the ending has begun. One she marks earlier, as
-/// when the learner says they have to go, leaves the lesson open for End
-/// talk rather than risk closing one she never meant to.
-fn lesson_over(turn: u32, goodbye: bool) -> bool {
-    turn >= lesson_prompt::LESSON_GOODBYE_BY || (goodbye && turn > lesson_prompt::LESSON_ENDING_AT)
 }
 
 fn keys_of(placed: &[progress::Placed]) -> Vec<String> {
