@@ -104,3 +104,63 @@ export function talkTurn(turn: TalkTurn): TalkAsk {
 export function talkReply(turn: TalkTurn, reply: string, rewrite?: string): TalkOutcome {
   return JSON.parse(wasm.talkReply(JSON.stringify({ ...turn, reply, rewrite })));
 }
+
+/** Who a lesson is with, and the skill it teaches. */
+export interface LessonSetup {
+  learnerName: string;
+  age?: number;
+  topicId: string;
+  /** The CEFR code it is pitched at. */
+  level: string;
+  /** The progress key of the skill it teaches. */
+  skill: string;
+  /** What grew in the latest talks, which she opens on. Left out for a stuck skill. */
+  strengths?: string[];
+}
+
+/** A lesson's turn: the lesson so far, Ella's marks by line id, and the latest answer. */
+export interface LessonTurn extends LessonSetup {
+  lines: Line[];
+  judged?: Record<string, boolean>;
+  learnerText: string;
+}
+
+export interface LessonOpeningAsk {
+  messages: ChatMessage[];
+  /** The line the app opens on when the model writes nothing sayable. */
+  scripted: string;
+}
+
+export interface LessonAsk {
+  messages: ChatMessage[];
+  /** Which of the learner's answers this is, from 1. */
+  turn: number;
+  /** This turn's pacing note, just before the answer. */
+  pacing: string;
+}
+
+export interface LessonOutcome {
+  text: string;
+  /** Her mark on the answer: whether it used the skill well, `null` for none. */
+  used: boolean | null;
+  goodbye: boolean;
+  /** The lesson closes on this reply. */
+  over: boolean;
+}
+
+export function lessonOpening(setup: LessonSetup): LessonOpeningAsk {
+  return JSON.parse(wasm.lessonOpening(JSON.stringify(setup)));
+}
+
+export function lessonOpeningLine(setup: LessonSetup, written: string): string {
+  return JSON.parse(wasm.lessonOpeningLine(JSON.stringify(setup), written)).line;
+}
+
+export function lessonTurn(turn: LessonTurn): LessonAsk {
+  return JSON.parse(wasm.lessonTurn(JSON.stringify(turn)));
+}
+
+/** `turn` is the answer the reply is to, from 1. */
+export function lessonReply(turn: number, written: string): LessonOutcome {
+  return JSON.parse(wasm.lessonReply(turn, written));
+}

@@ -1,5 +1,16 @@
 import { assert, assertEquals } from "@std/assert";
-import { catalog, type Line, talkOpening, talkReply, type TalkTurn, talkTurn } from "../prompts.ts";
+import {
+  catalog,
+  lessonOpening,
+  lessonOpeningLine,
+  lessonReply,
+  lessonTurn,
+  type Line,
+  talkOpening,
+  talkReply,
+  type TalkTurn,
+  talkTurn,
+} from "../prompts.ts";
 
 Deno.test("catalog: the curriculum and topics, from the app's own code", () => {
   const { levels, topics, talkTurns } = catalog();
@@ -65,4 +76,52 @@ Deno.test("talkReply: a fine reply is said as written, its token taken out", () 
     text: "Tasty! Who were you with?",
     rewritten: false,
   });
+});
+
+const LESSON = {
+  learnerName: "Souvik",
+  topicId: "street-food",
+  level: "A2",
+  skill: "A2:U1-GRA-01",
+  strengths: ["Saying hello"],
+};
+
+Deno.test("lessonOpening: what the cloud is asked, and the app's own line", () => {
+  const ask = lessonOpening(LESSON);
+  assertEquals(ask.messages.map((message) => message.role), ["system", "user"]);
+  assert(ask.messages[0].content.includes("Souvik"));
+  assert(ask.scripted.includes("Souvik"));
+  assertEquals(lessonOpeningLine(LESSON, "[USED]"), ask.scripted, "nothing sayable written");
+  assertEquals(
+    lessonOpeningLine(LESSON, "Hi Souvik!\n\nWhat did you eat?"),
+    "Hi Souvik! What did you eat?",
+  );
+});
+
+Deno.test("lessonTurn: the pacing note just before the answer", () => {
+  const ask = lessonTurn({
+    ...LESSON,
+    lines: [
+      { speaker: "ella", content: "Hi Souvik! What did you eat yesterday?" },
+      { speaker: "learner", content: "I eat chaat.", id: "a1" },
+      { speaker: "ella", content: "Chaat sounds great. Was that yesterday?" },
+    ],
+    judged: { a1: false },
+    learnerText: "Yesterday I ate chaat.",
+  });
+  assertEquals(ask.turn, 2);
+  assert(ask.pacing.startsWith("Lesson note: 2 answers so far."), ask.pacing);
+  assertEquals(ask.messages.at(-2), { role: "system", content: ask.pacing });
+  assertEquals(ask.messages.at(-1), { role: "user", content: "Yesterday I ate chaat." });
+});
+
+Deno.test("lessonReply: her mark read, the line cleaned, the goodbye closing it", () => {
+  assertEquals(lessonReply(2, "[USED] You said ate.\n\nWhere was it?"), {
+    text: "You said ate. Where was it?",
+    used: true,
+    goodbye: false,
+    over: false,
+  });
+  assertEquals(lessonReply(8, "[USED] Well done today! [BYE]").over, true);
+  assertEquals(lessonReply(3, "[NOT USED] Bye for now! [BYE]").over, false, "too early to close");
 });
