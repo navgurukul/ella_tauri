@@ -59,7 +59,7 @@ pub(super) fn topic_prompt(
          Every reply is one or two short sentences and then exactly one question, with \
          nothing after the question. Say it the way a person says it out loud, in whole \
          sentences — never a bare word, a bare number, or a fragment. Use everyday words at \
-         their level or a shade above, each sentence under about twelve words. Answer the \
+         their level or a shade above, each sentence under about twelve words. {cefr_guidance}Answer the \
          thing they actually said: put it back to them in your own words before you ask \
          anything new. Before asking another question, assess whether the learner has \
          responded to your previous question: unanswered, partially answered, or fully \
@@ -94,6 +94,7 @@ pub(super) fn topic_prompt(
          question again.\n\n\
          {WATCH_FOR}rather than about the topic (\"you are beautiful\", \"you're pretty\", \
          \"you're cute\", \"you're gorgeous\", \"you're sexy\", \"you're hot\"). {NEW_WAYS}",
+        cefr_guidance = ella_prompts::talk::cefr_guidance(level),
         role = scene.role,
         owns = scene.owns,
         draw_out = scene.draw_out,
@@ -214,6 +215,46 @@ mod tests {
                 }),
                 WinCondition::Rubric { .. } => None,
             },
+        }
+    }
+
+    #[test]
+    fn free_talk_prompts_apply_the_six_cefr_guidance_levels() {
+        let cases = [
+            ("A0", "at most 12 words", "Use common words and present tense"),
+            ("A1", "at most 15 words", "Use simple present or simple past"),
+            ("A2", "at most 20 words", "Avoid double or nested questions"),
+            ("B1", "at most 25 words", "invite a short story"),
+            ("B2", "at most 30 words", "simple hypotheticals"),
+            ("C1", "at most 30 words", "weigh perspectives"),
+        ];
+
+        for (level, limit, question_guidance) in cases {
+            let laptop = topic_prompt("Asha", "a0-my-family", "My family", level);
+            let cloud = ella_topic_prompt("Asha", "a0-my-family", "My family", level);
+
+            for prompt in [&laptop, &cloud] {
+                assert!(
+                    prompt.contains(&format!(
+                        "complete reply, including its final question, to {limit}"
+                    )),
+                    "{level}: missing complete-reply word limit"
+                );
+                assert!(
+                    prompt.contains(question_guidance),
+                    "{level}: missing question-complexity guidance"
+                );
+            }
+        }
+
+        assert_eq!(ella_prompts::talk::cefr_guidance("Z9"), "");
+
+        for level in ["A0", "A1"] {
+            let prompt = topic_prompt("Asha", "a0-my-family", "My family", level);
+            assert!(
+                prompt.contains("If you must choose, keep it short and keep the question"),
+                "{level}: missing the reply-length priority fallback"
+            );
         }
     }
 
