@@ -694,6 +694,13 @@ impl TutorEngine for DeferredEngine {
         }
     }
 
+    fn send_talk_for_review(&self, talk: &serde_json::Value) -> Result<bool, String> {
+        match self.inner.read().ok().as_ref().and_then(|slot| slot.as_ref()) {
+            Some(engine) => engine.send_talk_for_review(talk),
+            None => Err("Ella is still getting set up".into()),
+        }
+    }
+
     /// Dropped while there is no engine: the window reads Home again after
     /// the next talk, and asks again.
     fn prepare_recap(&self, next: &NextRecap) {
