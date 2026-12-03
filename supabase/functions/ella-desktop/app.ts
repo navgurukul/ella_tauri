@@ -9,12 +9,16 @@
  *                      `Authorization: Bearer <token>`, forwarded to DeepSeek
  *                      as `chat.ts` allows, its answer or stream passed back
  *                      unchanged.
+ *   POST /v1/talks     A finished talk, with the same token, kept for
+ *                      reviewers to read (`talks.ts`): `{"kept":true}`.
  *
  * Deployed, Supabase hands the function its whole path, `/ella-desktop/v1/chat`;
  * served locally, it is `/v1/chat`. Both are routed the same.
  *
- * Nothing a learner says is logged or kept: a request's log line has its
- * install, its timings and its token counts.
+ * Nothing a learner says is logged, and a chat is not kept: a request's log
+ * line has its install, its timings and its token counts. A talk sent to
+ * `/v1/talks` is kept, for 90 days, for review; its log line has its install
+ * and its kind alone.
  */
 
 import {
@@ -30,6 +34,7 @@ import {
 import { type ChatConfig, endpoint, type Limits } from "./config.ts";
 import { ApiError } from "./errors.ts";
 import type { Store, Usage } from "./store.ts";
+import { readTalk } from "./talks.ts";
 import { bearer, mintToken, sha256 } from "./tokens.ts";
 
 /**
@@ -61,6 +66,7 @@ export function createHandler(deps: Deps): (request: Request) => Promise<Respons
         return await install(request, deps, requestId);
       }
       if (path === "v1/chat" && method === "POST") return await chat(request, deps, requestId);
+      if (path === "v1/talks" && method === "POST") return await talks(request, deps, requestId);
       throw new ApiError("not_found", "no such route");
     } catch (error) {
       if (error instanceof ApiError) return error.response(requestId);
@@ -94,12 +100,28 @@ async function install(request: Request, deps: Deps, requestId: string): Promise
   return json({ token }, 201, requestId);
 }
 
-async function chat(request: Request, deps: Deps, requestId: string): Promise<Response> {
+/** The install a request's token names; refuses a missing, unknown or revoked one. */
+async function installOf(request: Request, deps: Deps) {
   const token = bearer(request);
   const found = token === null ? null : await deps.store.installByTokenHash(await sha256(token));
   if (found === null || found.revoked) {
     throw new ApiError("unauthorized", "an install token from POST /v1/installs is required");
   }
+  return found;
+}
+
+async function talks(request: Request, deps: Deps, requestId: string): Promise<Response> {
+  const found = await installOf(request, deps);
+  const talk = readTalk(await readBody(request, false));
+  if (!(await deps.store.keepTalk(found.id, talk, deps.limits.talksPerDay))) {
+    throw new ApiError("limit", "over this install's talks per day", { limit: "talks" });
+  }
+  console.info("talk", { id: requestId, install: found.id.slice(0, 8), kind: talk.kind });
+  return json({ kept: true }, 200, requestId);
+}
+
+async function chat(request: Request, deps: Deps, requestId: string): Promise<Response> {
+  const found = await installOf(request, deps);
   if (deps.chat.apiKey === "") {
     throw new ApiError("not_configured", "the proxy has no DeepSeek key");
   }

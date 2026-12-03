@@ -1,5 +1,5 @@
 /**
- * The books against a real Postgres, with the migration applied to a database
+ * The books against a real Postgres, with the migrations applied to a database
  * made for the run. Skipped unless ELLA_TEST_DB_URL names a server to make it
  * on, e.g. `postgres://localhost:54329/postgres`:
  *
@@ -10,6 +10,7 @@ import { assertEquals } from "@std/assert";
 import postgres from "postgres";
 import { DEFAULT_LIMITS } from "../config.ts";
 import { PgStore } from "../store.ts";
+import { readTalk } from "../talks.ts";
 
 const server = Deno.env.get("ELLA_TEST_DB_URL");
 
@@ -24,10 +25,11 @@ Deno.test({
     url.pathname = `/${name}`;
     const sql = postgres(url.toString(), { onnotice: () => {}, max: 1 });
     try {
-      const migration = await Deno.readTextFile(
-        new URL("../../../migrations/20261009180000_desktop_proxy.sql", import.meta.url),
-      );
-      await sql.unsafe(migration);
+      for (const file of ["20261009180000_desktop_proxy.sql", "20261203120000_desktop_talks.sql"]) {
+        await sql.unsafe(
+          await Deno.readTextFile(new URL(`../../../migrations/${file}`, import.meta.url)),
+        );
+      }
       const store = new PgStore(sql);
 
       const install = await store.createInstall("a".repeat(64), "0.1.17");
@@ -57,6 +59,32 @@ Deno.test({
       assertEquals(await store.admitInstall("lab", 2), true);
       assertEquals(await store.admitInstall("lab", 2), false);
       assertEquals(await store.admitInstall("home", 2), true);
+
+      const talk = readTalk({
+        session_id: "s-1",
+        kind: "lesson",
+        topic_id: "street-food",
+        topic_label: "Street food stories",
+        learner_name: "Asha",
+        learner_age: 14,
+        started_at: new Date(Date.now() - 60_000).toISOString(),
+        ended_at: new Date().toISOString(),
+        lines: [{ speaker: "ella", content: "Hi Asha!", turn: 0 }],
+        skills_grown: null,
+      });
+      assertEquals(await store.keepTalk(install.id, talk, 1), true);
+      assertEquals(
+        await store.keepTalk(install.id, { ...talk, kind: "talk" }, 1),
+        true,
+        "a resend",
+      );
+      assertEquals(await store.keepTalk(install.id, { ...talk, session_id: "s-2" }, 1), false);
+      const [kept] = await sql`select kind, learner_name, lines from ella_desktop.talks`;
+      assertEquals([kept.kind, kept.learner_name, kept.lines[0].content], [
+        "talk",
+        "Asha",
+        "Hi Asha!",
+      ]);
 
       await sql`update ella_desktop.installs set revoked_at = now()`;
       assertEquals((await store.installByTokenHash("a".repeat(64)))?.revoked, true);

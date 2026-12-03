@@ -6,6 +6,7 @@
 
 import type postgres from "postgres";
 import type { Limits } from "./config.ts";
+import type { Talk } from "./talks.ts";
 
 export type Sql = postgres.Sql;
 
@@ -32,6 +33,11 @@ export interface Store {
   admitInstall(ipKey: string, perHour: number): Promise<boolean>;
   admit(installId: string, limits: Limits): Promise<Admission>;
   recordUsage(installId: string, usage: Usage): Promise<void>;
+  /**
+   * Keeps a finished talk for review, replacing what the same talk sent
+   * before; false when the install has sent `perDay` other talks today.
+   */
+  keepTalk(installId: string, talk: Talk, perDay: number): Promise<boolean>;
 }
 
 export class PgStore implements Store {
@@ -79,6 +85,14 @@ export class PgStore implements Store {
         ${Math.round(usage.costMicroUsd)}
       )`;
   }
+
+  async keepTalk(installId: string, talk: Talk, perDay: number): Promise<boolean> {
+    const [row] = await this.#sql<{ kept: boolean }[]>`
+      select ella_desktop.keep_talk(
+        ${installId}::uuid, ${perDay}, ${this.#sql.json(talk as never)}
+      ) as kept`;
+    return row.kept;
+  }
 }
 
 /** The same books in memory, for tests. */
@@ -87,6 +101,8 @@ export class MemoryStore implements Store {
   readonly minutes = new Map<string, number>();
   readonly days = new Map<string, { requests: number; usage: Usage }>();
   readonly hours = new Map<string, number>();
+  /** Kept talks by install and session, with the day each arrived. */
+  readonly talks = new Map<string, { talk: Talk; day: string }>();
   /** What `now` reads, so a test can move the clock. */
   now = () => new Date();
 
@@ -138,6 +154,18 @@ export class MemoryStore implements Store {
     day.usage.completion += usage.completion;
     day.usage.costMicroUsd += Math.round(usage.costMicroUsd);
     return Promise.resolve();
+  }
+
+  keepTalk(installId: string, talk: Talk, perDay: number): Promise<boolean> {
+    const key = `${installId}/${talk.session_id}`;
+    const today = this.#today();
+    let others = 0;
+    for (const [other, kept] of this.talks) {
+      if (other.startsWith(`${installId}/`) && other !== key && kept.day === today) others += 1;
+    }
+    if (others >= perDay) return Promise.resolve(false);
+    this.talks.set(key, { talk, day: today });
+    return Promise.resolve(true);
   }
 
   #today(): string {

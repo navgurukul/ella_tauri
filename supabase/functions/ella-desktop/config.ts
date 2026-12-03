@@ -13,11 +13,12 @@
  *                        `https://api.deepseek.com`.
  *   DEEPSEEK_MODEL       Default `deepseek-flash`. Whatever a laptop asks for,
  *                        this is the model it gets, with thinking off.
- *   ELLA_DESKTOP_LIMITS  Overrides such as `minute=40,day=800,usd=5,installs=60`:
+ *   ELLA_DESKTOP_LIMITS  Overrides such as `minute=40,day=800,usd=5,installs=60,talks=100`:
  *                        requests per install per minute and per day, the
  *                        day's spend across every install in dollars (UTC
- *                        days), and new installs per caller's address per
- *                        hour. Empty for the defaults below.
+ *                        days), new installs per caller's address per hour,
+ *                        and finished talks an install may send a day.
+ *                        Empty for the defaults below.
  *   ELLA_DESKTOP_PRICES  Dollars per million tokens, as `hit=0.006,miss=0.3,out=1.2`
  *                        (DeepSeek's peak prices for deepseek-flash, so the
  *                        cap errs on the safe side). Only the cap reads them.
@@ -57,6 +58,8 @@ export interface Limits {
   dailyUsd: number;
   /** New installs one caller's address may make in an hour. */
   installsPerHour: number;
+  /** Finished talks one install may send for review in a UTC day. */
+  talksPerDay: number;
 }
 
 /**
@@ -69,6 +72,7 @@ export const DEFAULT_LIMITS: Limits = {
   perDay: 800,
   dailyUsd: 5,
   installsPerHour: 60,
+  talksPerDay: 100,
 };
 
 export const DEFAULT_PRICES: Prices = { hit: 0.006, miss: 0.3, out: 1.2 };
@@ -111,6 +115,7 @@ export function limitsFrom(setting: string): Limits {
     if (name === "day" && Number.isInteger(n)) limits.perDay = n;
     if (name === "usd") limits.dailyUsd = n;
     if (name === "installs" && Number.isInteger(n)) limits.installsPerHour = n;
+    if (name === "talks" && Number.isInteger(n)) limits.talksPerDay = n;
   }
   return limits;
 }
