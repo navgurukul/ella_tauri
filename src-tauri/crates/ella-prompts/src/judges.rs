@@ -7,7 +7,10 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use crate::domain::{Message, Scorable, Speaker};
+use crate::{
+    domain::{Message, Scorable, Speaker},
+    progress::Placed,
+};
 
 /// Checks a finished talk against the skills in play. The skills are numbered
 /// rather than keyed, because a 3B model copies `2` back far more reliably than
@@ -158,6 +161,18 @@ pub fn transcript_of(messages: &[Message]) -> String {
         .join("\n")
 }
 
+
+/// `placed` as the scoring judge is asked about them: the same skills in the
+/// same order give the same instructions, the ones got ready ahead.
+pub fn scorable(placed: &[Placed]) -> Vec<Scorable> {
+    placed
+        .iter()
+        .map(|placed| Scorable {
+            key: placed.key.clone(),
+            text: placed.skill.text.clone(),
+        })
+        .collect()
+}
 
 /// What the score judge is asked of a finished talk: `score_prompt`, then the
 /// talk as `transcript_of` writes it.

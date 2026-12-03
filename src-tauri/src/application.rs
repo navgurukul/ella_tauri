@@ -6,7 +6,10 @@ use std::{
     thread,
     time::Instant,
 };
-use ella_prompts::domain::{focus_for, strand_of};
+use ella_prompts::{
+    domain::{focus_for, strand_of},
+    judges::scorable,
+};
 use uuid::Uuid;
 
 use crate::{
@@ -15,7 +18,7 @@ use crate::{
         chores, find_character, find_chore, topics, Advance, AppSnapshot, Assessment,
         ChoreContext, ChoreRecap, Fix, LedgerTurn, AudioPayload, LedgerView, Learner, LearnerProfile,
         LearnerProgress, LessonTurn, LevelSkillView, LevelState, LevelView, MentorLesson, Message, PhonemeSpan,
-        Pitch, PlacementBrief, PlacementReading, PlacementRecheck, Readiness, Scorable, Session, SessionSummary, SkillAim,
+        Pitch, PlacementBrief, PlacementReading, PlacementRecheck, Readiness, Session, SessionSummary, SkillAim,
         SpeechStreamEvent, SpokenLine, Standing, StepView, TalkNotes, TurnSignal, WinCondition,
         Speaker, Topic, TurnResult, TutorRequest, WordShown, WordSpan,
     },
@@ -3142,18 +3145,6 @@ fn keys_of(placed: &[progress::Placed]) -> Vec<String> {
     placed.iter().map(|placed| placed.key.clone()).collect()
 }
 
-/// `placed` as the scoring judge is asked about them: the same skills in the
-/// same order give the same instructions, the ones got ready ahead.
-fn scorable(placed: &[progress::Placed]) -> Vec<Scorable> {
-    placed
-        .iter()
-        .map(|placed| Scorable {
-            key: placed.key.clone(),
-            text: placed.skill.text.clone(),
-        })
-        .collect()
-}
-
 /// `keys` with each one once, in the order they first came.
 fn distinct(keys: Vec<String>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
@@ -4301,7 +4292,7 @@ mod tests {
 mod curriculum_flow_tests {
     use super::*;
     use crate::{
-        domain::{Confidence, Corrections, EngineStatus},
+        domain::{Confidence, Corrections, EngineStatus, Scorable},
         infrastructure::{
             database::Database,
             engines::{DemoEngine, SynthesizedAudio},
