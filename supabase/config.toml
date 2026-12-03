@@ -423,3 +423,10 @@ verify_jwt = false
 # the gateway must not ask for a Supabase JWT either.
 [functions.ella-telemetry]
 verify_jwt = false
+
+# The prompt playground checks its own passcode, so the gateway must not ask
+# for a Supabase JWT. Its WebAssembly is built into wasm/ before every deploy
+# (scripts/build-prompts-wasm.sh), and shipped beside the code that loads it.
+[functions.ella-playground]
+verify_jwt = false
+static_files = ["./functions/ella-playground/wasm/*.wasm"]

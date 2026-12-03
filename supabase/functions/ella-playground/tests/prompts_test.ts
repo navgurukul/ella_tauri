@@ -1,5 +1,6 @@
 import { assert, assertEquals } from "@std/assert";
 import {
+  appPrompts,
   catalog,
   correctionAsk,
   type Finished,
@@ -187,4 +188,14 @@ Deno.test("recap: a skill the judge saw grows; a short talk has no notes", () =>
   const short = { ...finished(), lines: finished().lines.slice(0, 3) };
   assertEquals(correctionAsk(short), null);
   assertEquals(recap({ ...short, topicId: "street-food" }).notes, null);
+});
+
+Deno.test("appPrompts: the instructions each request starts with", () => {
+  const talkSetup = { kind: "talk" as const, ...ASHA, step: 1 };
+  const prompts = appPrompts(talkSetup);
+  assertEquals(prompts.ella, talkTurn(talk("Vada pav.")).messages[0].content);
+  assertEquals(prompts.score, scoreAsk(finished()).messages?.[0].content);
+  assertEquals(prompts.correct, correctionAsk(finished())?.messages[0].content);
+  const lesson = appPrompts({ kind: "lesson", ...LESSON, step: 1 });
+  assertEquals(lesson.ella, lessonOpening(LESSON).messages[0].content);
 });

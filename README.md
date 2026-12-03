@@ -1588,8 +1588,15 @@ read -s KEY && supabase secrets set --project-ref xoeydvvslyvslvpaajmi DEEPSEEK_
 A page for trying changes to Ella's prompts without touching the app, as Ella
 Mobile has: a prompt designer sets up a talk or a lesson, edits what Ella is
 told, talks to her by typing, and sees the scores and recap the app would give.
-Its function, `ella-playground`, and its page are still to come; what is here
-is what lets it ask exactly what the app asks.
+Its page is still to come. Its function,
+[`ella-playground`](supabase/functions/ella-playground), takes one passcode,
+shared by everyone who uses it, and answers `/catalog`, `/prompts` (the app's
+own prompts for a setup, to start editing from), `/start`, `/turn` and `/end`
+(the scores and recap). An edited prompt replaces only what Ella or a judge is
+told: the aim, closing and pacing notes and a rewrite stay the app's, and an
+unedited request is the app's byte for byte. It asks DeepSeek with the
+desktop's key and model, keeps nothing, and logs only each request's route,
+status and time.
 
 Everything the cloud's model is asked in a talk or a lesson, and how its
 answers are read, lives in one crate,
@@ -1606,6 +1613,23 @@ rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.127 --locked   # the version the crate pins
 ./scripts/build-prompts-wasm.sh
 cd supabase/functions/ella-playground && deno task test
+```
+
+It is deployed beside the proxy, built fresh each time, with its passcode set
+once:
+
+```bash
+./scripts/build-prompts-wasm.sh
+supabase functions deploy ella-playground --project-ref xoeydvvslyvslvpaajmi --no-verify-jwt --use-api
+read -s CODE && supabase secrets set --project-ref xoeydvvslyvslvpaajmi PLAYGROUND_PASSCODE="$CODE"; unset CODE
+```
+
+To run it locally, serve it with a key and send it the passcode as the
+`x-playground-key` header:
+
+```bash
+cd supabase/functions/ella-playground
+PLAYGROUND_PASSCODE=dev DEEPSEEK_API_KEY=<key> PLAYGROUND_PORT=8787 deno task serve
 ```
 
 ## Where a learner's data is kept
