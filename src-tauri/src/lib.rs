@@ -22,7 +22,11 @@ pub mod words;
 pub mod xp;
 mod window_fit;
 
-use std::sync::Arc;
+use std::{
+    sync::{Arc, Weak},
+    thread,
+    time::Duration,
+};
 
 use application::{AppService, SpeechBroadcast};
 use domain::SpeechStreamEvent;
@@ -149,6 +153,7 @@ pub fn run() {
             app.manage(SetupState(setup));
             service.set_speech_broadcast(Arc::new(WindowSpeech(app.handle().clone())));
             app.manage(AppState(Arc::clone(&service)));
+            send_talks_for_review(Arc::downgrade(&service));
             app.resources_table().add(EngineShutdownGuard(service));
             Ok(())
         })
@@ -201,4 +206,47 @@ pub fn run() {
                 }
             }
         });
+}
+
+/// How long after launch, and then between rounds, finished talks are sent
+/// for review.
+const TALK_REVIEW_EVERY: Duration = Duration::from_secs(180);
+
+/// Sends finished talks for reviewers in the background
+/// (`AppService::send_talks_for_review`), a round every few minutes, until
+/// the app closes. `ELLA_TRANSCRIPTS_SEND=0` keeps every talk on the laptop.
+fn send_talks_for_review(service: Weak<AppService>) {
+    if !talks_sent_for_review(std::env::var("ELLA_TRANSCRIPTS_SEND").ok().as_deref()) {
+        return;
+    }
+    let _ = thread::Builder::new().name("talk-reviews".into()).spawn(move || loop {
+        thread::sleep(TALK_REVIEW_EVERY);
+        let Some(service) = service.upgrade() else { return };
+        if let Err(error) = service.send_talks_for_review() {
+            eprintln!("[reviews] could not look for talks to send: {error}");
+        }
+    });
+}
+
+/// Whether finished talks go for review: unless `ELLA_TRANSCRIPTS_SEND` says
+/// 0, off, false or no.
+fn talks_sent_for_review(switch: Option<&str>) -> bool {
+    !matches!(
+        switch.map(|value| value.trim().to_lowercase()).as_deref(),
+        Some("0" | "off" | "false" | "no")
+    )
+}
+
+#[cfg(test)]
+mod talk_review_switch_tests {
+    use super::talks_sent_for_review;
+
+    #[test]
+    fn talks_go_for_review_unless_switched_off() {
+        assert!(talks_sent_for_review(None));
+        assert!(talks_sent_for_review(Some("1")));
+        for off in ["0", "off", " OFF ", "false", "no"] {
+            assert!(!talks_sent_for_review(Some(off)), "{off}");
+        }
+    }
 }
