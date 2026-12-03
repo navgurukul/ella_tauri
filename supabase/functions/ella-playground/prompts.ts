@@ -47,3 +47,60 @@ export interface Catalog {
 export function catalog(): Catalog {
   return JSON.parse(wasm.catalog());
 }
+
+/** One line of a talk. `id` is what a lesson's marks are kept by. */
+export interface Line {
+  speaker: "ella" | "learner";
+  content: string;
+  id?: string;
+}
+
+/** Who a talk is with, and what it is on. */
+export interface TalkSetup {
+  learnerName: string;
+  topicId: string;
+  /** The CEFR code it is pitched at. */
+  level: string;
+  /** The progress key of the skill it aims at, if any. */
+  skill?: string;
+}
+
+/** A free talk's turn: the talk so far, from Ella's opening, and the latest answer. */
+export interface TalkTurn extends TalkSetup {
+  lines: Line[];
+  learnerText: string;
+}
+
+/** A chat message, as the cloud's model is asked. */
+export interface ChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export interface TalkAsk {
+  messages: ChatMessage[];
+  /** Which of the learner's answers this is, from 1. */
+  turn: number;
+  /** The closing note on the talk's last two replies. */
+  closing: string | null;
+  /** The note on the skill, on the replies that aim at it. */
+  aim: string | null;
+}
+
+/** What becomes of a reply: the line Ella says, or a rewrite to ask for. */
+export type TalkOutcome =
+  | { text: string; rewritten: boolean }
+  | { repeated: string; rewrite: ChatMessage[] };
+
+export function talkOpening(setup: TalkSetup): string {
+  return JSON.parse(wasm.talkOpening(JSON.stringify(setup))).line;
+}
+
+export function talkTurn(turn: TalkTurn): TalkAsk {
+  return JSON.parse(wasm.talkTurn(JSON.stringify(turn)));
+}
+
+/** `rewrite` is the model's second try, once a first `reply` came back as a rewrite. */
+export function talkReply(turn: TalkTurn, reply: string, rewrite?: string): TalkOutcome {
+  return JSON.parse(wasm.talkReply(JSON.stringify({ ...turn, reply, rewrite })));
+}
