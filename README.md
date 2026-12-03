@@ -1620,8 +1620,14 @@ cargo install wasm-bindgen-cli --version 0.2.127 --locked   # the version the cr
 cd supabase/functions/ella-playground && deno task test
 ```
 
-It is deployed beside the proxy, built fresh each time, with its passcode set
-once:
+It deploys itself: whenever a push to `main` changes what it runs (the
+prompts crate and its WebAssembly wrapper, `shared/topics.json` or
+`shared/curriculum.json`, or the function), the
+[Playground workflow](.github/workflows/playground.yml) builds it afresh,
+tests it, deploys it and checks it answers. The workflow needs one repository
+secret, `SUPABASE_ACCESS_TOKEN`, from someone allowed to deploy to the desktop
+project, and can be run by hand from the Actions tab. By hand, and to set its
+passcode once:
 
 ```bash
 ./scripts/build-prompts-wasm.sh
