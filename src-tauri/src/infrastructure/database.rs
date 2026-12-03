@@ -212,6 +212,7 @@ impl Database {
         add_spoken_time(&connection)?;
         add_lessons(&connection)?;
         add_words(&connection)?;
+        add_talk_reviews(&connection)?;
         Ok(())
     }
 
@@ -1149,6 +1150,39 @@ impl Database {
         Ok(())
     }
 
+    /// Finished talks still to send for review, oldest first, at most
+    /// `limit`: those never sent, and those whose assessment changed since
+    /// they were. Only talks finished since this laptop first had review
+    /// sending (`talk_reviews_since`): nothing from before leaves it.
+    pub fn talks_to_review(&self, limit: u32) -> EllaResult<Vec<String>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT s.id
+               FROM sessions s
+               JOIN talk_reviews_since since ON since.id = 1
+               LEFT JOIN talk_reviews sent ON sent.session_id = s.id
+              WHERE s.status = 'complete'
+                AND s.completed_at >= since.since
+                AND (sent.session_id IS NULL OR sent.assessment IS NOT s.assessment)
+              ORDER BY s.completed_at
+              LIMIT ?1",
+        )?;
+        let ids = statement
+            .query_map([limit], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(ids)
+    }
+
+    /// That a talk was sent for review, with the assessment it had then.
+    pub fn talk_reviewed(&self, session_id: &str, assessment: Option<&str>, at: &str) -> EllaResult<()> {
+        self.connection()?.execute(
+            "INSERT INTO talk_reviews(session_id, assessment, sent_at) VALUES(?1, ?2, ?3)
+             ON CONFLICT(session_id) DO UPDATE SET assessment = excluded.assessment, sent_at = excluded.sent_at",
+            params![session_id, assessment, at],
+        )?;
+        Ok(())
+    }
+
     pub fn complete_session(&self, id: &str, completed_at: &str) -> EllaResult<()> {
         let changed = self.connection()?.execute(
             "UPDATE sessions SET status = 'complete', completed_at = ?2 WHERE id = ?1",
@@ -1581,6 +1615,28 @@ fn add_words(connection: &Connection) -> EllaResult<()> {
 /// Whether a lesson was waiting when they began is not known, so none of
 /// them makes it overdue. All of it is one transaction: a launch cut short
 /// before the count leaves the columns to be added again, count and all.
+/// Which finished talks have been sent for review, and from when this laptop
+/// sends them: the moment the first launch that could send them opened the
+/// database. Talks finished before it are never sent.
+fn add_talk_reviews(connection: &Connection) -> EllaResult<()> {
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS talk_reviews_since (
+           id INTEGER PRIMARY KEY CHECK (id = 1),
+           since TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS talk_reviews (
+           session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+           assessment TEXT,
+           sent_at TEXT NOT NULL
+         );",
+    )?;
+    connection.execute(
+        "INSERT OR IGNORE INTO talk_reviews_since(id, since) VALUES(1, ?1)",
+        [chrono::Utc::now().to_rfc3339()],
+    )?;
+    Ok(())
+}
+
 fn add_lessons(connection: &Connection) -> EllaResult<()> {
     if has_column(connection, "sessions", "counted")? {
         return Ok(());
@@ -1946,6 +2002,56 @@ mod tests {
     use rusqlite::types::Value;
     use std::fs;
     use uuid::Uuid;
+
+    /// A finished talk, written as the app writes one, ended at `ended`.
+    fn finished_talk(database: &Database, id: &str, ended: &str, assessment: Option<&str>) {
+        database
+            .connection()
+            .unwrap()
+            .execute(
+                "INSERT INTO sessions(id, topic_id, topic_label, status, started_at, completed_at, assessment)
+                 VALUES(?1, 'street-food', 'Street food stories', 'complete', ?2, ?2, ?3)",
+                params![id, ended, assessment],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn a_talk_is_sent_for_review_once_and_again_when_its_assessment_changes() {
+        let database = Database::in_memory().unwrap();
+        let later = (Utc::now() + Duration::minutes(1)).to_rfc3339();
+        finished_talk(&database, "before", "2020-01-01T00:00:00+00:00", None);
+        finished_talk(&database, "after", &later, None);
+        assert_eq!(database.talks_to_review(10).unwrap(), ["after"], "nothing from before");
+
+        database.talk_reviewed("after", None, &later).unwrap();
+        assert!(database.talks_to_review(10).unwrap().is_empty());
+
+        database
+            .connection()
+            .unwrap()
+            .execute("UPDATE sessions SET assessment = '{}' WHERE id = 'after'", [])
+            .unwrap();
+        assert_eq!(database.talks_to_review(10).unwrap(), ["after"], "judged since it went");
+        database.talk_reviewed("after", Some("{}"), &later).unwrap();
+        assert!(database.talks_to_review(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn when_a_laptop_starts_sending_talks_is_kept_across_launches() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("ella.sqlite3");
+        let since = |database: &Database| -> String {
+            database
+                .connection()
+                .unwrap()
+                .query_row("SELECT since FROM talk_reviews_since", [], |row| row.get(0))
+                .unwrap()
+        };
+        let first = since(&Database::open(&path).unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        assert_eq!(since(&Database::open(&path).unwrap()), first);
+    }
 
     /// v0.1.6's base schema, run on every launch of that release.
     const V0_1_6_BASE: &str = "PRAGMA foreign_keys = ON;
@@ -2437,6 +2543,11 @@ mod tests {
         for table in tables {
             // `rows` writes each name out as `Text("...")`.
             let table = table.trim_start_matches("Text(\"").trim_end_matches("\")");
+            // Stamped with the moment the database was first opened, so two
+            // made a moment apart differ there and nowhere else.
+            if table == "talk_reviews_since" {
+                continue;
+            }
             lines.extend(
                 rows(&connection, &format!("SELECT * FROM {table} ORDER BY rowid"))
                     .into_iter()
@@ -2775,7 +2886,7 @@ mod tests {
                 .iter()
                 .filter(|line| !old_schema.contains(line))
                 .collect::<Vec<_>>();
-            assert_eq!(changed.len(), 4, "{changed:?}");
+            assert_eq!(changed.len(), 6, "{changed:?}");
             assert!(
                 changed.iter().any(|line| line.contains("\"learner\"")
                     && line.contains(
@@ -2798,11 +2909,13 @@ mod tests {
                     && line.contains(", spoken_ms INTEGER, skill_used INTEGER")),
                 "{changed:?}"
             );
-            assert!(
-                changed.iter().any(|line| line.contains("\"skill_mastery\"")),
-                "{changed:?}"
-            );
-            assert_eq!(fresh.len(), old_schema.len() + 1, "one table added, none taken away");
+            for table in ["skill_mastery", "talk_reviews", "talk_reviews_since"] {
+                assert!(
+                    changed.iter().any(|line| line.contains(&format!("\"{table}\""))),
+                    "{table}: {changed:?}"
+                );
+            }
+            assert_eq!(fresh.len(), old_schema.len() + 3, "three tables added, none taken away");
         }
         assert_eq!(database.learner().unwrap(), None);
         assert_eq!(database.signed_in_learner().unwrap(), None);
@@ -2878,14 +2991,16 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(
                 changed.len(),
-                4,
-                "the learner, sessions and messages grow, and one table is new: {changed:?}"
+                6,
+                "the learner, sessions and messages grow, and three tables are new: {changed:?}"
             );
             assert!(changed.iter().any(|line| line.contains("\"learner\"")), "{changed:?}");
             assert!(changed.iter().any(|line| line.contains("\"sessions\"")), "{changed:?}");
             assert!(changed.iter().any(|line| line.contains("\"messages\"")), "{changed:?}");
-            assert!(changed.iter().any(|line| line.contains("\"skill_mastery\"")), "{changed:?}");
-            assert_eq!(schema_after.len(), schema_before.len() + 1);
+            for table in ["skill_mastery", "talk_reviews", "talk_reviews_since"] {
+                assert!(changed.iter().any(|line| line.contains(&format!("\"{table}\""))), "{table}: {changed:?}");
+            }
+            assert_eq!(schema_after.len(), schema_before.len() + 3);
             assert!(learner_is_pinned(&connection).unwrap());
             assert!(!has_table(&connection, "device_state").unwrap());
             assert_sound(&connection);
