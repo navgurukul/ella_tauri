@@ -1,7 +1,7 @@
 // Local tutor engines with native Canary STT and HTTP Whisper fallback.
 use std::{
     cell::Cell,
-    collections::{hash_map::DefaultHasher, BTreeSet, HashMap, HashSet},
+    collections::{hash_map::DefaultHasher, HashMap, HashSet},
     env, fs,
     hash::{Hash, Hasher},
     io::{BufRead, BufReader, Read, Write},
@@ -42,7 +42,6 @@ use crate::{
     },
     machine,
     telemetry::{self, record_judge, EngineDetails, JudgeTiming, LlmRun, WarmUpReport},
-    topics,
 };
 
 // Beside this file, not in an `engines/` folder, which `.gitignore` leaves out.
@@ -54,8 +53,16 @@ use ella_prompts::judges::{
     correction_request, json_object_in, learner_lines, lines_so_far, read_corrections, read_scores, score_prompt,
     score_request, CORRECTION_PROMPT,
 };
+pub(crate) use ella_prompts::questions::{sentences, trailing_question};
+use ella_prompts::reply::{one_line, sayable_opening, strip_bracket_tokens, take_signal};
+#[cfg(test)]
+use ella_prompts::questions::question_was_answered;
+use ella_prompts::questions::{
+    answered_questions, asked_before, asked_questions, content_words, repeated_question, says_something,
+    without_repeated_questions,
+};
 use ella_prompts::talk::{
-    aim_note, aims_at_skill, chat_messages, ella_system_prompt, free_closing_note, scene_for,
+    aim_note, aims_at_skill, chat_messages, ella_system_prompt, free_closing_note, opening_for, rewrite_note, scene_for,
 };
 
 #[derive(Debug)]
@@ -1795,234 +1802,6 @@ fn scripted_placement_question(answers: u32) -> &'static str {
     QUESTIONS[(answers.saturating_sub(1) as usize) % QUESTIONS.len()]
 }
 
-/// Function words that say nothing about what a question is *about*. The
-/// interrogatives stay: "how long is the trip" and "where does the trip go"
-/// differ by little else.
-const QUESTION_FILLER: &[&str] = &[
-    "a", "an", "the", "is", "are", "was", "were", "do", "does", "did", "you", "your",
-    "yours", "i", "me", "my", "we", "us", "our", "it", "its", "that", "this", "to",
-    "for", "of", "in", "on", "at", "and", "or", "but", "so", "then", "please", "would",
-    "will", "shall", "can", "could", "should", "have", "has", "had", "be", "been",
-    "about", "with", "from", "there", "here", "sir", "madam", "ok", "okay",
-];
-
-/// The question a reply ends on, if it ends on one: the one Ella's prompt asks
-/// her to end on, and the one the learner answers.
-pub(crate) fn trailing_question(reply: &str) -> Option<&str> {
-    let end = reply.rfind('?')?;
-    let start = reply[..end].rfind(['.', '!', '?']).map_or(0, |index| index + 1);
-    Some(reply[start..=end].trim())
-}
-
-/// Content words of a sentence, deduplicated, for comparing two sentences by
-/// what they are about rather than by their wording.
-fn content_words(sentence: &str) -> BTreeSet<String> {
-    sentence
-        .to_lowercase()
-        .split(|character: char| !character.is_alphanumeric())
-        .filter(|word| !word.is_empty() && !QUESTION_FILLER.contains(word))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// The reply's sentences, each with the mark that ends it. A mark ends a
-/// sentence only where a space or the end of the reply follows it, so
-/// "Rs 2.5" and "Wait..." stay whole.
-pub(crate) fn sentences(reply: &str) -> Vec<&str> {
-    let mut found = Vec::new();
-    let mut start = 0;
-    let mut characters = reply.char_indices().peekable();
-    while let Some((index, mark)) = characters.next() {
-        if !matches!(mark, '.' | '!' | '?') {
-            continue;
-        }
-        if characters.peek().is_some_and(|(_, next)| !next.is_whitespace()) {
-            continue;
-        }
-        let end = index + mark.len_utf8();
-        let sentence = reply[start..end].trim();
-        if !sentence.is_empty() {
-            found.push(sentence);
-        }
-        start = end;
-    }
-    let rest = reply[start..].trim();
-    if !rest.is_empty() {
-        found.push(rest);
-    }
-    found
-}
-
-/// Every question Ella has asked so far, wherever it fell in her reply. Her
-/// prompt asks for one question, at the end, but she often asks two: "Where
-/// did you find it? What kind of food does this place serve?" Both were put
-/// to the learner, so both are asked.
-fn asked_questions(messages: &[Message]) -> Vec<String> {
-    question_occurrences(messages)
-        .iter()
-        .map(|(_, _, question)| question.clone())
-        .collect()
-}
-
-fn answered_questions(messages: &[Message], current_response: Option<&str>) -> Vec<String> {
-    asked_questions(messages)
-        .into_iter()
-        .filter(|question| {
-            question_was_answered_with_response(question, messages, current_response)
-        })
-        .collect()
-}
-
-fn question_occurrences(messages: &[Message]) -> Vec<(usize, usize, String)> {
-    messages
-        .iter()
-        .enumerate()
-        .filter(|(_, message)| message.speaker == Speaker::Ella)
-        .flat_map(|(message_index, message)| {
-            sentences(&message.content)
-                .into_iter()
-                .filter(|sentence| sentence.ends_with('?'))
-                .enumerate()
-                .map(move |(question_index, question)| {
-                    (message_index, question_index, question.to_owned())
-                })
-        })
-        .collect()
-}
-
-/// The earlier question this one asks again, if any. Compared as word sets,
-/// not strings, because the repeat comes back reworded — "How long will the
-/// trip take?" then "How long will the trip to the airport take?"
-fn asked_before<'a>(question: &str, earlier: &'a [String]) -> Option<&'a String> {
-    let asking = content_words(question);
-    // One content word is too little to call: "Really?" is not a repeat.
-    if asking.len() < 2 {
-        return None;
-    }
-    earlier.iter().find(|previous| {
-        let before = content_words(previous);
-        if before.len() < 2 {
-            return false;
-        }
-        let shared = asking.intersection(&before).count();
-        // One question's words wholly inside the other's. This is the shape the
-        // repeat actually takes: the street-food run asked "What did you think
-        // of the chutney?", then "What did you think?", then "What did you
-        // think of the home-cooked bhel puri?" — same question, three widths.
-        // Jaccard alone put those at 0.67 and let them through.
-        if shared == asking.len().min(before.len()) {
-            return true;
-        }
-        let union = asking.len() + before.len() - shared;
-        // Or three quarters in common, for a repeat that swaps a word rather
-        // than adding one.
-        union > 0 && shared * 4 >= union * 3
-    })
-}
-
-/// Whether a learner response followed the matching question. When Ella asked
-/// several questions in one turn, each learner response is matched in order
-/// and only counts when it is relevant to that question.
-///
-/// `messages` must contain history before the current ELLA reply.
-#[cfg(test)]
-fn question_was_answered(question: &str, messages: &[Message]) -> bool {
-    question_was_answered_with_response(question, messages, None)
-}
-
-fn question_was_answered_with_response(
-    question: &str,
-    messages: &[Message],
-    current_response: Option<&str>,
-) -> bool {
-    let Some((message_index, question_index)) = question_occurrences(messages)
-        .iter()
-        .filter_map(|(message_index, question_index, earlier)| {
-            asked_before(question, std::slice::from_ref(earlier))
-                .map(|_| (*message_index, *question_index))
-        })
-        .last()
-    else {
-        return false;
-    };
-
-    let mut responses: Vec<String> = messages
-        .iter()
-        .skip(message_index + 1)
-        .take_while(|message| message.speaker != Speaker::Ella)
-        .filter(|message| message.speaker == Speaker::Learner)
-        .flat_map(|message| {
-            let parts = sentences(&message.content);
-            if parts.is_empty() {
-                vec![message.content.as_str()]
-            } else {
-                parts
-            }
-        })
-        .map(str::to_owned)
-        .collect();
-
-    current_response
-        .filter(|_| {
-            messages
-                .iter()
-                .skip(message_index + 1)
-                .all(|message| message.speaker != Speaker::Ella)
-        })
-        .into_iter()
-        .flat_map(sentences)
-        .for_each(|response| responses.push(response.to_owned()));
-
-    responses
-        .get(question_index)
-        .is_some_and(|response| answer_is_relevant(question, response))
-}
-
-fn answer_is_relevant(question: &str, response: &str) -> bool {
-    let question_words = content_words(question);
-    let response_words = content_words(response);
-    let short_answer = response.split_whitespace().count() <= 4;
-    let location_answer = question
-        .trim_start()
-        .to_lowercase()
-        .starts_with("where ")
-        && response
-            .to_lowercase()
-            .split(|character: char| !character.is_alphanumeric())
-            .any(|word| ["at", "in", "near", "from", "to", "on"].contains(&word));
-
-    !question_words.is_disjoint(&response_words) || short_answer || location_answer
-}
-
-/// `Some(earlier)` when this reply closes on a question Ella has already asked.
-///
-/// The cab transcript is what this exists for: Ella asked "How long will the
-/// trip take?" on four turns running while the learner objected twice, and
-/// "never ask a question you have already asked" is already in the prompt and
-/// did nothing.
-fn repeated_question(reply: &str, earlier: &[String]) -> Option<String> {
-    asked_before(trailing_question(reply)?, earlier).cloned()
-}
-
-/// The reply without the questions in it that Ella has already asked,
-/// wherever they fall. `None` when nothing in it repeats, so a reply that is
-/// fine comes back exactly as written and the audio synthesized for it still
-/// matches; an empty string when every sentence in it was a repeat.
-///
-/// A repeat is not always last. A street-food talk's rewrite, made because
-/// the first try ended on "Where did you find it?", still asked it — just not
-/// last — after the learner had named the restaurant, and a Kunafa talk asked
-/// "What did it look like?" again ahead of a new question on the next turn.
-fn without_repeated_questions(reply: &str, earlier: &[String]) -> Option<String> {
-    let all = sentences(reply);
-    let kept: Vec<&str> = all
-        .iter()
-        .copied()
-        .filter(|sentence| !(sentence.ends_with('?') && asked_before(sentence, earlier).is_some()))
-        .collect();
-    (kept.len() < all.len()).then(|| kept.join(" "))
-}
-
 /// Every sentence a talk partner has said so far.
 fn said_sentences(messages: &[Message]) -> Vec<String> {
     messages
@@ -2080,12 +1859,6 @@ fn without_said_sentences(reply: &str, said: &[String], keep: Option<&str>) -> O
     (kept.len() < all.len()).then(|| kept.join(" "))
 }
 
-/// Whether a reply has anything to say for itself: a sentence of more than
-/// one content word, which "I see." and "That is a lot." are not.
-fn says_something(reply: &str) -> bool {
-    sentences(reply).iter().any(|sentence| content_words(sentence).len() >= 2)
-}
-
 /// A ledger character's reply with what it has already said taken out.
 ///
 /// The figure on the table stays, said again or not, when no other sentence
@@ -2121,24 +1894,6 @@ fn partner_reply(reply: String, said: &[String], spec: &LedgerSpec, current: i32
     }
 }
 
-/// Case-insensitive search for an ASCII needle, returning a byte offset into
-/// `haystack` itself. Searching an uppercased *copy* is unsafe here: characters
-/// whose uppercase form is longer (`ß` -> `SS`) shift every later offset.
-fn find_ascii_ci(haystack: &str, needle: &str) -> Option<usize> {
-    let hay = haystack.as_bytes();
-    let nee = needle.as_bytes();
-    if nee.is_empty() || hay.len() < nee.len() {
-        return None;
-    }
-    (0..=hay.len() - nee.len()).find(|&start| {
-        haystack.is_char_boundary(start)
-            && hay[start..start + nee.len()]
-                .iter()
-                .zip(nee)
-                .all(|(left, right)| left.eq_ignore_ascii_case(right))
-    })
-}
-
 /// A signalled turn with no words in it is a silent turn for the learner. The
 /// model often replies with just `[DEAL]`, so substitute the line authored with
 /// the chore rather than shipping the silence.
@@ -2151,100 +1906,6 @@ fn voiced(text: String, signal: Option<TurnSignal>, spec: &LedgerSpec) -> String
         Some(TurnSignal::Walk) => spec.refusal.clone(),
         None => text,
     }
-}
-
-/// Pull `[DEAL]` / `[WALK]` out of a reply. Returns the cleaned text, so the
-/// token never reaches a screen or the synthesiser.
-fn take_signal(text: &str) -> (String, Option<TurnSignal>) {
-    let mut signal = None;
-    let mut cleaned = text.to_string();
-    // Bracketed first, because that is what the prompt asks for. Then bare, as
-    // a fallback: Qwen2.5-3B frequently writes `DEAL` without the brackets, and
-    // an undetected agreement means a chore that can never be won.
-    for (token, value) in [
-        ("[DEAL]", TurnSignal::Deal),
-        ("[WALK]", TurnSignal::Walk),
-        ("DEAL", TurnSignal::Deal),
-        ("WALK", TurnSignal::Walk),
-    ] {
-        if signal.is_some() {
-            break;
-        }
-        let Some(index) = find_ascii_ci(&cleaned, token) else {
-            continue;
-        };
-        // A bare token only counts as a signal when it stands alone as a word,
-        // so "a good deal for you" is prose and "DEAL" is an agreement.
-        if !token.starts_with('[') {
-            let before_ok = cleaned[..index]
-                .chars()
-                .next_back()
-                .map_or(true, |c| !c.is_alphanumeric());
-            let after_ok = cleaned[index + token.len()..]
-                .chars()
-                .next()
-                .map_or(true, |c| !c.is_alphanumeric());
-            // A one-word reply of "Deal." is agreement in any casing — it is
-            // the whole turn, not a word inside a sentence the way it is in
-            // "a good deal for you". Told to say it in a sentence and then
-            // write [DEAL], Qwen2.5-3B sometimes makes "Deal." the sentence
-            // and drops the token, and an undetected agreement is a chore the
-            // learner is told they lost after being told they won.
-            let whole_reply =
-                cleaned.trim().trim_end_matches(['.', ',', '!', ' ']).len() == token.len();
-            let standalone = whole_reply
-                || cleaned[index..index + token.len()]
-                    .chars()
-                    .all(|c| c.is_uppercase());
-            if !(before_ok && after_ok && standalone) {
-                continue;
-            }
-        }
-        signal = Some(value);
-        cleaned.replace_range(index..index + token.len(), "");
-    }
-    // Only tidy punctuation when a token was actually removed. Trimming
-    // unconditionally stripped the full stop off every ordinary reply, which
-    // also robs Piper of its sentence-final prosody.
-    let cleaned = if signal.is_some() || cleaned.contains('[') {
-        strip_bracket_tokens(&cleaned)
-    } else {
-        cleaned
-    };
-    let cleaned = if signal.is_some() {
-        cleaned.trim().trim_end_matches(['.', ',', '!', ' ']).trim()
-    } else {
-        cleaned.trim()
-    };
-    (cleaned.to_string(), signal)
-}
-
-/// Told about `[DEAL]` and `[WALK]`, Qwen2.5-3B generalises the pattern and
-/// invents `[GO]`, `[STOP]`, `[PAUSE]`. Anything bracketed is a control token
-/// by construction, so none of it may reach a screen or the synthesiser.
-fn strip_bracket_tokens(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(open) = rest.find('[') {
-        out.push_str(&rest[..open]);
-        match rest[open..].find(']') {
-            // A balanced pair is a control token: drop it.
-            Some(close) => rest = &rest[open + close + 1..],
-            // An unbalanced '[' is ordinary text. Keeping it verbatim matters:
-            // treating it as an open token truncated the rest of the reply.
-            None => {
-                out.push_str(&rest[open..]);
-                rest = "";
-                break;
-            }
-        }
-    }
-    out.push_str(rest);
-    // Close only the gap a removal left, so newlines survive.
-    while out.contains("  ") {
-        out = out.replace("  ", " ");
-    }
-    out.trim().to_string()
 }
 
 /// The figure the character named, scoped to the chore's unit.
@@ -4146,12 +3807,8 @@ fn words_in(text: &str) -> Vec<String> {
 /// instructions, waiting `first_word` for it to start; `None` for one it
 /// does not write, or that leaves nothing to say.
 fn cloud_opening(cloud: &CloudLlm, ask: &LessonAsk, first_word: Duration) -> Option<String> {
-    let messages = [
-        json!({"role": "system", "content": lesson_prompt::system_prompt(ask)}),
-        json!({"role": "user", "content": lesson_prompt::opening_request(ask)}),
-    ];
     let asked = cloud.ask(
-        &messages,
+        &lesson_prompt::opening_messages(ask),
         Ask {
             max_tokens: LESSON_BUDGET.cloud,
             temperature: 0.65,
@@ -4171,20 +3828,6 @@ fn cloud_opening(cloud: &CloudLlm, ask: &LessonAsk, first_word: Duration) -> Opt
         }
         Asked::Empty { .. } => None,
     }
-}
-
-/// A lesson's opening as Ella can say it: no marks, and something said;
-/// `None` for a line with nothing left to say.
-fn sayable_opening(text: &str) -> Option<String> {
-    let line = one_line(&strip_bracket_tokens(text));
-    says_something(&line).then_some(line)
-}
-
-/// A lesson's line on one line. The cloud's model sets a lesson's question
-/// apart from its reaction with a blank line between, which the talk screen
-/// would show as a gap and Piper does not need.
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A turn of Ella's lesson as its instructions are made of: everything its
@@ -4911,11 +4554,7 @@ impl TutorEngine for LocalEngine {
             if let Some(already) = repeated_question(&text, &asked) {
                 eprintln!("[LATENCY]     llm> repeated question: {already:?} - regenerating once");
                 telemetry::note("repeated_question");
-                let corrective = format!(
-                    "You already asked them: \"{already}\". Do not ask it again, even in different \
-                     words. In at most 25 words, briefly respond to their latest answer and ask \
-                     one concise question about something new."
-                );
+                let corrective = rewrite_note(&already);
                 // Piper stops reading the first attempt rather than compete with
                 // the model's second one. In the rare case that the second
                 // comes back empty, the caller says the first one itself.
@@ -6563,16 +6202,6 @@ fn fallback_opening(context: &ChoreContext) -> String {
     )
 }
 
-/// A topic's first line: its greeting with the learner's name, then its
-/// opener, both authored in `shared/topics.json` rather than generated, for
-/// the same reason the chores' are (`chore_opening_for`).
-fn opening_for(topic_id: &str, learner_name: &str) -> String {
-    topics::find(topic_id).map_or_else(
-        || format!("Hi {learner_name}! What would you like to tell me about today?"),
-        |topic| topic.opening(learner_name),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6862,6 +6491,7 @@ mod ledger_tests {
     use super::*;
     use super::tests::history_message;
     use crate::domain::{find_chore, WinCondition};
+    use crate::topics;
 
     fn market_spec() -> LedgerSpec {
         match find_chore("market-cloth-price").unwrap().win {
@@ -8011,16 +7641,6 @@ mod ledger_tests {
     }
 
     #[test]
-    fn a_multibyte_reply_does_not_panic_on_token_search() {
-        // 'ß'.to_uppercase() is "SS": offsets from an uppercased copy drift.
-        let (text, signal) = take_signal("Straße kostet Rs 500. [DEAL]");
-        assert_eq!(signal, Some(TurnSignal::Deal));
-        assert!(text.starts_with("Stra"), "got {text:?}");
-        assert_eq!(find_ascii_ci("Straße DEAL", "deal"), Some(8));
-        assert_eq!(find_ascii_ci("nothing here", "DEAL"), None);
-    }
-
-    #[test]
     fn a_token_only_reply_is_voiced_with_the_authored_line() {
         let spec = market_spec();
         assert_eq!(
@@ -8971,6 +8591,7 @@ mod errand_tests {
 
     use super::*;
     use crate::domain::{find_character, find_chore, Focus, LedgerTurn, WinCondition};
+    use crate::topics;
     use std::collections::VecDeque;
     use std::net::{TcpListener, TcpStream};
 
@@ -9020,6 +8641,9 @@ mod errand_tests {
         cloud_refuses: Arc<AtomicBool>,
         /// How long the stand-in's proxy is silent before it answers a chat.
         cloud_quiet_ms: Arc<AtomicU64>,
+        /// Replies the stand-in's proxy writes in order, one per talk turn
+        /// asked for, before falling back to `REPLY`.
+        cloud_replies: Arc<Mutex<VecDeque<String>>>,
         slots: tempfile::TempDir,
         _model: tempfile::NamedTempFile,
     }
@@ -9029,6 +8653,7 @@ mod errand_tests {
         seen: Arc<Mutex<Vec<Seen>>>,
         cloud_refuses: Arc<AtomicBool>,
         cloud_quiet_ms: Arc<AtomicU64>,
+        cloud_replies: Arc<Mutex<VecDeque<String>>>,
         /// Held while a request is worked on: one at a time.
         slot: Mutex<()>,
         slot_dir: PathBuf,
@@ -9053,11 +8678,13 @@ mod errand_tests {
             let seen = Arc::new(Mutex::new(Vec::new()));
             let cloud_refuses = Arc::new(AtomicBool::new(false));
             let cloud_quiet_ms = Arc::new(AtomicU64::new(0));
+            let cloud_replies = Arc::new(Mutex::new(VecDeque::new()));
             let served = Arc::new(Served {
                 pace,
                 seen: Arc::clone(&seen),
                 cloud_refuses: Arc::clone(&cloud_refuses),
                 cloud_quiet_ms: Arc::clone(&cloud_quiet_ms),
+                cloud_replies: Arc::clone(&cloud_replies),
                 slot: Mutex::new(()),
                 slot_dir: slots.path().to_path_buf(),
                 model: model.path().display().to_string(),
@@ -9076,6 +8703,7 @@ mod errand_tests {
                 seen,
                 cloud_refuses,
                 cloud_quiet_ms,
+                cloud_replies,
                 slots,
                 _model: model,
             }
@@ -9171,7 +8799,8 @@ mod errand_tests {
                             _ if judged => JUDGED,
                             _ => REPLY,
                         };
-                        stream_parts(&mut stream, text, 3, Duration::ZERO)
+                        let scripted = (text == REPLY).then(|| self.cloud_replies.lock().unwrap().pop_front()).flatten();
+                        stream_parts(&mut stream, scripted.as_deref().unwrap_or(text), 3, Duration::ZERO)
                     }
                 };
                 self.seen.lock().unwrap().push(Seen { path, body, dropped: false });
@@ -10828,6 +10457,7 @@ mod errand_tests {
         /// the app does.
         #[test]
         fn a_free_talks_cloud_request_is_what_ella_prompts_builds() {
+            let mut rewritten = 0;
             let talks = scenarios()
                 .into_iter()
                 .filter(|scenario| {
@@ -10837,10 +10467,13 @@ mod errand_tests {
             for scenario in talks {
                 let fake = FakeLlama::scripted(pace(1, 1, 2), scenario.replies);
                 let engine = fake.engine_with_cloud(Duration::from_secs(60));
+                // The cloud writes what the laptop would, so a repeat is
+                // written again by the cloud too.
+                fake.cloud_replies.lock().unwrap().extend(scenario.replies.iter().map(|reply| (*reply).to_owned()));
                 engine.reply(&scenario.request).unwrap();
                 let asked = fake.cloud_chats().remove(0).body["messages"].clone();
                 let request = &scenario.request;
-                let built = ella_prompts::talk::cloud_messages(&ella_prompts::talk::Turn {
+                let turn = ella_prompts::talk::Turn {
                     learner_name: &request.learner_name,
                     topic_id: &request.topic_id,
                     topic_label: &request.topic_label,
@@ -10848,9 +10481,18 @@ mod errand_tests {
                     messages: &request.messages,
                     learner_text: &request.learner_text,
                     turn: request.turn,
-                });
+                };
+                let built = ella_prompts::talk::cloud_messages(&turn);
                 assert_eq!(asked, Value::Array(built), "{}", scenario.name);
+                if let Some(rewrite) = fake.cloud_chats().get(1) {
+                    let answered = answered_questions(&request.messages, Some(&request.learner_text));
+                    let already = repeated_question(scenario.replies[0], &answered).expect("a rewrite is asked only for a repeat");
+                    let rebuilt = ella_prompts::talk::rewrite_messages(&turn, &already);
+                    assert_eq!(rewrite.body["messages"], Value::Array(rebuilt), "{}: the rewrite", scenario.name);
+                    rewritten += 1;
+                }
             }
+            assert_eq!(rewritten, 1, "talk_10's reply is written again");
         }
 
         /// Said when the cloud's prompt moved: the laptop's talk and chore

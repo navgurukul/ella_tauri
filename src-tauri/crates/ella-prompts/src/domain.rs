@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::curriculum;
+
 /// A topic as the window shows it, from `shared/topics.json` (`crate::topics`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Topic {
@@ -163,4 +165,29 @@ impl Confidence {
             _ => None,
         }
     }
+}
+
+/// What a talk's instructions say about the skill it aims at.
+pub fn focus_for(target: &str) -> Option<Focus> {
+    curriculum::skill_at(target).map(|(_, step, skill)| Focus {
+        step_title: step.title.clone(),
+        step_focus: step.focus.clone(),
+        skill: skill.text.clone(),
+        label: skill.label.clone(),
+    })
+}
+
+/// Whether the skill a lesson aims at is grammar, vocabulary or fluency,
+/// each taught its own way.
+pub fn strand_of(target: &str) -> Option<curriculum::Strand> {
+    curriculum::skill_at(target).map(|(_, _, skill)| skill.strand)
+}
+
+/// What the character signed off with. Extracted from a bare token rather than
+/// inferred, so no model is asked to grade anything.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TurnSignal {
+    Deal,
+    Walk,
 }

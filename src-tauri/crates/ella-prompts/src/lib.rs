@@ -17,3 +17,5 @@ pub mod talk;
 pub mod judges;
 pub mod notes;
 pub mod progress;
+pub mod questions;
+pub mod reply;

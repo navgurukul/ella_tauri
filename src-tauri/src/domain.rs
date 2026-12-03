@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 pub use ella_prompts::domain::{
-    ChoreRecap, Confidence, Direction, Fix, Focus, Message, Pitch, Scorable, SkillGrowth, SkillStanding, Speaker, Topic,
+    ChoreRecap, Confidence, Direction, Fix, Focus, Message, Pitch, Scorable, SkillGrowth, SkillStanding, Speaker, Topic, TurnSignal,
 };
 
 /// The one learner on this laptop. There is only ever one, so there is no id
@@ -818,15 +818,6 @@ pub struct LedgerTurn {
     pub spec: LedgerSpec,
     pub current: i32,
     pub agreed: bool,
-}
-
-/// What the character signed off with. Extracted from a bare token rather than
-/// inferred, so no model is asked to grade anything.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum TurnSignal {
-    Deal,
-    Walk,
 }
 
 /// Everything the engine needs to be somebody, in one place.

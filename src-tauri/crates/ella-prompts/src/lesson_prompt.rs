@@ -339,6 +339,15 @@ pub fn opening_request(ask: &LessonAsk) -> &'static str {
     }
 }
 
+/// What the cloud's model is asked for a lesson's opening line: the lesson's
+/// instructions, and `opening_request`.
+pub fn opening_messages(ask: &LessonAsk) -> Vec<Value> {
+    vec![
+        json!({"role": "system", "content": system_prompt(ask)}),
+        json!({"role": "user", "content": opening_request(ask)}),
+    ]
+}
+
 /// The lesson's first line when no model writes one (demo mode), or when the
 /// one written could not be said: a greeting, what the lesson is for, and the
 /// topic's own first question.
