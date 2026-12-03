@@ -2347,6 +2347,13 @@ pub trait TutorEngine: Send + Sync {
     /// it down can go ahead. Nothing by default.
     fn talk_over(&self) {}
 
+    /// Sends a finished talk for reviewers (`CloudLlm::send_talk`):
+    /// `Ok(false)` when the proxy has had enough of this laptop's for today,
+    /// an error when it cannot be sent now. Without a cloud, never.
+    fn send_talk_for_review(&self, _talk: &Value) -> Result<bool, String> {
+        Err("no cloud to send it to".into())
+    }
+
     /// Keeps the model for the assessment about to be worked out, from its
     /// first judge to its last, until the guard is dropped: nothing less
     /// urgent is let in between them, though a talk still goes first. Nothing
@@ -4224,6 +4231,13 @@ impl TutorEngine for LocalEngine {
 
     fn talk_over(&self) {
         self.queue.talk_over();
+    }
+
+    fn send_talk_for_review(&self, talk: &Value) -> Result<bool, String> {
+        match self.cloud.as_ref().filter(|cloud| cloud.usable()) {
+            Some(cloud) => cloud.send_talk(talk),
+            None => Err("the cloud is not up".into()),
+        }
     }
 
     fn hold_for_assessment(&self) -> Option<Held> {

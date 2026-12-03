@@ -1665,9 +1665,19 @@ answers for a recap. It goes over HTTPS to Ella Desktop's proxy on Supabase
 (Mumbai), which keeps none of it, only how many requests and tokens each install
 used, under an install token that names nobody; and from there to DeepSeek,
 whose privacy policy says it stores what it is sent in China and may use it to
-improve its models. Recordings never leave the laptop, nor do the database, the
-avatar, or the progress and badges. A laptop set to `ELLA_CLOUD=off` sends none
-of it. The timing telemetry (how long each step of a talk took, errors as
+improve its models. A laptop set to `ELLA_CLOUD=off` sends none of it.
+
+Each finished talk is also sent, whenever the laptop is online, for the team to
+review how Ella's conversations go: what was said, line by line, as the speech
+recognizer heard it; its kind, topic, level, step and skill; the skills it grew;
+and the learner's first name and age. It goes to the same proxy under the same
+install token, which keeps it for 90 days from the talk's end, then deletes it
+(`supabase/migrations/20261203120000_desktop_talks.sql`); reviewers read it in
+the prompt playground's Transcripts tab. Only talks finished after a laptop first
+ran a version that sends them go, never one from before; a talk is sent again
+when its recap changes. A laptop set to `ELLA_TRANSCRIPTS_SEND=0` keeps every
+talk. Recordings never leave the laptop, nor do the database, the avatar, or the
+progress and badges. The timing telemetry (how long each step of a talk took, errors as
 codes, and the laptop's class: its OS, CPU and memory) leaves every installed
 copy, from 0.1.29, as batches the telemetry policy allows, which name nobody
 and hold nothing the learner said. A laptop set to `ELLA_TELEMETRY_SEND=0`
