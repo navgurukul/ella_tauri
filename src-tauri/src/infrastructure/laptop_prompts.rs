@@ -246,6 +246,16 @@ mod tests {
                 );
             }
         }
+
+        assert_eq!(ella_prompts::talk::cefr_guidance("Z9"), "");
+
+        for level in ["A0", "A1"] {
+            let prompt = topic_prompt("Asha", "a0-my-family", "My family", level);
+            assert!(
+                prompt.contains("If you must choose, keep it short and keep the question"),
+                "{level}: missing the reply-length priority fallback"
+            );
+        }
     }
 
     /// Every phrasing the guardrail names, as `ella_topic_prompt` names it.

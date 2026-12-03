@@ -64,13 +64,13 @@ pub const FREE_TOPIC_TURNS: u32 = 6;
 /// The free-talk reply length and question complexity for each CEFR level.
 pub fn cefr_guidance(level: &str) -> &'static str {
     match level {
-        "A0" => "At A0, keep the complete reply, including its final question, to at most 12 words. Use common words and present tense. Ask one simple yes/no question or one question with two choices. ",
-        "A1" => "At A1, keep the complete reply, including its final question, to at most 15 words. Use simple present or simple past. Ask one simple yes/no, what, where or who question, or offer two choices. ",
+        "A0" => "At A0, keep the complete reply, including its final question, to at most 12 words. Use common words and present tense. Ask one simple yes/no question or one question with two choices. If you must choose, keep it short and keep the question. ",
+        "A1" => "At A1, keep the complete reply, including its final question, to at most 15 words. Use simple present or simple past. Ask one simple yes/no, what, where or who question, or offer two choices. If you must choose, keep it short and keep the question. ",
         "A2" => "At A2, keep the complete reply, including its final question, to at most 20 words. Ask one simple what, where, when or who question, or offer two choices. Avoid double or nested questions. ",
         "B1" => "At B1, keep the complete reply, including its final question, to at most 25 words. You may ask why or how questions, invite a short story, or ask for an opinion with a reason. ",
         "B2" => "At B2, keep the complete reply, including its final question, to at most 30 words. Use open questions and invite opinions, reasons, comparisons or simple hypotheticals. ",
         "C1" => "At C1, keep the complete reply, including its final question, to at most 30 words. Ask nuanced questions that invite the learner to weigh perspectives, explore hypotheticals or discuss ideas beyond their own life. ",
-        _ => "Use everyday words at the learner's level or a shade above, and keep each sentence under about twelve words. ",
+        _ => "",
     }
 }
 
