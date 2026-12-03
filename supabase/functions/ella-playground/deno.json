@@ -1,0 +1,20 @@
+{
+  "imports": {
+    "@std/assert": "jsr:@std/assert@1.0.19"
+  },
+  "compilerOptions": {
+    "strict": true
+  },
+  "tasks": {
+    "build": "../../../scripts/build-prompts-wasm.sh",
+    "test": "deno test --allow-read=.",
+    "check": "deno check . && deno lint . && deno fmt --check ."
+  },
+  "lint": {
+    "exclude": ["wasm/"]
+  },
+  "fmt": {
+    "lineWidth": 100,
+    "exclude": ["wasm/"]
+  }
+}

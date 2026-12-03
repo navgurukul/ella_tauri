@@ -28,3 +28,6 @@ latency.jsonl
 /out/
 /data/
 /reports/
+
+# ella-prompts built for the prompt playground (scripts/build-prompts-wasm.sh)
+supabase/functions/ella-playground/wasm/
