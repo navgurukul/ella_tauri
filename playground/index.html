@@ -222,6 +222,10 @@
       </div>
       <div id="prompt-notice" class="notice tiny" hidden></div>
       <textarea id="prompt" spellcheck="false" aria-label="Prompt"></textarea>
+      <div class="row" id="changes-row">
+        <span style="flex:1"></span>
+        <button class="btn ghost" id="undo-all" type="button">Undo all changes</button>
+      </div>
     </section>
 
     <section class="card" aria-labelledby="try-title">
@@ -476,8 +480,21 @@ function showPrompt() {
   $("prompt-hint").textContent = HINTS[tab];
   for (const button of document.querySelectorAll("[data-prompt]")) {
     button.setAttribute("aria-selected", String(button.dataset.prompt === tab));
+    button.textContent = TAB_NAMES[button.dataset.prompt] + (button.dataset.prompt in state.edits ? " •" : "");
   }
+  $("undo-all").disabled = Object.keys(state.edits).length === 0;
 }
+
+const TAB_NAMES = { ella: "Ella", score: "Score judge", correct: "Correction judge" };
+
+$("undo-all").addEventListener("click", () => {
+  if (!confirm("Put every prompt back to the app's own? Your edits will be gone.")) return;
+  state.edits = {};
+  save("edits", state.edits);
+  $("prompt-notice").hidden = true;
+  showPrompt();
+  render();
+});
 
 for (const button of document.querySelectorAll("[data-prompt]")) {
   button.addEventListener("click", () => { state.tab = button.dataset.prompt; showPrompt(); });
