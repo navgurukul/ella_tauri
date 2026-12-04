@@ -1,6 +1,7 @@
 import { assert, assertEquals } from "@std/assert";
 import { createHandler, KEY_HEADER } from "../handler.ts";
 import type { Chat } from "../llm.ts";
+import type { TalkReader } from "../talks.ts";
 
 const SETUP = { kind: "talk", learnerName: "Asha", topicId: "street-food", level: "A2", step: 1 };
 const replying: Chat = () => Promise.resolve("Vada pav sounds tasty. Who were you with?");
@@ -59,4 +60,71 @@ Deno.test("handler: too many requests from one address in a minute", async () =>
   const statuses = [];
   for (let i = 0; i < 3; i++) statuses.push((await serve(asking("/catalog"))).status);
   assertEquals(statuses, [200, 200, 429]);
+});
+
+const TALK = {
+  id: "0f8fad5b-d9cb-469f-a165-70867728950e~s1",
+  laptop: "0f8fad",
+  kind: "talk",
+  topicLabel: "Street food stories",
+  level: "A2",
+  step: 1,
+  skill: null,
+  learnerName: "Asha",
+  learnerAge: 14,
+  appVersion: "0.1.31",
+  startedAt: "2026-12-03T10:00:00.000Z",
+  endedAt: "2026-12-03T10:06:00.000Z",
+  answers: 1,
+  skillsGrown: null,
+};
+
+function withTalks(talks: TalkReader | null) {
+  return createHandler({
+    passcode: "open sesame",
+    chat: replying,
+    perMinute: 40,
+    talks,
+    now: () => 0,
+  });
+}
+
+Deno.test("handler: /me says whether transcripts are set up", async () => {
+  assertEquals(await (await withTalks(null)(asking("/me"))).json(), { transcripts: false });
+  const reader: TalkReader = {
+    list: () => Promise.resolve({ talks: [], next: null }),
+    talk: () => Promise.resolve(null),
+  };
+  assertEquals(await (await withTalks(reader)(asking("/me"))).json(), { transcripts: true });
+});
+
+Deno.test("handler: talks, a page and one by id, behind the passcode", async () => {
+  const asked: (string | null)[] = [];
+  const reader: TalkReader = {
+    list: (before) => {
+      asked.push(before);
+      return Promise.resolve({ talks: [TALK], next: null });
+    },
+    talk: (id) => Promise.resolve(id === TALK.id ? { ...TALK, lines: [] } : null),
+  };
+  const serve = withTalks(reader);
+  assertEquals((await serve(asking("/talks", undefined, "wrong"))).status, 401);
+  assertEquals((await (await serve(asking("/talks"))).json()).talks[0].learnerName, "Asha");
+  await serve(asking("/talks?before=2026-12-03T10:00:00Z"));
+  assertEquals(asked, [null, "2026-12-03T10:00:00Z"]);
+  assertEquals((await serve(asking("/talks?before=yesterday"))).status, 400);
+  assertEquals((await serve(asking(`/talks/${encodeURIComponent(TALK.id)}`))).status, 200);
+  assertEquals((await serve(asking("/talks/nope"))).status, 404);
+});
+
+Deno.test("handler: talks not set up, or their login refused, is a 503", async () => {
+  assertEquals((await withTalks(null)(asking("/talks"))).status, 503);
+  const refused: TalkReader = {
+    list: () =>
+      Promise.reject(Object.assign(new Error("password authentication failed"), { code: "28P01" })),
+    talk: () => Promise.resolve(null),
+  };
+  const answer = await withTalks(refused)(asking("/talks"));
+  assertEquals(answer.status, 503);
+  assert((await answer.json()).error.includes("refused"));
 });

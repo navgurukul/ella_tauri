@@ -3,14 +3,17 @@
  * comes with every request. CORS is open to any page, since the passcode is
  * what keeps it closed and it holds no cookies. The routes the page calls:
  *
+ *   GET  /me        what the passcode opens: whether transcripts are set up
  *   GET  /catalog   the levels, steps, skills and topics to choose from
  *   POST /prompts   the app's own prompts for a setup, to start editing from
  *   POST /start     a talk's or a lesson's first line
  *   POST /turn      Ella's reply to the learner's latest answer
  *   POST /end       what the app makes of it when it ends: scores and recap
+ *   GET  /talks     learners' finished talks, newest first (?before= for the next page)
+ *   GET  /talks/<id> one of them, line by line
  *
  * Nothing said in a talk is logged, nor any prompt: only each request's
- * route, status and time.
+ * route, status and time, and a talk read by its id alone.
  */
 
 import type { Chat } from "./llm.ts";
@@ -27,6 +30,7 @@ import {
   turn,
 } from "./playground.ts";
 import { catalog } from "./prompts.ts";
+import { notSetUp, type TalkReader } from "./talks.ts";
 
 /** The header the passcode comes in. */
 export const KEY_HEADER = "x-playground-key";
@@ -40,6 +44,8 @@ export interface HandlerOptions {
   chat: Chat;
   /** Requests one address may make in a minute. */
   perMinute: number;
+  /** Where learners' talks are read; null until the reader's login is set up. */
+  talks?: TalkReader | null;
   /** Milliseconds, for the per-minute limit. */
   now?: () => number;
 }
@@ -70,6 +76,14 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
     const started = now();
     let status = 200;
     try {
+      if (request.method === "GET" && path === "/me") {
+        return json({ transcripts: (options.talks ?? null) !== null });
+      }
+      if (request.method === "GET" && /^\/talks(\/|$)/.test(path)) {
+        const answer = await talks(request, path, options.talks ?? null);
+        status = answer.status;
+        return answer;
+      }
       if (request.method === "GET" && path === "/catalog") return json(catalog());
       if (request.method !== "POST" || !["/prompts", "/start", "/turn", "/end"].includes(path)) {
         status = 404;
@@ -102,6 +116,39 @@ export function createHandler(options: HandlerOptions): (request: Request) => Pr
       console.info("playground", { path, status, ms: Math.round(now() - started) });
     }
   };
+}
+
+/**
+ * The list of talks, or one talk. A login that is missing or refused means
+ * the setup is not finished, which the page says as such; any other failure
+ * is the database's.
+ */
+async function talks(request: Request, path: string, reader: TalkReader | null): Promise<Response> {
+  if (reader === null) {
+    return failure(503, "Transcripts aren't set up yet: their read-only login is missing.");
+  }
+  try {
+    if (path === "/talks") {
+      const before = new URL(request.url).searchParams.get("before");
+      if (before !== null && Number.isNaN(Date.parse(before))) {
+        return failure(400, "before must be a date and time.");
+      }
+      console.info("talks", { list: before ?? "newest" });
+      return json(await reader.list(before));
+    }
+    const id = decodeURIComponent(path.slice("/talks/".length));
+    console.info("talks", { talk: id });
+    const talk = await reader.talk(id);
+    return talk === null ? failure(404, "There is no such talk.") : json(talk);
+  } catch (e) {
+    if (notSetUp(e)) {
+      return failure(503, "Transcripts aren't set up yet: their read-only login was refused.");
+    }
+    // By its code alone: a database's message can quote a value it read.
+    const code = (e as { code?: unknown })?.code;
+    console.error("talks failed", { error: typeof code === "string" ? code : "unknown" });
+    return failure(502, "Couldn't read the talks just now. Try again in a moment.");
+  }
 }
 
 /**
