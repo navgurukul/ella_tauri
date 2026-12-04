@@ -161,6 +161,15 @@
   .talk-item .who { font-weight: 600; }
   .talk-item .new { color: var(--accent-dark); font-weight: 700; font-size: 11.5px; }
   .talk-lines { display: flex; flex-direction: column; gap: 10px; }
+  dialog#diff-dialog { border: 1px solid var(--line); border-radius: var(--radius); padding: 0; width: min(900px, 94vw); background: var(--surface); color: var(--ink); }
+  dialog#diff-dialog::backdrop { background: rgba(0, 0, 0, .35); }
+  #diff-dialog .head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  #diff-body { padding: 12px 16px; max-height: 70vh; overflow: auto; }
+  #diff-body h3 { font-size: 13.5px; margin: 12px 0 6px; }
+  #diff-body .unit { font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; padding: 1px 6px; border-radius: 4px; }
+  #diff-body .unit.del { background: var(--bad-soft); color: var(--bad); text-decoration: line-through; }
+  #diff-body .unit.add { background: var(--good-soft); color: var(--good); }
+  #diff-body .unit.same { color: var(--ink-3); }
   #gate { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
   #gate .card { padding: 24px; width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; }
 </style>
@@ -176,6 +185,16 @@
     <button class="btn primary" type="submit">Open</button>
   </form>
 </div>
+
+<dialog id="diff-dialog" aria-labelledby="diff-title">
+  <div class="head">
+    <h2 id="diff-title">Your changes to the app's prompts</h2>
+    <span style="flex:1"></span>
+    <button class="btn" id="diff-copy" type="button">Copy for developers</button>
+    <button class="btn ghost" id="diff-close" type="button">Close</button>
+  </div>
+  <div id="diff-body"></div>
+</dialog>
 
 <div id="app" hidden>
   <header>
@@ -223,6 +242,8 @@
       <div id="prompt-notice" class="notice tiny" hidden></div>
       <textarea id="prompt" spellcheck="false" aria-label="Prompt"></textarea>
       <div class="row" id="changes-row">
+        <button class="btn" id="see-changes" type="button">See my changes</button>
+        <button class="btn" id="copy-dev" type="button">Copy for developers</button>
         <span style="flex:1"></span>
         <button class="btn ghost" id="undo-all" type="button">Undo all changes</button>
       </div>
@@ -482,8 +503,109 @@ function showPrompt() {
     button.setAttribute("aria-selected", String(button.dataset.prompt === tab));
     button.textContent = TAB_NAMES[button.dataset.prompt] + (button.dataset.prompt in state.edits ? " •" : "");
   }
-  $("undo-all").disabled = Object.keys(state.edits).length === 0;
+  const none = Object.keys(state.edits).length === 0;
+  $("undo-all").disabled = none;
+  $("see-changes").disabled = none;
+  $("copy-dev").disabled = none;
 }
+
+/** Where each prompt is written in the app, for developers to find it. */
+function sourceOf(tab) {
+  const crate = "src-tauri/crates/ella-prompts/src";
+  if (tab === "score") return `${crate}/judges.rs (score_prompt)`;
+  if (tab === "correct") return `${crate}/judges.rs (CORRECTION_PROMPT)`;
+  return setup().kind === "lesson"
+    ? `${crate}/lesson_prompt.rs (system_prompt)`
+    : `${crate}/talk.rs (ella_topic_prompt)`;
+}
+
+/** A prompt in the pieces a change is read in: its lines, each cut at its sentences. */
+function pieces(text) {
+  return text.split("\n").flatMap((line) => line === "" ? [""] : line.split(/(?<=[.!?:])\s+(?=["'(A-Z0-9-])/));
+}
+
+/** What changed from `before` to `after`, piece by piece: [kind, text], kind " ", "-" or "+". */
+function changes(before, after) {
+  const a = pieces(before);
+  const b = pieces(after);
+  const common = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      common[i][j] = a[i] === b[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+    }
+  }
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      out.push([" ", a[i]]);
+      i++;
+      j++;
+    } else if (i < a.length && (j === b.length || common[i + 1][j] >= common[i][j + 1])) {
+      out.push(["-", a[i++]]);
+    } else {
+      out.push(["+", b[j++]]);
+    }
+  }
+  return out;
+}
+
+function edited() {
+  return Object.keys(TAB_NAMES).filter((tab) => tab in state.edits);
+}
+
+function showChanges() {
+  const body = $("diff-body");
+  body.replaceChildren();
+  for (const tab of edited()) {
+    const title = document.createElement("h3");
+    title.textContent = `${TAB_NAMES[tab]}: ${sourceOf(tab)}`;
+    body.append(title);
+    for (const [kind, text] of changes(state.app[tab], state.edits[tab])) {
+      if (kind === " " && text === "") continue;
+      const unit = document.createElement("div");
+      unit.className = `unit ${kind === "-" ? "del" : kind === "+" ? "add" : "same"}`;
+      unit.textContent = `${kind} ${text}`;
+      body.append(unit);
+    }
+  }
+  $("diff-dialog").showModal();
+}
+
+/** The change, as a developer would want it in an issue or a pull request. */
+function forDevelopers() {
+  const s = setup();
+  const kind = s.kind === "lesson" ? "Lesson" : "Free talk";
+  const topic = state.catalog.topics.find((t) => t.id === s.topicId)?.label ?? s.topicId;
+  const lines = [
+    "## Prompt change from the desktop playground",
+    "",
+    `Tried on: ${kind} · ${topic} · ${s.level} step ${s.step}${s.skill ? ` · skill ${s.skill}` : ""}`,
+  ];
+  for (const tab of edited()) {
+    lines.push("", `### ${TAB_NAMES[tab]}: \`${sourceOf(tab)}\``, "", "```diff");
+    for (const [mark, text] of changes(state.app[tab], state.edits[tab])) {
+      if (mark !== " ") lines.push(`${mark} ${text}`);
+    }
+    lines.push("```", "", "<details><summary>The whole prompt as tried</summary>", "", "```", state.edits[tab], "```", "", "</details>");
+  }
+  return lines.join("\n");
+}
+
+async function copyForDevelopers(button) {
+  try {
+    await navigator.clipboard.writeText(forDevelopers());
+    const was = button.textContent;
+    button.textContent = "Copied";
+    setTimeout(() => { button.textContent = was; }, 1500);
+  } catch { /* the clipboard is the browser's to refuse */ }
+}
+
+$("see-changes").addEventListener("click", showChanges);
+$("copy-dev").addEventListener("click", () => copyForDevelopers($("copy-dev")));
+$("diff-copy").addEventListener("click", () => copyForDevelopers($("diff-copy")));
+$("diff-close").addEventListener("click", () => $("diff-dialog").close());
 
 const TAB_NAMES = { ella: "Ella", score: "Score judge", correct: "Correction judge" };
 
