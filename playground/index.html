@@ -115,6 +115,9 @@
   .line.ella { background: var(--ella); align-self: flex-start; border-bottom-left-radius: 4px; }
   .line.learner { background: var(--learner); color: var(--learner-ink); align-self: flex-end; border-bottom-right-radius: 4px; }
   .line .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .line-actions { display: flex; gap: 10px; margin-top: 4px; }
+  .line-actions button { border: 0; background: none; padding: 0; color: var(--accent-dark); font-weight: 600; font-size: 12.5px; cursor: pointer; }
+  .line-actions button:disabled { opacity: .45; cursor: not-allowed; }
   details.sent { font-size: 12.5px; color: var(--ink-2); margin-top: 4px; }
   details.sent summary { cursor: pointer; }
   details.sent pre {
@@ -528,10 +531,47 @@ function sentDetails(sent) {
   return details;
 }
 
+/** The learner's latest answer, by its place in the talk; -1 before there is one. */
+function lastAnswer() {
+  return state.lines.map((l) => l.speaker).lastIndexOf("learner");
+}
+
+/** Ella's reply to the latest answer, asked again with `prompts`. */
+async function askAgain(prompts) {
+  const at = lastAnswer();
+  const answer = state.lines[at];
+  const judged = { ...state.judged };
+  delete judged[answer.id];
+  return await replyTo(state.lines.slice(0, at), answer.content, judged, prompts);
+}
+
+function tryAgain() {
+  busy(async () => {
+    const at = lastAnswer();
+    const ella = await askAgain(edits());
+    state.lines[at + 1] = ella;
+    const id = state.lines[at].id;
+    delete state.judged[id];
+    if (ella.used === true || ella.used === false) state.judged[id] = ella.used;
+    state.over = ella.over;
+  });
+}
+
+function action(label, title, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.title = title;
+  button.disabled = state.busy;
+  button.addEventListener("click", onClick);
+  return button;
+}
+
 function render() {
   const chat = $("chat");
   chat.replaceChildren();
-  for (const line of state.lines) {
+  const latest = lastAnswer() + 1;
+  for (const [index, line] of state.lines.entries()) {
     const bubble = document.createElement("div");
     bubble.className = `line ${line.speaker}`;
     bubble.textContent = line.content;
@@ -546,6 +586,12 @@ function render() {
     if (shown.over) meta.append(pill("Ends here", "app"));
     if (meta.childElementCount > 0) bubble.append(meta);
     if (line.sent && line.sent.length > 0) bubble.append(sentDetails(line.sent));
+    if (index === latest && index > 0) {
+      const actions = document.createElement("div");
+      actions.className = "line-actions";
+      actions.append(action("↻ Try again", "Ask this reply again, with your prompts", tryAgain));
+      bubble.append(actions);
+    }
     chat.append(bubble);
   }
   chat.scrollTop = chat.scrollHeight;
