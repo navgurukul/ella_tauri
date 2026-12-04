@@ -1635,6 +1635,23 @@ supabase functions deploy ella-playground --project-ref xoeydvvslyvslvpaajmi --n
 read -s CODE && supabase secrets set --project-ref xoeydvvslyvslvpaajmi PLAYGROUND_PASSCODE="$CODE"; unset CODE
 ```
 
+**Transcripts**, on the same page, show learners' finished talks to reviewers,
+to judge how Ella's conversations go: who had each one, by first name, age and
+level, what was said, line by line, and the skills it grew. Laptops send them as
+each talk ends ([Where a learner's data is kept](#where-a-learners-data-is-kept));
+the page reads them through `ella_desktop_reader`, a login that can read that
+table alone, and only talks within their 90 days. The tab shows once its login
+is set up, by setting its password in the database (the SQL editor, as the
+owner) and giving the function the same one:
+
+```sql
+alter role ella_desktop_reader login password '<a strong password>';
+```
+
+```bash
+read -s PW && supabase secrets set --project-ref xoeydvvslyvslvpaajmi PLAYGROUND_READER_PASSWORD="$PW"; unset PW
+```
+
 To run it locally, serve it with a key and point the page at it:
 
 ```bash
