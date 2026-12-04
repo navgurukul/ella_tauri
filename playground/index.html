@@ -118,6 +118,11 @@
   .line-actions { display: flex; gap: 10px; margin-top: 4px; }
   .line-actions button { border: 0; background: none; padding: 0; color: var(--accent-dark); font-weight: 600; font-size: 12.5px; cursor: pointer; }
   .line-actions button:disabled { opacity: .45; cursor: not-allowed; }
+  .compare {
+    margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--app); border-radius: var(--radius-sm);
+    background: var(--app-soft); color: var(--ink);
+  }
+  .compare .label { font-size: 12px; font-weight: 600; color: var(--app); display: block; margin-bottom: 2px; }
   details.sent { font-size: 12.5px; color: var(--ink-2); margin-top: 4px; }
   details.sent summary { cursor: pointer; }
   details.sent pre {
@@ -557,6 +562,15 @@ function tryAgain() {
   });
 }
 
+/** The latest reply asked with the app's own prompts, to read beside the one from yours. */
+function compare() {
+  busy(async () => {
+    const latest = state.lines[lastAnswer() + 1];
+    const app = await askAgain(undefined);
+    latest.compare = { content: app.content, sent: app.sent };
+  });
+}
+
 function action(label, title, onClick) {
   const button = document.createElement("button");
   button.type = "button";
@@ -590,7 +604,21 @@ function render() {
       const actions = document.createElement("div");
       actions.className = "line-actions";
       actions.append(action("↻ Try again", "Ask this reply again, with your prompts", tryAgain));
+      if (edits() !== undefined) {
+        actions.append(action("Compare with the app's prompt", "Ask this reply again with the app's own prompts", compare));
+      }
       bubble.append(actions);
+    }
+    if (line.compare) {
+      const box = document.createElement("div");
+      box.className = "compare";
+      const label = document.createElement("span");
+      label.className = "label";
+      label.textContent = "With the app's prompt";
+      const text = document.createElement("span");
+      text.textContent = line.compare.content;
+      box.append(label, text, sentDetails(line.compare.sent));
+      bubble.append(box);
     }
     chat.append(bubble);
   }
