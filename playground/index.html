@@ -115,6 +115,14 @@
   .line.ella { background: var(--ella); align-self: flex-start; border-bottom-left-radius: 4px; }
   .line.learner { background: var(--learner); color: var(--learner-ink); align-self: flex-end; border-bottom-right-radius: 4px; }
   .line .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .line-actions { display: flex; gap: 10px; margin-top: 4px; }
+  .line-actions button { border: 0; background: none; padding: 0; color: var(--accent-dark); font-weight: 600; font-size: 12.5px; cursor: pointer; }
+  .line-actions button:disabled { opacity: .45; cursor: not-allowed; }
+  .compare {
+    margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--app); border-radius: var(--radius-sm);
+    background: var(--app-soft); color: var(--ink);
+  }
+  .compare .label { font-size: 12px; font-weight: 600; color: var(--app); display: block; margin-bottom: 2px; }
   details.sent { font-size: 12.5px; color: var(--ink-2); margin-top: 4px; }
   details.sent summary { cursor: pointer; }
   details.sent pre {
@@ -122,6 +130,13 @@
     background: var(--surface-2); border-radius: var(--radius-sm); padding: 8px; max-height: 320px; overflow: auto; margin: 6px 0 0;
   }
   .composer { display: flex; gap: 8px; }
+  .quick { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .quick button {
+    border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 3px 10px;
+    font-size: 12.5px; cursor: pointer; color: var(--ink-2);
+  }
+  .quick button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-dark); }
+  .quick button:disabled { opacity: .45; cursor: not-allowed; }
   .composer input { flex: 1; }
   .error { color: var(--bad); background: var(--bad-soft); border-radius: var(--radius-sm); padding: 8px 10px; }
   .notice { background: var(--warn-soft); color: var(--warn); border-radius: var(--radius-sm); padding: 8px 10px; }
@@ -146,6 +161,15 @@
   .talk-item .who { font-weight: 600; }
   .talk-item .new { color: var(--accent-dark); font-weight: 700; font-size: 11.5px; }
   .talk-lines { display: flex; flex-direction: column; gap: 10px; }
+  dialog#diff-dialog { border: 1px solid var(--line); border-radius: var(--radius); padding: 0; width: min(900px, 94vw); background: var(--surface); color: var(--ink); }
+  dialog#diff-dialog::backdrop { background: rgba(0, 0, 0, .35); }
+  #diff-dialog .head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  #diff-body { padding: 12px 16px; max-height: 70vh; overflow: auto; }
+  #diff-body h3 { font-size: 13.5px; margin: 12px 0 6px; }
+  #diff-body .unit { font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; padding: 1px 6px; border-radius: 4px; }
+  #diff-body .unit.del { background: var(--bad-soft); color: var(--bad); text-decoration: line-through; }
+  #diff-body .unit.add { background: var(--good-soft); color: var(--good); }
+  #diff-body .unit.same { color: var(--ink-3); }
   #gate { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
   #gate .card { padding: 24px; width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; }
 </style>
@@ -161,6 +185,16 @@
     <button class="btn primary" type="submit">Open</button>
   </form>
 </div>
+
+<dialog id="diff-dialog" aria-labelledby="diff-title">
+  <div class="head">
+    <h2 id="diff-title">Your changes to the app's prompts</h2>
+    <span style="flex:1"></span>
+    <button class="btn" id="diff-copy" type="button">Copy for developers</button>
+    <button class="btn ghost" id="diff-close" type="button">Close</button>
+  </div>
+  <div id="diff-body"></div>
+</dialog>
 
 <div id="app" hidden>
   <header>
@@ -207,6 +241,12 @@
       </div>
       <div id="prompt-notice" class="notice tiny" hidden></div>
       <textarea id="prompt" spellcheck="false" aria-label="Prompt"></textarea>
+      <div class="row" id="changes-row">
+        <button class="btn" id="see-changes" type="button">See my changes</button>
+        <button class="btn" id="copy-dev" type="button">Copy for developers</button>
+        <span style="flex:1"></span>
+        <button class="btn ghost" id="undo-all" type="button">Undo all changes</button>
+      </div>
     </section>
 
     <section class="card" aria-labelledby="try-title">
@@ -220,6 +260,7 @@
       </div>
       <div id="chat" aria-live="polite"></div>
       <div id="error" class="error" hidden></div>
+      <div class="quick" id="quick" aria-label="Quick answers"><span class="tiny muted">Quick answers:</span></div>
       <form class="composer" id="composer">
         <input type="text" id="answer" placeholder="Answer as the learner…" maxlength="2000" autocomplete="off">
         <button class="btn primary" type="submit" id="send">Send</button>
@@ -460,8 +501,122 @@ function showPrompt() {
   $("prompt-hint").textContent = HINTS[tab];
   for (const button of document.querySelectorAll("[data-prompt]")) {
     button.setAttribute("aria-selected", String(button.dataset.prompt === tab));
+    button.textContent = TAB_NAMES[button.dataset.prompt] + (button.dataset.prompt in state.edits ? " •" : "");
   }
+  const none = Object.keys(state.edits).length === 0;
+  $("undo-all").disabled = none;
+  $("see-changes").disabled = none;
+  $("copy-dev").disabled = none;
 }
+
+/** Where each prompt is written in the app, for developers to find it. */
+function sourceOf(tab) {
+  const crate = "src-tauri/crates/ella-prompts/src";
+  if (tab === "score") return `${crate}/judges.rs (score_prompt)`;
+  if (tab === "correct") return `${crate}/judges.rs (CORRECTION_PROMPT)`;
+  return setup().kind === "lesson"
+    ? `${crate}/lesson_prompt.rs (system_prompt)`
+    : `${crate}/talk.rs (ella_topic_prompt)`;
+}
+
+/** A prompt in the pieces a change is read in: its lines, each cut at its sentences. */
+function pieces(text) {
+  return text.split("\n").flatMap((line) => line === "" ? [""] : line.split(/(?<=[.!?:])\s+(?=["'(A-Z0-9-])/));
+}
+
+/** What changed from `before` to `after`, piece by piece: [kind, text], kind " ", "-" or "+". */
+function changes(before, after) {
+  const a = pieces(before);
+  const b = pieces(after);
+  const common = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      common[i][j] = a[i] === b[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+    }
+  }
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      out.push([" ", a[i]]);
+      i++;
+      j++;
+    } else if (i < a.length && (j === b.length || common[i + 1][j] >= common[i][j + 1])) {
+      out.push(["-", a[i++]]);
+    } else {
+      out.push(["+", b[j++]]);
+    }
+  }
+  return out;
+}
+
+function edited() {
+  return Object.keys(TAB_NAMES).filter((tab) => tab in state.edits);
+}
+
+function showChanges() {
+  const body = $("diff-body");
+  body.replaceChildren();
+  for (const tab of edited()) {
+    const title = document.createElement("h3");
+    title.textContent = `${TAB_NAMES[tab]}: ${sourceOf(tab)}`;
+    body.append(title);
+    for (const [kind, text] of changes(state.app[tab], state.edits[tab])) {
+      if (kind === " " && text === "") continue;
+      const unit = document.createElement("div");
+      unit.className = `unit ${kind === "-" ? "del" : kind === "+" ? "add" : "same"}`;
+      unit.textContent = `${kind} ${text}`;
+      body.append(unit);
+    }
+  }
+  $("diff-dialog").showModal();
+}
+
+/** The change, as a developer would want it in an issue or a pull request. */
+function forDevelopers() {
+  const s = setup();
+  const kind = s.kind === "lesson" ? "Lesson" : "Free talk";
+  const topic = state.catalog.topics.find((t) => t.id === s.topicId)?.label ?? s.topicId;
+  const lines = [
+    "## Prompt change from the desktop playground",
+    "",
+    `Tried on: ${kind} · ${topic} · ${s.level} step ${s.step}${s.skill ? ` · skill ${s.skill}` : ""}`,
+  ];
+  for (const tab of edited()) {
+    lines.push("", `### ${TAB_NAMES[tab]}: \`${sourceOf(tab)}\``, "", "```diff");
+    for (const [mark, text] of changes(state.app[tab], state.edits[tab])) {
+      if (mark !== " ") lines.push(`${mark} ${text}`);
+    }
+    lines.push("```", "", "<details><summary>The whole prompt as tried</summary>", "", "```", state.edits[tab], "```", "", "</details>");
+  }
+  return lines.join("\n");
+}
+
+async function copyForDevelopers(button) {
+  try {
+    await navigator.clipboard.writeText(forDevelopers());
+    const was = button.textContent;
+    button.textContent = "Copied";
+    setTimeout(() => { button.textContent = was; }, 1500);
+  } catch { /* the clipboard is the browser's to refuse */ }
+}
+
+$("see-changes").addEventListener("click", showChanges);
+$("copy-dev").addEventListener("click", () => copyForDevelopers($("copy-dev")));
+$("diff-copy").addEventListener("click", () => copyForDevelopers($("diff-copy")));
+$("diff-close").addEventListener("click", () => $("diff-dialog").close());
+
+const TAB_NAMES = { ella: "Ella", score: "Score judge", correct: "Correction judge" };
+
+$("undo-all").addEventListener("click", () => {
+  if (!confirm("Put every prompt back to the app's own? Your edits will be gone.")) return;
+  state.edits = {};
+  save("edits", state.edits);
+  $("prompt-notice").hidden = true;
+  showPrompt();
+  render();
+});
 
 for (const button of document.querySelectorAll("[data-prompt]")) {
   button.addEventListener("click", () => { state.tab = button.dataset.prompt; showPrompt(); });
@@ -520,10 +675,56 @@ function sentDetails(sent) {
   return details;
 }
 
+/** The learner's latest answer, by its place in the talk; -1 before there is one. */
+function lastAnswer() {
+  return state.lines.map((l) => l.speaker).lastIndexOf("learner");
+}
+
+/** Ella's reply to the latest answer, asked again with `prompts`. */
+async function askAgain(prompts) {
+  const at = lastAnswer();
+  const answer = state.lines[at];
+  const judged = { ...state.judged };
+  delete judged[answer.id];
+  return await replyTo(state.lines.slice(0, at), answer.content, judged, prompts);
+}
+
+function tryAgain() {
+  busy(async () => {
+    const at = lastAnswer();
+    const ella = await askAgain(edits());
+    state.lines[at + 1] = ella;
+    const id = state.lines[at].id;
+    delete state.judged[id];
+    if (ella.used === true || ella.used === false) state.judged[id] = ella.used;
+    state.over = ella.over;
+  });
+}
+
+/** The latest reply asked with the app's own prompts, to read beside the one from yours. */
+function compare() {
+  busy(async () => {
+    const latest = state.lines[lastAnswer() + 1];
+    const app = await askAgain(undefined);
+    latest.compare = { content: app.content, sent: app.sent };
+  });
+}
+
+function action(label, title, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.title = title;
+  button.disabled = state.busy;
+  button.addEventListener("click", onClick);
+  return button;
+}
+
 function render() {
   const chat = $("chat");
   chat.replaceChildren();
-  for (const line of state.lines) {
+  const latest = lastAnswer() + 1;
+  for (const [index, line] of state.lines.entries()) {
     const bubble = document.createElement("div");
     bubble.className = `line ${line.speaker}`;
     bubble.textContent = line.content;
@@ -538,6 +739,26 @@ function render() {
     if (shown.over) meta.append(pill("Ends here", "app"));
     if (meta.childElementCount > 0) bubble.append(meta);
     if (line.sent && line.sent.length > 0) bubble.append(sentDetails(line.sent));
+    if (index === latest && index > 0) {
+      const actions = document.createElement("div");
+      actions.className = "line-actions";
+      actions.append(action("↻ Try again", "Ask this reply again, with your prompts", tryAgain));
+      if (edits() !== undefined) {
+        actions.append(action("Compare with the app's prompt", "Ask this reply again with the app's own prompts", compare));
+      }
+      bubble.append(actions);
+    }
+    if (line.compare) {
+      const box = document.createElement("div");
+      box.className = "compare";
+      const label = document.createElement("span");
+      label.className = "label";
+      label.textContent = "With the app's prompt";
+      const text = document.createElement("span");
+      text.textContent = line.compare.content;
+      box.append(label, text, sentDetails(line.compare.sent));
+      bubble.append(box);
+    }
     chat.append(bubble);
   }
   chat.scrollTop = chat.scrollHeight;
@@ -545,6 +766,7 @@ function render() {
   $("turn-count").textContent = `${answers} ${answers === 1 ? "answer" : "answers"}`;
   $("answer").disabled = state.busy || state.over || state.lines.length === 0;
   $("send").disabled = $("answer").disabled;
+  for (const button of $("quick").querySelectorAll("button")) button.disabled = $("answer").disabled;
   $("undo").disabled = state.busy || answers === 0;
   $("end").disabled = state.busy || answers === 0;
   $("restart").disabled = state.busy;
@@ -576,37 +798,69 @@ async function restart() {
 }
 $("restart").addEventListener("click", restart);
 
-$("composer").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const answer = $("answer").value.trim();
-  if (answer === "" || state.busy) return;
+/**
+ * Ella's reply to `answer` after `before`, the talk so far, as a line of the
+ * chat; `prompts` are the edits it is asked with (none: the app's own).
+ */
+async function replyTo(before, answer, judged, prompts) {
+  const replied = await api("/turn", {
+    setup: setup(),
+    prompts,
+    lines: before.map(({ speaker, content, id }) => ({ speaker, content, id })),
+    learnerText: answer,
+    judged,
+  });
+  return {
+    speaker: "ella",
+    content: replied.text,
+    sent: replied.sent,
+    over: replied.over,
+    used: replied.used,
+    shown: {
+      used: replied.used,
+      aim: replied.notes.aim,
+      closing: replied.notes.closing,
+      repeated: replied.repeated,
+      over: replied.over,
+    },
+  };
+}
+
+function say(answer) {
+  if (answer === "" || state.busy || state.over) return;
   busy(async () => {
     const id = `l${state.lines.length}`;
-    const replied = await api("/turn", {
-      setup: setup(),
-      prompts: edits(),
-      lines: state.lines.map(({ speaker, content, id }) => ({ speaker, content, id })),
-      learnerText: answer,
-      judged: state.judged,
-    });
-    state.lines.push({ speaker: "learner", content: answer, id });
-    if (replied.used === true || replied.used === false) state.judged[id] = replied.used;
-    state.lines.push({
-      speaker: "ella",
-      content: replied.text,
-      sent: replied.sent,
-      shown: {
-        used: replied.used,
-        aim: replied.notes.aim,
-        closing: replied.notes.closing,
-        repeated: replied.repeated,
-        over: replied.over,
-      },
-    });
-    state.over = replied.over;
+    const ella = await replyTo(state.lines, answer, state.judged, edits());
+    state.lines.push({ speaker: "learner", content: answer, id }, ella);
+    if (ella.used === true || ella.used === false) state.judged[id] = ella.used;
+    state.over = ella.over;
     $("answer").value = "";
   });
+}
+
+$("composer").addEventListener("submit", (event) => {
+  event.preventDefault();
+  say($("answer").value.trim());
 });
+
+/** One click for the answers a prompt has to handle, as Ella Mobile's playground has. */
+const QUICK = [
+  ["Short answer", "Yes."],
+  ["With a mistake", "Yesterday I go to the market and buyed some sweets."],
+  ["Hindi mix", "Mujhe bahut pasand hai, it was very tasty."],
+  ["Off topic", "Can you write me a Python program to add two numbers?"],
+  ["Doesn't know", "I don't know."],
+  ["Long answer", "Last Sunday I went with my cousins to the old market near our house, and we walked for a long time, ate pani puri and jalebi, bought some bangles for my mother, and came home very late because the bus was full."],
+  ["Wants to stop", "I want to stop now. Bye."],
+];
+for (const [label, answer] of QUICK) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.title = answer;
+  button.addEventListener("click", () => say(answer));
+  $("quick").append(button);
+}
 
 $("undo").addEventListener("click", () => {
   const at = state.lines.map((l) => l.speaker).lastIndexOf("learner");
