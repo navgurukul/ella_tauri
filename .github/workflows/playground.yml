@@ -5,7 +5,7 @@
 #
 # Needs one repository secret, SUPABASE_ACCESS_TOKEN: a Supabase access token
 # (Account → Access Tokens) of someone allowed to deploy functions to the
-# desktop project. The function's own secrets (its passcode, the DeepSeek key)
+# desktop project, or one scoped to the project with edge_functions_write. The function's own secrets (its passcode, the DeepSeek key)
 # stay on Supabase and are never read here.
 #
 # Run it by hand from the Actions tab to redeploy without a change.
@@ -79,15 +79,17 @@ jobs:
         working-directory: supabase/functions/ella-playground
         run: deno task test
 
+      # Pinned: CLI 3 changed `functions deploy`'s flags, and `latest` took
+      # the deploy down with it.
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.5.0
 
       - name: Deploy
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
-          supabase functions deploy ella-playground --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+          supabase functions deploy ella-playground --remote="$PROJECT_REF" --no-verify-jwt --use-api --yes
 
       # The function loads its WebAssembly as it starts, so a health check
       # that answers means the deployed build runs.
