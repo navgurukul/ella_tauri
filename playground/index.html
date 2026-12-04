@@ -128,6 +128,24 @@
   #recap .block { border-top: 1px solid var(--line); padding-top: 10px; }
   #recap ul { margin: 6px 0 0; padding-left: 18px; }
 
+  nav.views { display: flex; gap: 2px; margin-left: 12px; }
+  nav.views button {
+    border: 0; background: none; padding: 6px 12px; border-radius: var(--radius-sm); cursor: pointer;
+    color: var(--ink-2); font-weight: 600; font-size: 13.5px;
+  }
+  nav.views button[aria-current="page"] { background: var(--accent-soft); color: var(--accent-dark); }
+  #view-talks { grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); }
+  @media (max-width: 960px) { #view-talks { grid-template-columns: 1fr; } }
+  .talk-list { display: flex; flex-direction: column; gap: 6px; max-height: 70vh; overflow-y: auto; }
+  .talk-item {
+    text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-sm);
+    padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
+  }
+  .talk-item:hover { border-color: var(--ink-3); }
+  .talk-item[aria-current="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .talk-item .who { font-weight: 600; }
+  .talk-item .new { color: var(--accent-dark); font-weight: 700; font-size: 11.5px; }
+  .talk-lines { display: flex; flex-direction: column; gap: 10px; }
   #gate { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
   #gate .card { padding: 24px; width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; }
 </style>
@@ -148,12 +166,15 @@
   <header>
     <span class="mark">E</span>
     <h1>Ella Desktop Prompt Playground</h1>
-    <span class="pill app" title="Every request is built by the desktop app's own code">The app's own prompts</span>
+    <nav class="views" aria-label="Views">
+      <button type="button" data-view="prompts" aria-current="page">Prompts</button>
+      <button type="button" data-view="talks">Transcripts</button>
+    </nav>
     <span class="spacer"></span>
     <button class="btn ghost" id="lock" type="button">Lock</button>
   </header>
 
-  <main>
+  <main id="view-prompts">
     <section class="card" aria-labelledby="setup-title">
       <div class="row"><h2 id="setup-title">You're testing</h2></div>
       <div class="grid">
@@ -204,6 +225,33 @@
         <button class="btn primary" type="submit" id="send">Send</button>
       </form>
       <div id="recap" hidden></div>
+    </section>
+  </main>
+
+  <main id="view-talks" hidden>
+    <section class="card" aria-labelledby="talks-title">
+      <div class="row">
+        <h2 id="talks-title">Learners' talks</h2>
+        <span style="flex:1"></span>
+        <select id="talks-kind" aria-label="Kind of talk">
+          <option value="">Every kind</option>
+          <option value="talk">Free talks</option>
+          <option value="lesson">Lessons</option>
+          <option value="chore">Role-plays</option>
+          <option value="word">Word of the day</option>
+          <option value="placement">First talks</option>
+        </select>
+        <button class="btn ghost" id="talks-refresh" type="button">Refresh</button>
+      </div>
+      <p class="notice tiny" style="margin:0">These are real learners' talks. Keep what you read inside the team.</p>
+      <div id="talks-error" class="error" hidden></div>
+      <div id="talks-list" class="talk-list" aria-live="polite"></div>
+      <button class="btn" id="talks-older" type="button" hidden>Load older talks</button>
+    </section>
+    <section class="card" aria-labelledby="talk-title">
+      <div class="row"><h2 id="talk-title">Pick a talk to read it</h2></div>
+      <div id="talk-meta" class="row"></div>
+      <div id="talk-lines" class="talk-lines"></div>
     </section>
   </main>
 </div>
@@ -281,8 +329,11 @@ function showGateError(error) {
 
 async function open() {
   state.catalog = await api("/catalog");
+  const me = await api("/me").catch(() => ({ transcripts: false }));
   $("gate").hidden = true;
   $("app").hidden = false;
+  document.querySelector('[data-view="talks"]').hidden = !me.transcripts;
+  if (me.transcripts && load("view", "prompts") === "talks") showView("talks");
   fillLevels();
   restoreSetup();
   await setupChanged();
@@ -633,6 +684,138 @@ function showRecap(ended) {
   recap.hidden = false;
   recap.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
+
+// ------------------------------------------------------------------ transcripts
+
+const talks = { rows: [], next: null, open: null, seen: new Set(), timer: null };
+const KINDS = { talk: "Free talk", lesson: "Lesson", chore: "Role-play", word: "Word of the day", placement: "First talk" };
+
+function showView(view) {
+  for (const button of document.querySelectorAll("[data-view]")) {
+    button.setAttribute("aria-current", button.dataset.view === view ? "page" : "false");
+  }
+  $("view-prompts").hidden = view !== "prompts";
+  $("view-talks").hidden = view !== "talks";
+  $("view-talks").style.display = view === "talks" ? "grid" : "";
+  clearInterval(talks.timer);
+  if (view === "talks") {
+    if (talks.rows.length === 0) loadTalks(null);
+    // New talks while the tab is open, every minute.
+    talks.timer = setInterval(() => loadTalks(null, true), 60_000);
+  }
+  save("view", view);
+}
+for (const button of document.querySelectorAll("[data-view]")) {
+  button.addEventListener("click", () => showView(button.dataset.view));
+}
+
+function showTalksError(error) {
+  $("talks-error").hidden = !error;
+  $("talks-error").textContent = error ? error.message : "";
+}
+
+/** A page of talks: the newest (merged in at the top when `fresh`), or the older after `before`. */
+async function loadTalks(before, fresh = false) {
+  try {
+    const page = await api(before ? `/talks?before=${encodeURIComponent(before)}` : "/talks");
+    showTalksError(null);
+    if (before) {
+      talks.rows.push(...page.talks);
+      talks.next = page.next;
+    } else if (fresh) {
+      const known = new Set(talks.rows.map((t) => t.id));
+      const added = page.talks.filter((t) => !known.has(t.id));
+      talks.rows = [...added, ...talks.rows.filter((t) => !page.talks.some((p) => p.id === t.id))];
+      talks.rows.sort((a, b) => b.endedAt.localeCompare(a.endedAt));
+      for (const t of added) t.isNew = true;
+    } else {
+      talks.rows = page.talks;
+      talks.next = page.next;
+    }
+    renderTalks();
+  } catch (error) {
+    showTalksError(error);
+  }
+}
+
+function when(iso) {
+  return new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function who(talk) {
+  const name = talk.learnerName || "A learner";
+  return talk.learnerAge ? `${name}, ${talk.learnerAge}` : name;
+}
+
+function renderTalks() {
+  const kind = $("talks-kind").value;
+  const shown = talks.rows.filter((t) => kind === "" || t.kind === kind);
+  const list = $("talks-list");
+  list.replaceChildren(...shown.map((talk) => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "talk-item";
+    item.setAttribute("aria-current", String(talk.id === talks.open));
+    const top = document.createElement("span");
+    top.className = "who";
+    top.textContent = who(talk);
+    if (talk.isNew) {
+      const fresh = document.createElement("span");
+      fresh.className = "new";
+      fresh.textContent = " New";
+      top.append(fresh);
+    }
+    const about = document.createElement("span");
+    about.className = "tiny";
+    about.textContent = `${KINDS[talk.kind] ?? talk.kind} · ${talk.topicLabel}${talk.level ? ` · ${talk.level}` : ""}`;
+    const meta = document.createElement("span");
+    meta.className = "tiny muted";
+    meta.textContent = `${when(talk.endedAt)} · ${talk.answers} ${talk.answers === 1 ? "answer" : "answers"} · laptop ${talk.laptop}`;
+    item.append(top, about, meta);
+    item.addEventListener("click", () => openTalk(talk.id));
+    return item;
+  }));
+  if (shown.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "muted tiny";
+    empty.textContent = talks.rows.length === 0 ? "No talks yet." : "None of this kind on this page.";
+    list.append(empty);
+  }
+  $("talks-older").hidden = talks.next === null;
+}
+
+async function openTalk(id) {
+  talks.open = id;
+  const row = talks.rows.find((t) => t.id === id);
+  if (row) row.isNew = false;
+  renderTalks();
+  try {
+    const talk = await api(`/talks/${encodeURIComponent(id)}`);
+    showTalksError(null);
+    $("talk-title").textContent = `${who(talk)}: ${talk.topicLabel}`;
+    const meta = [
+      pill(KINDS[talk.kind] ?? talk.kind, "accent"),
+      ...(talk.level ? [pill(`${talk.level}${talk.step ? `, step ${talk.step}` : ""}`)] : []),
+      pill(`${when(talk.startedAt)} – ${new Date(talk.endedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`),
+      pill(`laptop ${talk.laptop}${talk.appVersion ? ` · v${talk.appVersion}` : ""}`),
+      ...(talk.skillsGrown ?? []).map((s) => pill(`Grew: ${s.label}`, "good")),
+    ];
+    if (talk.skill) meta.push(pill(`Aimed at ${talk.skill}`, "app"));
+    $("talk-meta").replaceChildren(...meta);
+    $("talk-lines").replaceChildren(...talk.lines.map((line) => {
+      const bubble = document.createElement("div");
+      bubble.className = `line ${line.speaker}`;
+      bubble.textContent = line.content;
+      return bubble;
+    }));
+  } catch (error) {
+    showTalksError(error);
+  }
+}
+
+$("talks-kind").addEventListener("change", renderTalks);
+$("talks-refresh").addEventListener("click", () => loadTalks(null, true));
+$("talks-older").addEventListener("click", () => loadTalks(talks.next));
 
 // ------------------------------------------------------------------ start
 
