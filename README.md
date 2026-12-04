@@ -1603,6 +1603,13 @@ unedited request is the app's byte for byte. It asks DeepSeek with the
 desktop's key and model, keeps nothing, and logs only each request's route,
 status and time.
 
+On the page, quick answers send the answers a prompt has to handle (a mistake,
+a Hindi mix, off topic, wanting to stop) in one click; ↻ Try again asks a reply
+afresh; Compare with the app's prompt asks the same turn with the app's own, to
+read beside an edit's; and See my changes and Copy for developers show each edit
+against the app's prompt and copy it, with the file it is written in, for an
+issue or a pull request.
+
 Everything the cloud's model is asked in a talk or a lesson, and how its
 answers are read, lives in one crate,
 [`ella-prompts`](src-tauri/crates/ella-prompts), which the app is built from.
