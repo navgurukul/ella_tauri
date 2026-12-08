@@ -22,7 +22,7 @@ function standing(step: number, percent: number): Standing {
 
 function snapshot(where: Standing): AppSnapshot {
   return {
-    learner: { name: "Meera", age: 12, level_name: "Finding My Voice", created_at: "2024-01-01" },
+    learner: { name: "Meera", age: 12, level_name: "Finding My Voice", created_at: "2024-01-01", has_pin: true },
     topics: [],
     recent_sessions: [],
     progress: {

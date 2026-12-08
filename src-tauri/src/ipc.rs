@@ -93,10 +93,22 @@ pub async fn save_learner(
     off_main_thread(move || service.save_learner(&name, age)).await
 }
 
+/// Sign the learner open now back in, with their PIN if they have one.
 #[tauri::command]
-pub async fn log_in(state: State<'_, AppState>) -> Result<Learner, String> {
+pub async fn log_in(state: State<'_, AppState>, pin: Option<String>) -> Result<Learner, String> {
     let service = state.0.clone();
-    off_main_thread(move || service.log_in()).await
+    off_main_thread(move || service.log_in(pin.as_deref())).await
+}
+
+/// Choose a PIN, or change it with the one it replaces.
+#[tauri::command]
+pub async fn set_pin(
+    state: State<'_, AppState>,
+    pin: String,
+    current: Option<String>,
+) -> Result<Learner, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.set_pin(&pin, current.as_deref())).await
 }
 
 #[tauri::command]
@@ -105,11 +117,15 @@ pub async fn log_out(state: State<'_, AppState>) -> Result<AppSnapshot, String> 
     off_main_thread(move || service.log_out()).await
 }
 
-/// The learner picker: open this learner and sign them in.
+/// The learner picker: open this learner and sign them in, with their PIN.
 #[tauri::command]
-pub async fn switch_profile(state: State<'_, AppState>, id: String) -> Result<Learner, String> {
+pub async fn switch_profile(
+    state: State<'_, AppState>,
+    id: String,
+    pin: Option<String>,
+) -> Result<Learner, String> {
     let service = state.0.clone();
-    off_main_thread(move || service.switch_profile(&id)).await
+    off_main_thread(move || service.switch_profile(&id, pin.as_deref())).await
 }
 
 /// "Add a learner": sign out, and open an empty learner for onboarding.

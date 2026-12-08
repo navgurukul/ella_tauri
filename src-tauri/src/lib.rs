@@ -7,6 +7,7 @@ mod install;
 pub mod lesson;
 mod ipc;
 mod machine;
+pub mod pin;
 pub mod placement_recheck;
 pub mod profiles;
 pub use ella_prompts::notes;
@@ -153,6 +154,9 @@ pub fn run() {
                     Setup::ready(sink),
                 )
             };
+            if let Err(error) = service.sign_out_on_shared_laptop() {
+                eprintln!("[profiles] could not sign out on a shared laptop: {error}");
+            }
             setup.start();
             app.manage(SetupState(setup));
             service.set_speech_broadcast(Arc::new(WindowSpeech(app.handle().clone())));
@@ -167,6 +171,7 @@ pub fn run() {
             ipc::retry_setup,
             ipc::save_learner,
             ipc::log_in,
+            ipc::set_pin,
             ipc::log_out,
             ipc::save_avatar_color,
             ipc::switch_profile,

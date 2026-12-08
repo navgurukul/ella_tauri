@@ -41,6 +41,7 @@ export function ProfileScreen({
   onLevels,
   onLogOut,
   onSwitchLearner,
+  onChangePin,
   onBadgeStart,
 }: {
   snapshot: AppSnapshot;
@@ -56,6 +57,8 @@ export function ProfileScreen({
   /** Signs out and opens the learner picker, where somebody else can come in
    * or a new learner can be added. */
   onSwitchLearner: () => void;
+  /** Opens Change PIN. */
+  onChangePin: () => void;
   /** A badge sheet's mic: the scenes, talk or placement that earn it. */
   onBadgeStart: (start: BadgeStart) => void;
 }) {
@@ -205,6 +208,11 @@ export function ProfileScreen({
               </div>
               {/* Everyone on the laptop keeps their own talks; this is how
                   the next one comes in, or somebody new is added. */}
+              {/* The PIN signs this learner in on the picker and at Log in. */}
+              <button className="settings__row" onClick={onChangePin} disabled={busy}>
+                Change PIN
+                <Chevron />
+              </button>
               <button className="settings__row" onClick={onSwitchLearner} disabled={busy}>
                 Switch learner
                 <span className="settings__value settings__value--chevron">

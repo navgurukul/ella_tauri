@@ -4,7 +4,7 @@ import { CastScreen } from "./components/CastScreen";
 import { HomeScreen } from "./components/HomeScreen";
 import { LessonNudge } from "./components/LessonNudge";
 import { LevelsScreen } from "./components/LevelsScreen";
-import { MicRecheck, OnboardingFlow, type ObStep } from "./components/OnboardingFlow";
+import { MicRecheck, OnboardingFlow, PinChange, PinGate, type ObStep } from "./components/OnboardingFlow";
 import { PlacementTalk } from "./components/PlacementTalk";
 import { ProfileScreen } from "./components/ProfileScreen";
 import { SetupScreen } from "./components/SetupScreen";
@@ -58,9 +58,9 @@ interface Assessing {
   error: string | null;
 }
 
-/** `miccheck` is the mic check opened again from the profile's settings;
- * `placement` is the placement chat opened from the level map by a learner
- * who never had one. */
+/** `miccheck` is the mic check opened again from the profile's settings, and
+ * `pin` is Change PIN from there; `placement` is the placement chat opened
+ * from the level map by a learner who never had one. */
 type Screen =
   | "onboarding"
   | "home"
@@ -69,6 +69,7 @@ type Screen =
   | "profile"
   | "levels"
   | "miccheck"
+  | "pin"
   | "placement"
   | "talk"
   | "summary";
@@ -186,6 +187,9 @@ export default function App() {
         savedAvatarColor.current = data.learner?.avatar_color ?? null;
         setSnapshot(data);
         setScreen(data.learner ? "home" : "onboarding");
+        // A laptop shared by several learners opens with nobody signed in
+        // (`sign_out_on_shared_laptop`), on the picker.
+        if (!data.learner && (data.profiles?.length ?? 0) > 1) setOnboardingStart("welcome-back");
         void giveAvatar(data);
         void whatsNewAfterUpdate(Boolean(data.learner)).then((shown) => {
           if (active && shown) setWhatsNew(shown);
@@ -282,13 +286,14 @@ export default function App() {
   }
 
   /** "Take me in" on the welcome-back step signs the laptop's learner back in,
-   * to every talk, the streak and the avatar colour as they left them.
-   * Resolves false when that was refused, so the step stays open. */
-  async function handleLogIn(): Promise<boolean> {
+   * to every talk, the streak and the avatar colour as they left them, with
+   * their PIN if they have one. Resolves false when that was refused, so the
+   * step stays open. */
+  async function handleLogIn(pin?: string): Promise<boolean> {
     let signedIn = false;
     await run(async () => {
       learnerEdits.current += 1;
-      await bridge.logIn();
+      await bridge.logIn(pin);
       adopt(await bridge.bootstrap());
       signedIn = true;
     });
@@ -296,16 +301,30 @@ export default function App() {
   }
 
   /** A tile on the learner picker: open that learner, signed in, to their own
-   * talks, streak and level. Resolves false when that was refused. */
-  async function handleSwitchProfile(id: string): Promise<boolean> {
+   * talks, streak and level, with their PIN if they have one. Resolves false
+   * when that was refused. */
+  async function handleSwitchProfile(id: string, pin?: string): Promise<boolean> {
     let switched = false;
     await run(async () => {
       learnerEdits.current += 1;
-      await bridge.switchProfile(id);
+      await bridge.switchProfile(id, pin);
       adopt(await bridge.bootstrap());
       switched = true;
     });
     return switched;
+  }
+
+  /** The signed-in learner's PIN, chosen or changed (`current` is the one it
+   * replaces). Resolves false when it was refused. */
+  async function handleSetPin(pin: string, current?: string): Promise<boolean> {
+    let kept = false;
+    await run(async () => {
+      learnerEdits.current += 1;
+      await bridge.setPin(pin, current);
+      adopt(await bridge.bootstrap());
+      kept = true;
+    });
+    return kept;
   }
 
   /**
@@ -627,6 +646,28 @@ export default function App() {
     );
   }
 
+  if (screen === "pin") {
+    return (
+      <>
+        <PinChange
+          busy={busy}
+          error={error}
+          onChosen={async (pin, current) => {
+            const kept = await handleSetPin(pin, current);
+            if (kept) setScreen("profile");
+            return kept;
+          }}
+          onExit={() => {
+            setError(null);
+            setScreen("profile");
+          }}
+        />
+        {updateToast}
+        {busy && <BusyVeil />}
+      </>
+    );
+  }
+
   if (screen === "onboarding") {
     return (
       <>
@@ -639,8 +680,27 @@ export default function App() {
           onSaveLearner={handleSaveLearner}
           onLogIn={handleLogIn}
           onSwitchProfile={handleSwitchProfile}
+          onSetPin={handleSetPin}
           onPlacementRead={() => void refreshSnapshot()}
           onDone={handlePlacementDone}
+        />
+        {updateToast}
+        {busy && <BusyVeil />}
+      </>
+    );
+  }
+
+  // Signed in without a PIN: from before PINs, or an onboarding that stopped
+  // before its PIN step. Nothing else opens until they choose one.
+  if (snapshot.learner && !snapshot.learner.has_pin) {
+    return (
+      <>
+        <PinGate
+          name={snapshot.learner.name}
+          busy={busy}
+          error={error}
+          onChosen={(pin) => handleSetPin(pin)}
+          onSwitch={() => void handleLogOut("welcome-back")}
         />
         {updateToast}
         {busy && <BusyVeil />}
@@ -712,6 +772,10 @@ export default function App() {
             onLevels={openLevels}
             onLogOut={() => void handleLogOut()}
             onSwitchLearner={() => void handleLogOut("welcome-back")}
+            onChangePin={() => {
+              setError(null);
+              setScreen("pin");
+            }}
             onBadgeStart={handleBadgeStart}
           />
         )}

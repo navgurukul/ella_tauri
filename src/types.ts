@@ -11,6 +11,10 @@ export interface Learner {
   /** `#RRGGBB`: the colour of their avatar, which names it (`lib/avatar.ts`).
    * Null until they have one. */
   avatar_color?: string | null;
+  /** Whether they have chosen the PIN that signs them in. A learner saved
+   * before PINs has none, and is asked to choose one. The PIN itself never
+   * leaves the backend. */
+  has_pin: boolean;
 }
 
 /** Whoever is saved on this laptop, as the welcome-back step greets them. */
@@ -24,6 +28,8 @@ export interface ProfileEntry {
   id: string;
   name: string;
   avatar_color?: string | null;
+  /** Whether picking them asks for their PIN. */
+  has_pin: boolean;
   /** The learner whose talks are open now. */
   active: boolean;
 }
@@ -557,13 +563,19 @@ export interface EllaBridge {
   /** Saves the open learner and signs them in. To save somebody new
    * alongside the learners already here, `newProfile` first. */
   saveLearner(name: string, age?: number | null): Promise<Learner>;
-  /** Signs the saved learner back in. Refused when nobody is saved yet. */
-  logIn(): Promise<Learner>;
+  /** Signs the saved learner back in, with their PIN if they have one.
+   * Refused when nobody is saved yet, and for a wrong PIN. */
+  logIn(pin?: string): Promise<Learner>;
   /** Signs out. Deletes nothing: logging back in finds every talk again. */
   logOut(): Promise<AppSnapshot>;
   /** The learner picker: opens learner `id` and signs them in to everything
-   * they had. Refused for an id that is not a learner on this laptop. */
-  switchProfile(id: string): Promise<Learner>;
+   * they had, with their PIN if they have one. Refused for an id that is not
+   * a learner on this laptop, and for a wrong PIN, which leaves the learner
+   * open now as they were. */
+  switchProfile(id: string, pin?: string): Promise<Learner>;
+  /** Chooses the signed-in learner's 4-number PIN, or changes it: changing
+   * needs `current`, the PIN it replaces. */
+  setPin(pin: string, current?: string): Promise<Learner>;
   /** "Add a learner": signs out whoever is in and opens an empty learner,
    * for onboarding to save somebody new in. */
   newProfile(): Promise<AppSnapshot>;

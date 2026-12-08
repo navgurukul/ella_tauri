@@ -138,6 +138,17 @@ design's window chrome — title bar and traffic lights — is left to the OS.
   a laptop nobody has used yet it asks for a name and goes straight in.
   "Let's start" after a log out, and "Add a learner", add somebody new
   (`new_profile`) and leave everyone saved as they were.
+- Each learner has a **PIN**, four numbers chosen twice after their age
+  (`set_pin`, [`pin.rs`](src-tauri/src/pin.rs)). Log in and the learner picker
+  sign nobody in without it: the backend checks it against the salted hash in
+  the learner's own file, before that file is opened, and after five wrong
+  PINs in a row that learner waits 30 seconds. The name step cannot sign a
+  learner with a PIN back in either. A learner from before PINs chooses one the
+  next time they are in; Settings' "Change PIN" asks for the old one first; and
+  a laptop with several learners opens on the picker with nobody signed in
+  (`sign_out_on_shared_laptop`), while one with a single learner opens straight
+  in. It keeps learners out of each other's talks in the app; the database
+  files themselves are not encrypted.
 - **Ella, as mentor**, shows a lesson she has ready, online or offline, in two
   places, as on Ella Mobile: Home's Today's talk becomes Today's lesson, on the skill it teaches
   with what she can honestly say about it, and the "Your mentor" card on Talk

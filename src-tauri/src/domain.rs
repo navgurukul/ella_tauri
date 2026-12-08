@@ -19,6 +19,10 @@ pub struct Learner {
     /// Stored with the learner rather than in the window, so it follows them
     /// through a log out and back in.
     pub avatar_color: Option<String>,
+    /// Whether they have chosen a PIN (`crate::pin`). The PIN itself, even
+    /// hashed, never leaves the backend.
+    #[serde(default)]
+    pub has_pin: bool,
 }
 
 /// Just enough of the saved learner for the welcome-back step to greet them

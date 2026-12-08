@@ -23,6 +23,7 @@ use crate::{
         Speaker, Topic, TurnResult, TutorRequest, WordShown, WordSpan,
     },
     error::{EllaError, EllaResult},
+    pin,
     profiles::{self, ProfileEntry, Profiles},
     infrastructure::{
         audio::{pause_cut_index, quietest_cut_index, trim_to_speech, VadOutput},
@@ -289,6 +290,8 @@ pub struct AppService {
     /// The laptop's learners, one database file each (`crate::profiles`).
     /// `None` keeps the service to the one learner in `database`, as tests do.
     profiles: Option<Profiles>,
+    /// Wrong PINs typed, by learner id (`crate::pin`).
+    pin_tries: pin::Tries,
 }
 
 /// What a talk started while the learner owes the level check is refused
@@ -306,6 +309,7 @@ impl AppService {
             placement_checks: Mutex::new(HashMap::new()),
             recheck_cutoff: placement_recheck::cutoff(),
             profiles: None,
+            pin_tries: pin::Tries::default(),
         }
     }
 
@@ -707,10 +711,11 @@ impl AppService {
         Ok(standing_at(&position, placed, &known))
     }
 
-    /// The onboarding name step, which also signs the learner in. There is
-    /// one learner per laptop, so this always saves that learner: signed in,
-    /// it corrects them; signed out, "Let's start" is the same person
-    /// onboarding again, and their talks and progress stay theirs.
+    /// The onboarding name step, which also signs the learner in. It saves
+    /// the learner in the file open now: signed in, it corrects them; signed
+    /// out, it is the same person onboarding again, and their talks and
+    /// progress stay theirs. A signed-out learner with a PIN is refused: only
+    /// their PIN signs them in (`log_in`).
     pub fn save_learner(&self, name: &str, age: Option<u8>) -> EllaResult<Learner> {
         let clean = clean_name(name)?;
         if let Some(age) = age {
@@ -728,13 +733,69 @@ impl AppService {
             .save_learner(clean, age, &curriculum::level_name(&position.level), &now())
     }
 
-    /// "Log in" on the welcome screen: the learner saved on this laptop
-    /// comes back to everything they had. There is nobody else it could be,
-    /// so there is no name to type.
-    pub fn log_in(&self) -> EllaResult<Learner> {
+    /// "Log in": the learner in the file open now comes back to everything
+    /// they had, once they have typed their PIN. A learner saved before PINs
+    /// has none to type, and the window asks them to choose one as soon as
+    /// they are in.
+    pub fn log_in(&self, pin: Option<&str>) -> EllaResult<Learner> {
+        self.check_pin(&self.active_id(), self.database.pin_hash()?, pin)?;
         self.database
             .sign_in()?
             .ok_or_else(|| EllaError::Conflict("Tell Ella your name first.".into()))
+    }
+
+    /// Choose a PIN, or change it. Only for the learner signed in now, and
+    /// changing one needs the PIN it replaces, so whoever finds a learner
+    /// still signed in cannot lock them out of their own talks.
+    pub fn set_pin(&self, pin: &str, current: Option<&str>) -> EllaResult<Learner> {
+        let signed_out = || EllaError::Conflict("Log in first.".into());
+        if self.database.signed_in_learner()?.is_none() {
+            return Err(signed_out());
+        }
+        pin::check(pin)?;
+        self.check_pin(&self.active_id(), self.database.pin_hash()?, current)?;
+        // `None` here means a log out landed in between, and nothing was kept.
+        self.database
+            .save_pin_hash(&pin::hash(pin))?
+            .ok_or_else(signed_out)
+    }
+
+    /// Lets learner `id` in if `pin` is theirs, or if `stored`, the hash their
+    /// file keeps, says they have none yet. Wrong PINs count against them,
+    /// and after too many in a row they wait before trying again.
+    fn check_pin(&self, id: &str, stored: Option<String>, pin: Option<&str>) -> EllaResult<()> {
+        let Some(stored) = stored else {
+            return Ok(());
+        };
+        self.pin_tries.allow(id)?;
+        let Some(pin) = pin else {
+            return Err(EllaError::Validation("Type your PIN.".into()));
+        };
+        if pin::matches(&stored, pin) {
+            self.pin_tries.clear(id);
+            Ok(())
+        } else {
+            self.pin_tries.miss(id);
+            Err(EllaError::Validation("That PIN is not right. Try again.".into()))
+        }
+    }
+
+    /// The id of the learner whose file is open now.
+    fn active_id(&self) -> String {
+        self.profiles
+            .as_ref()
+            .map_or_else(|| profiles::MAIN.to_string(), Profiles::active)
+    }
+
+    /// On a laptop shared by several learners, whoever was in last is signed
+    /// out when Ella opens. The next person to open her picks themselves and
+    /// types their PIN, rather than finding somebody else's talks open. A
+    /// laptop with one learner opens straight in, as before.
+    pub fn sign_out_on_shared_laptop(&self) -> EllaResult<()> {
+        if self.profiles.is_some() && self.profiles()?.len() > 1 {
+            self.database.sign_out()?;
+        }
+        Ok(())
     }
 
     /// Sign out and nothing more: the learner, their talks and their progress
@@ -747,12 +808,14 @@ impl AppService {
     /// Every learner saved on this laptop, for the learner picker, oldest
     /// first. A learner file nobody was saved in is left out.
     pub fn profiles(&self) -> EllaResult<Vec<ProfileEntry>> {
-        let entry = |id: &str, (name, avatar_color, created_at): (String, Option<String>, String), active| {
-            (created_at, ProfileEntry { id: id.to_string(), name, avatar_color, active })
+        let entry = |id: &str, saved: profiles::Saved, active| {
+            let profiles::Saved { name, avatar_color, created_at, has_pin } = saved;
+            (created_at, ProfileEntry { id: id.to_string(), name, avatar_color, has_pin, active })
         };
         let current = |id: &str| -> EllaResult<_> {
             Ok(self.database.learner()?.map(|(learner, _)| {
-                entry(id, (learner.name, learner.avatar_color, learner.created_at), true)
+                let Learner { name, avatar_color, created_at, has_pin, .. } = learner;
+                entry(id, profiles::Saved { name, avatar_color, created_at, has_pin }, true)
             }))
         };
         let Some(profiles) = &self.profiles else {
@@ -773,22 +836,29 @@ impl AppService {
     }
 
     /// The learner picker: open learner `id`'s file and sign them in, to
-    /// everything they had. The learner switched from keeps their own
-    /// signed-in state in their own file, untouched.
-    pub fn switch_profile(&self, id: &str) -> EllaResult<Learner> {
+    /// everything they had, once they have typed their PIN. Their PIN is
+    /// checked in their file before it is opened, so a wrong one leaves the
+    /// file open now as it was. The learner switched from is signed out, so
+    /// only their own PIN brings them back.
+    pub fn switch_profile(&self, id: &str, pin: Option<&str>) -> EllaResult<Learner> {
         let Some(profiles) = &self.profiles else {
             return match id {
-                profiles::MAIN => self.log_in(),
+                profiles::MAIN => self.log_in(pin),
                 _ => Err(profiles::unknown()),
             };
         };
-        if id != profiles.active() {
-            if !profiles.exists(id) || profiles.peek(id).is_none() {
-                return Err(profiles::unknown());
-            }
-            self.open_profile(profiles, id)?;
+        if id == profiles.active() {
+            return self.log_in(pin);
         }
-        self.log_in()
+        if !profiles.exists(id) || profiles.peek(id).is_none() {
+            return Err(profiles::unknown());
+        }
+        self.check_pin(id, profiles.pin_hash(id), pin)?;
+        self.database.sign_out()?;
+        self.open_profile(profiles, id)?;
+        self.database
+            .sign_in()?
+            .ok_or_else(|| EllaError::Conflict("Tell Ella your name first.".into()))
     }
 
     /// "Add a learner": sign out whoever is in, and open an empty file for
@@ -3910,10 +3980,10 @@ mod tests {
         );
         assert_eq!(service.get_session(&chore.id).unwrap().messages.len(), 1);
 
-        assert_eq!(service.log_in().unwrap(), asha, "the same learner, unchanged");
+        assert_eq!(service.log_in(None).unwrap(), asha, "the same learner, unchanged");
         assert_eq!(service.bootstrap().unwrap(), signed_in, "with everything they had");
         // Logging in twice is harmless.
-        assert_eq!(service.log_in().unwrap(), asha);
+        assert_eq!(service.log_in(None).unwrap(), asha);
         assert!(service.send_text_turn(&chore.id, "Four hundred?").is_ok());
     }
 
@@ -3955,7 +4025,7 @@ mod tests {
         let fresh = service.bootstrap().unwrap();
         assert_eq!((fresh.learner, fresh.saved_learner), (None, None));
 
-        let refused = service.log_in().unwrap_err();
+        let refused = service.log_in(None).unwrap_err();
         assert!(matches!(refused, EllaError::Conflict(_)));
         assert_eq!(refused.to_string(), "Tell Ella your name first.");
         let after = service.bootstrap().unwrap();
@@ -4009,22 +4079,140 @@ mod tests {
         let kabir_id = kabir_home.profiles[1].id.clone();
 
         // The picker takes Asha back to her talk, signed in.
-        assert_eq!(service.switch_profile(profiles::MAIN).unwrap().name, "Asha");
+        assert_eq!(service.switch_profile(profiles::MAIN, None).unwrap().name, "Asha");
         let asha_home = service.bootstrap().unwrap();
         assert_eq!(asha_home.recent_sessions.len(), 1);
         assert_eq!(asha_home.progress.talks_finished, 1);
 
         // Ids that are not a learner here are refused, and change nothing.
         for bad in ["../ella", "learner-nobody", ""] {
-            assert!(matches!(service.switch_profile(bad), Err(EllaError::NotFound(_))), "{bad:?}");
+            assert!(matches!(service.switch_profile(bad, None), Err(EllaError::NotFound(_))), "{bad:?}");
         }
         assert_eq!(service.bootstrap().unwrap().learner.unwrap().name, "Asha");
 
-        service.switch_profile(&kabir_id).unwrap();
+        service.switch_profile(&kabir_id, None).unwrap();
         drop(service);
         let relaunched = open().bootstrap().unwrap();
         assert_eq!(relaunched.learner.unwrap().name, "Kabir", "the last learner opens next launch");
         assert_eq!(relaunched.profiles.len(), 2);
+    }
+
+    /// A learner's PIN signs them in, and nothing else does: not "Log in"
+    /// without it, not a wrong one, and not the name step run again. Changing
+    /// it needs the old one, and too many wrong ones make them wait.
+    #[test]
+    fn only_the_learners_pin_signs_them_in() {
+        let service = service();
+        let asha = service.save_learner("Asha", Some(14)).unwrap();
+        assert!(!asha.has_pin, "nobody has a PIN until they choose one");
+        for bad in ["", "042", "04270", "o427"] {
+            assert!(matches!(service.set_pin(bad, None), Err(EllaError::Validation(_))), "{bad:?}");
+        }
+        let asha = service.set_pin("0427", None).unwrap();
+        assert!(asha.has_pin);
+        let snapshot = service.bootstrap().unwrap();
+        assert_eq!(snapshot.learner.as_ref(), Some(&asha));
+        assert!(snapshot.profiles[0].has_pin);
+        let window = serde_json::to_string(&snapshot).unwrap();
+        assert!(!window.contains("v1$") && !window.contains("0427"), "the PIN never reaches the window");
+
+        service.log_out().unwrap();
+        let wrong = |result: EllaResult<Learner>, said: &str| {
+            let refused = result.unwrap_err();
+            assert!(matches!(refused, EllaError::Validation(_)), "{refused:?}");
+            assert_eq!(refused.to_string(), said);
+        };
+        wrong(service.log_in(None), "Type your PIN.");
+        wrong(service.log_in(Some("1111")), "That PIN is not right. Try again.");
+        assert_eq!(service.bootstrap().unwrap().learner, None, "still signed out");
+        // The name step again cannot sign them in either, and changes nothing.
+        let refused = service.save_learner("Asha", Some(9)).unwrap_err();
+        assert!(matches!(refused, EllaError::Conflict(_)));
+        assert_eq!(refused.to_string(), "Log in with your PIN first.");
+        // Signed out, the PIN cannot be changed, even with the right one.
+        let refused = service.set_pin("2468", Some("0427")).unwrap_err();
+        assert_eq!(refused.to_string(), "Log in first.");
+        assert_eq!(service.log_in(Some("0427")).unwrap(), asha, "the same learner, age and all");
+
+        // Changing it needs the PIN it replaces.
+        wrong(service.set_pin("2468", None), "Type your PIN.");
+        wrong(service.set_pin("2468", Some("1111")), "That PIN is not right. Try again.");
+        assert!(service.set_pin("2468", Some("0427")).unwrap().has_pin);
+        service.log_out().unwrap();
+        wrong(service.log_in(Some("0427")), "That PIN is not right. Try again.");
+
+        // Five wrong in a row, and even the right one waits.
+        for _ in 0..4 {
+            wrong(service.log_in(Some("9999")), "That PIN is not right. Try again.");
+        }
+        let waiting = service.log_in(Some("2468")).unwrap_err();
+        assert!(matches!(waiting, EllaError::Conflict(_)));
+        assert_eq!(waiting.to_string(), "That was too many tries. Wait 30 seconds, then try again.");
+        assert_eq!(service.bootstrap().unwrap().learner, None);
+    }
+
+    /// The picker asks each learner for their own PIN, checked before their
+    /// file is opened; the learner left is signed out; and a shared laptop
+    /// opens on the picker, while a laptop with one learner opens straight in.
+    #[test]
+    fn the_picker_asks_each_learner_for_their_own_pin() {
+        let directory = tempfile::tempdir().unwrap();
+        let open = || {
+            let profiles = Profiles::open(directory.path());
+            let database = Database::open(&profiles.active_path()).unwrap();
+            AppService::new(database, Box::new(DemoEngine)).with_profiles(profiles)
+        };
+        let service = open();
+        service.save_learner("Asha", Some(14)).unwrap();
+        service.set_pin("1111", None).unwrap();
+        service.sign_out_on_shared_laptop().unwrap();
+        assert!(service.bootstrap().unwrap().learner.is_some(), "one learner: nobody to keep out");
+
+        service.new_profile().unwrap();
+        service.save_learner("Kabir", Some(16)).unwrap();
+        let kabir = service.bootstrap().unwrap();
+        assert!(!kabir.learner.unwrap().has_pin);
+        let pins: Vec<_> = kabir.profiles.iter().map(|p| (p.name.as_str(), p.has_pin)).collect();
+        assert_eq!(pins, [("Asha", true), ("Kabir", false)]);
+        let kabir_id = kabir.profiles[1].id.clone();
+        service.set_pin("2222", None).unwrap();
+        service.log_out().unwrap();
+
+        // Kabir's PIN does not open Asha, and a refusal leaves Kabir's file open.
+        for (pin, said) in [(None, "Type your PIN."), (Some("2222"), "That PIN is not right. Try again.")] {
+            assert_eq!(service.switch_profile(profiles::MAIN, pin).unwrap_err().to_string(), said);
+            let snapshot = service.bootstrap().unwrap();
+            assert_eq!(snapshot.saved_learner.unwrap().name, "Kabir");
+            assert!(snapshot.profiles[1].active);
+        }
+        assert_eq!(service.switch_profile(profiles::MAIN, Some("1111")).unwrap().name, "Asha");
+
+        // From Asha, signed in, straight to Kabir: Asha is signed out behind him.
+        assert_eq!(service.switch_profile(&kabir_id, Some("2222")).unwrap().name, "Kabir");
+        let asha_file = Database::open(&directory.path().join("ella.sqlite3")).unwrap();
+        assert_eq!(asha_file.signed_in_learner().unwrap(), None);
+        assert!(asha_file.learner().unwrap().is_some());
+        drop(asha_file);
+
+        // Too many wrong PINs make that learner wait, not everybody.
+        for _ in 0..5 {
+            assert!(service.switch_profile(profiles::MAIN, Some("0000")).is_err());
+        }
+        let waiting = service.switch_profile(profiles::MAIN, Some("1111")).unwrap_err();
+        assert!(matches!(waiting, EllaError::Conflict(_)), "{waiting:?}");
+        assert_eq!(service.log_in(Some("2222")).unwrap().name, "Kabir");
+
+        // Opening Ella again on a laptop with two learners: Kabir was in last,
+        // and he is signed out until he types his PIN.
+        drop(service);
+        let service = open();
+        service.sign_out_on_shared_laptop().unwrap();
+        let launched = service.bootstrap().unwrap();
+        assert_eq!(launched.learner, None);
+        assert_eq!(launched.saved_learner.unwrap().name, "Kabir");
+        assert_eq!(launched.profiles.len(), 2);
+        assert!(service.log_in(None).is_err());
+        assert_eq!(service.log_in(Some("2222")).unwrap().name, "Kabir");
     }
 
     #[test]
@@ -4135,7 +4323,7 @@ mod tests {
             service.bootstrap().unwrap().saved_learner,
             profile("Asha", Some("#7c5CfF"))
         );
-        assert_eq!(service.log_in().unwrap(), saved);
+        assert_eq!(service.log_in(None).unwrap(), saved);
     }
 
     #[test]
@@ -4201,8 +4389,8 @@ mod tests {
         assert_eq!(keys(&snapshot), snapshot_keys);
         assert_eq!(
             keys(&snapshot["learner"]),
-            vec!["age", "avatar_color", "created_at", "level_name", "name"],
-            "no `id`: there is only ever one learner"
+            vec!["age", "avatar_color", "created_at", "has_pin", "level_name", "name"],
+            "no `id`: there is only ever one learner; and never the PIN"
         );
         assert_eq!(
             keys(&snapshot["topics"][0]),
@@ -4213,6 +4401,17 @@ mod tests {
         assert_eq!(snapshot["learner"]["name"], "Asha");
         assert_eq!(snapshot["learner"]["age"], 14);
         assert_eq!(snapshot["learner"]["avatar_color"], "#7C5CFF");
+        assert_eq!(snapshot["learner"]["has_pin"], false);
+        assert_eq!(
+            snapshot["profiles"][0],
+            serde_json::json!({
+                "id": "main",
+                "name": "Asha",
+                "avatar_color": "#7C5CFF",
+                "has_pin": false,
+                "active": true,
+            })
+        );
         assert_eq!(
             snapshot["saved_learner"],
             serde_json::json!({ "name": "Asha", "avatar_color": "#7C5CFF" })
@@ -4261,7 +4460,7 @@ mod tests {
         assert_eq!(signed_out["recent_sessions"], serde_json::json!([]));
         assert_eq!(signed_out["progress"], fresh["progress"]);
 
-        let learner = serde_json::to_value(service.log_in().unwrap()).unwrap();
+        let learner = serde_json::to_value(service.log_in(None).unwrap()).unwrap();
         assert_eq!(learner, snapshot["learner"]);
     }
 

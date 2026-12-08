@@ -193,6 +193,45 @@ function multiLearnerState(signedIn: number | null) {
   };
 }
 
+describe("the preview's PIN", () => {
+  it("signs a learner in with their own PIN only, as the backend does", async () => {
+    const storage = memoryStorage();
+    const bridge = createBrowserBridge(storage);
+    expect((await bridge.saveLearner("Asha", 14)).has_pin).toBe(false);
+    await expect(bridge.setPin("12a4")).rejects.toThrow("A PIN is 4 numbers.");
+    expect((await bridge.setPin("1111")).has_pin).toBe(true);
+    const stored = JSON.parse(storage.getItem("ella-desktop-state") ?? "{}");
+    expect(stored.learner.pin_hash).toMatch(/^preview\$[0-9a-f]{8}$/);
+
+    await bridge.newProfile();
+    await bridge.saveLearner("Kabir", 16);
+    await bridge.setPin("2222");
+    await bridge.logOut();
+    const [asha, kabir] = (await bridge.bootstrap()).profiles ?? [];
+    expect([asha.has_pin, kabir.has_pin]).toEqual([true, true]);
+
+    // A wrong PIN, or none, leaves Kabir's state open as it was.
+    await expect(bridge.switchProfile(asha.id, "2222")).rejects.toThrow("That PIN is not right. Try again.");
+    await expect(bridge.switchProfile(asha.id)).rejects.toThrow("Type your PIN.");
+    expect((await bridge.bootstrap()).profiles?.find((profile) => profile.active)?.name).toBe("Kabir");
+    // Nor does the name step sign him in again.
+    await expect(bridge.saveLearner("Kabir", 9)).rejects.toThrow("Log in with your PIN first.");
+    expect((await bridge.switchProfile(asha.id, "1111")).name).toBe("Asha");
+
+    // Changing a PIN needs the one it replaces.
+    await expect(bridge.setPin("3333")).rejects.toThrow("Type your PIN.");
+    await expect(bridge.setPin("3333", "2222")).rejects.toThrow("That PIN is not right. Try again.");
+    await bridge.setPin("3333", "1111");
+
+    // Straight from Asha to Kabir: she is signed out behind him.
+    expect((await bridge.switchProfile(kabir.id, "2222")).name).toBe("Kabir");
+    expect(JSON.parse(storage.getItem("ella-desktop-state") ?? "{}").learner.signed_out).toBe(true);
+    await bridge.logOut();
+    await expect(bridge.switchProfile(asha.id, "1111")).rejects.toThrow("That PIN is not right. Try again.");
+    expect((await bridge.switchProfile(asha.id, "3333")).name).toBe("Asha");
+  });
+});
+
 describe("the preview's learner", () => {
   // Only the clock is faked; nothing here waits on a timer.
   beforeEach(() => {
@@ -222,6 +261,7 @@ describe("the preview's learner", () => {
       level_name: "Morning Meadow",
       created_at: "2026-09-01T10:00:00.000Z",
       avatar_color: null,
+      has_pin: false,
     });
     expect(snapshot.saved_learner).toEqual({ name: "Asha", avatar_color: null });
     expect(snapshot.recent_sessions.map((session) => session.id)).toEqual(["old-talk"]);
@@ -261,6 +301,7 @@ describe("the preview's learner", () => {
       level_name: "Morning Meadow",
       created_at: "2026-09-01T10:00:00.000Z",
       avatar_color: "#FF7A00",
+      has_pin: false,
     });
     expect(snapshot.saved_learner).toEqual({ name: "Asha", avatar_color: "#FF7A00" });
     expect(snapshot.recent_sessions.map((session) => session.id)).toEqual([

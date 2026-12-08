@@ -1,19 +1,23 @@
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 import { EllaMascot, VoiceMeter } from "./EllaMascot";
 import { AvatarRising } from "./LearnerAvatar";
 import { MicGlyph } from "./HomeScreen";
+import { PinPad } from "./PinPad";
 import { PlacementTalk } from "./PlacementTalk";
 import { avatarFor } from "../lib/avatar";
 import { createVoiceCapture } from "../lib/speech";
 import type { LearnerProfile, ProfileEntry } from "../types";
 
-/** `welcome-back` is Log in's own step, off to the side of the five in order:
- * the learner picker, or with one learner saved, Ella greeting them. */
-export type ObStep = "welcome" | "welcome-back" | "name" | "age" | "miccheck" | "placement";
+/** `welcome-back` is Log in's own step, off to the side of the six in order:
+ * the learner picker, or with one learner saved, Ella greeting them. From
+ * there, `unlock` asks a learner with a PIN for it. In order, `pin` is where
+ * a new learner chooses theirs. */
+export type ObStep = "welcome" | "welcome-back" | "unlock" | "name" | "age" | "pin" | "miccheck" | "placement";
 
-const ORDER: ObStep[] = ["welcome", "name", "age", "miccheck", "placement"];
-/** The dots track the four steps after the welcome screen. */
+const ORDER: ObStep[] = ["welcome", "name", "age", "pin", "miccheck", "placement"];
+/** The dots track the five steps after the welcome screen. */
 const DOT_COUNT = ORDER.length - 1;
 
 type MicState = "idle" | "requesting" | "listening" | "done" | "error";
@@ -27,6 +31,7 @@ export function OnboardingFlow({
   onSaveLearner,
   onLogIn,
   onSwitchProfile,
+  onSetPin,
   onPlacementRead,
   onDone,
 }: {
@@ -42,11 +47,14 @@ export function OnboardingFlow({
    * `asNew` saves them as a new learner beside those already saved, rather
    * than renaming the one open now. */
   onSaveLearner: (name: string, age: number | null, asNew: boolean) => Promise<boolean>;
-  /** Signs the saved learner back in; resolves false when that was refused. */
-  onLogIn: () => Promise<boolean>;
-  /** The learner picker: opens that learner and signs them in; resolves
-   * false when that was refused. */
-  onSwitchProfile: (id: string) => Promise<boolean>;
+  /** Signs the saved learner back in, with their PIN if they have one;
+   * resolves false when that was refused. */
+  onLogIn: (pin?: string) => Promise<boolean>;
+  /** The learner picker: opens that learner and signs them in, with their
+   * PIN if they have one; resolves false when that was refused. */
+  onSwitchProfile: (id: string, pin?: string) => Promise<boolean>;
+  /** Keeps the PIN the new learner chose; resolves false when refused. */
+  onSetPin: (pin: string) => Promise<boolean>;
   /** The placement's level has been read — possibly after the learner
    * skipped past the wait for it. */
   onPlacementRead: () => void;
@@ -66,13 +74,22 @@ export function OnboardingFlow({
   // save makes them a learner of their own, and later saves in this run (the
   // age step again, after going back) update that new learner.
   const [adding, setAdding] = useState(false);
+  // The learner whose PIN the unlock step asks for, and whether Log in signs
+  // them in (the learner open now) or the picker does.
+  const [unlocking, setUnlocking] = useState<{ learner: ProfileEntry; logIn: boolean } | null>(null);
+  // A PIN chosen in this run is only changed from the profile, with the old
+  // one; going back past its step skips it.
+  const [pinChosen, setPinChosen] = useState(false);
 
   const index = Math.max(0, ORDER.indexOf(step));
   const next = () => setStep(ORDER[Math.min(index + 1, ORDER.length - 1)]);
-  const back = () => setStep(ORDER[Math.max(index - 1, 0)]);
+  const back = () => {
+    const previous = Math.max(index - 1, 0);
+    setStep(ORDER[ORDER[previous] === "pin" && pinChosen ? previous - 1 : previous]);
+  };
 
   const greetName = name.trim() || "dost";
-  const isForm = step === "name" || step === "age" || step === "miccheck";
+  const isForm = step === "name" || step === "age" || step === "pin" || step === "miccheck";
 
   async function submitName() {
     if (!returning) {
@@ -82,8 +99,20 @@ export function OnboardingFlow({
     if (await onSaveLearner(name, null, false)) onDone();
   }
 
-  async function comeBack() {
-    if (await onLogIn()) onDone();
+  async function enter(learner: ProfileEntry, logIn: boolean, pin?: string) {
+    if (await (logIn ? onLogIn(pin) : onSwitchProfile(learner.id, pin))) onDone();
+  }
+
+  /** A learner picked on the picker, or greeted on the welcome back: their
+   * PIN first. A learner saved before PINs has none, goes straight in and
+   * chooses one there. */
+  function open(learner: ProfileEntry, logIn: boolean) {
+    if (!learner.has_pin) {
+      void enter(learner, logIn);
+      return;
+    }
+    setUnlocking({ learner, logIn });
+    setStep("unlock");
   }
 
   /**
@@ -96,10 +125,6 @@ export function OnboardingFlow({
       setAdding(false);
       next();
     }
-  }
-
-  async function pick(id: string) {
-    if (await onSwitchProfile(id)) onDone();
   }
 
   /** "Let's start", and "Add a learner" on the picker: onboarding for
@@ -138,7 +163,7 @@ export function OnboardingFlow({
           <WelcomeBackStep
             learner={profiles[0]}
             busy={busy}
-            onLogIn={() => void (profiles[0].active && savedLearner ? comeBack() : pick(profiles[0].id))}
+            onLogIn={() => open(profiles[0], profiles[0].active && Boolean(savedLearner))}
             onAdd={() => startNew("name")}
           />
         </>
@@ -149,8 +174,18 @@ export function OnboardingFlow({
           <LearnerPicker
             profiles={profiles}
             busy={busy}
-            onPick={(id) => void pick(id)}
+            onPick={(learner) => open(learner, false)}
             onAdd={() => startNew("name")}
+          />
+        </>
+      )}
+      {step === "unlock" && unlocking && (
+        <>
+          <BackButton onClick={() => setStep("welcome-back")} />
+          <UnlockStep
+            learner={unlocking.learner}
+            busy={busy}
+            onPin={(pin) => enter(unlocking.learner, unlocking.logIn, pin)}
           />
         </>
       )}
@@ -167,7 +202,7 @@ export function OnboardingFlow({
       )}
       {/* The age step has its own, bigger Ella; the other two keep her in the
           corner, where she peeks up to say hello once there is a name. */}
-      {(step === "name" || step === "miccheck") && (
+      {(step === "name" || step === "pin" || step === "miccheck") && (
         <CornerElla greeting={step === "name" && name.trim() ? `Hi, ${greetName}!` : null} />
       )}
 
@@ -187,6 +222,18 @@ export function OnboardingFlow({
           busy={busy}
           onChange={setAge}
           onNext={() => void submitAge()}
+        />
+      )}
+      {step === "pin" && (
+        <ChoosePin
+          title="Choose your PIN"
+          busy={busy}
+          onChosen={async (pin) => {
+            if (!(await onSetPin(pin))) return false;
+            setPinChosen(true);
+            next();
+            return true;
+          }}
         />
       )}
       {step === "miccheck" && <MicCheckStep onNext={next} />}
@@ -209,6 +256,133 @@ export function MicRecheck({ onExit }: { onExit: () => void }) {
       <BackButton onClick={onExit} />
       <CornerElla />
       <MicCheckStep onNext={onExit} doneLabel="Back to my profile" skipLabel="Not now" />
+    </div>
+  );
+}
+
+/**
+ * A learner signed in without a PIN chooses one before anything else: one
+ * saved before PINs, or one whose onboarding stopped before its PIN step.
+ * Somebody else at the laptop can switch to themselves instead.
+ */
+export function PinGate({
+  name,
+  busy,
+  error,
+  onChosen,
+  onSwitch,
+}: {
+  name: string;
+  busy: boolean;
+  error: string | null;
+  onChosen: (pin: string) => Promise<boolean>;
+  onSwitch: () => void;
+}) {
+  return (
+    <div className="ob" data-step="pin">
+      <CornerElla />
+      <ChoosePin
+        title={`Choose your PIN, ${name}`}
+        sub="Every learner has a PIN now, so nobody else can open their talks. Choose 4 numbers that only you know."
+        busy={busy}
+        onChosen={onChosen}
+      >
+        <p className="ob-step__other">
+          Not {name}?{" "}
+          <button className="link-button" onClick={onSwitch} disabled={busy}>
+            Switch learner
+          </button>
+        </p>
+      </ChoosePin>
+      {error && <p className="ob__error inline-error">{error}</p>}
+    </div>
+  );
+}
+
+/** "Change PIN", opened from the profile's settings: the PIN now, then the
+ * new one twice. It leads back to the profile. */
+export function PinChange({
+  busy,
+  error,
+  onChosen,
+  onExit,
+}: {
+  busy: boolean;
+  error: string | null;
+  onChosen: (pin: string, current?: string) => Promise<boolean>;
+  onExit: () => void;
+}) {
+  return (
+    <div className="ob" data-step="pin">
+      <BackButton onClick={onExit} />
+      <CornerElla />
+      <ChoosePin change title="Choose a new PIN" busy={busy} onChosen={onChosen} />
+      {error && <p className="ob__error inline-error">{error}</p>}
+    </div>
+  );
+}
+
+/**
+ * Choosing a PIN: four numbers, then the same four again, so a slip of a
+ * finger cannot lock a learner out. Changing one asks for the PIN it
+ * replaces first. A PIN the backend refuses starts it over.
+ */
+function ChoosePin({
+  title,
+  sub = "4 numbers that only you know. Ella asks for them each time you come back, so nobody else can open your talks.",
+  change = false,
+  busy,
+  onChosen,
+  children,
+}: {
+  title: string;
+  sub?: string;
+  /** Changing a PIN: the one it replaces comes first. */
+  change?: boolean;
+  busy: boolean;
+  /** Resolves false when the backend refused it. */
+  onChosen: (pin: string, current?: string) => Promise<boolean>;
+  children?: ReactNode;
+}) {
+  const [stage, setStage] = useState<"current" | "new" | "again">(change ? "current" : "new");
+  const [current, setCurrent] = useState<string>();
+  const [chosen, setChosen] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+
+  async function take(pin: string) {
+    setNote(null);
+    if (stage === "current") {
+      setCurrent(pin);
+      setStage("new");
+    } else if (stage === "new") {
+      setChosen(pin);
+      setStage("again");
+    } else if (pin !== chosen) {
+      setNote("Those two PINs were not the same. Choose one again.");
+      setStage("new");
+    } else if (!(await onChosen(pin, current))) {
+      setStage(change ? "current" : "new");
+    }
+  }
+
+  const heading = stage === "current" ? "Type the PIN you have now" : stage === "again" ? "Type it once more" : title;
+  const hint =
+    stage === "current" ? "Then you can choose a new one." : stage === "again" ? "So you know it is the one you meant." : sub;
+
+  return (
+    <div className="ob-step" data-screen="onboarding-choose-pin">
+      <div className="ob-step__column">
+        <h1 className="display ob-step__title">{heading}</h1>
+        {note ? (
+          <p className="ob-step__sub ob-step__sub--note" role="alert">
+            {note}
+          </p>
+        ) : (
+          <p className="ob-step__sub">{hint}</p>
+        )}
+        <PinPad key={stage} label={heading} busy={busy} onComplete={take} />
+        {children}
+      </div>
     </div>
   );
 }
@@ -314,8 +488,9 @@ function NameStep({
 
 /**
  * Log in on a laptop that knows one learner: there is no name to type or
- * pick. Their own avatar greets them, and one press takes them back to
- * everything they left. Somebody else can add themselves from here.
+ * pick. Their own avatar greets them, and one press, then their PIN, takes
+ * them back to everything they left. Somebody else can add themselves from
+ * here.
  */
 function WelcomeBackStep({
   learner,
@@ -349,10 +524,33 @@ function WelcomeBackStep({
   );
 }
 
+/** A learner with a PIN, picked on the picker or greeted on the welcome
+ * back: their own avatar, and their PIN to come in. */
+function UnlockStep({
+  learner,
+  busy,
+  onPin,
+}: {
+  learner: ProfileEntry;
+  busy: boolean;
+  onPin: (pin: string) => Promise<void>;
+}) {
+  return (
+    <div className="ob-step" data-screen="onboarding-unlock">
+      <div className="ob-step__column">
+        <AvatarRising avatar={avatarFor(learner)} size={92} />
+        <h1 className="display ob-step__title ob-step__title--greeting">Hi, {learner.name}!</h1>
+        <p className="ob-step__sub">Type your PIN to open your talks.</p>
+        <PinPad label={`${learner.name}’s PIN`} busy={busy} onComplete={onPin} />
+      </div>
+    </div>
+  );
+}
+
 /**
  * Log in on a laptop shared by several learners: each one's own avatar, and
- * a press takes that learner back to their own talks, streak and level. The
- * last tile adds somebody new.
+ * a press takes that learner back to their own talks, streak and level, once
+ * they have typed their PIN. The last tile adds somebody new.
  */
 function LearnerPicker({
   profiles,
@@ -362,7 +560,7 @@ function LearnerPicker({
 }: {
   profiles: ProfileEntry[];
   busy: boolean;
-  onPick: (id: string) => void;
+  onPick: (learner: ProfileEntry) => void;
   onAdd: () => void;
 }) {
   return (
@@ -373,7 +571,7 @@ function LearnerPicker({
         <ul className="learner-picker" aria-label="Learners on this laptop">
           {profiles.map((profile) => (
             <li key={profile.id}>
-              <button className="learner-picker__card" disabled={busy} onClick={() => onPick(profile.id)}>
+              <button className="learner-picker__card" disabled={busy} onClick={() => onPick(profile)}>
                 <AvatarRising avatar={avatarFor(profile)} size={92} />
                 <span className="learner-picker__name">{profile.name}</span>
               </button>
