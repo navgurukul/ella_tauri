@@ -16,6 +16,7 @@ import { tooShort, wentWell } from "./notes";
 import { catalogueTopic, dayNumber, offeredTopics, openingFor, RECENT_TOPICS } from "./topics";
 import type {
   AppSnapshot,
+  ProfileEntry,
   Assessment,
   DayActivity,
   EllaBridge,
@@ -150,6 +151,13 @@ export interface StorageLike {
 }
 
 const storageKey = "ella-desktop-state";
+/** Which learner is open, and the ids of every learner but the first, whose
+ * state stays under `storageKey` as it always was. Each learner added since
+ * has a state of their own under `storageKey:<id>`, as each has a database
+ * file of their own in the app. */
+const activeProfileKey = "ella-desktop-profile";
+const profileListKey = "ella-desktop-profiles";
+const MAIN_PROFILE = "main";
 
 function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__);
@@ -208,6 +216,8 @@ class TauriBridge implements EllaBridge {
     invoke<SessionSummary>("complete_session", { sessionId });
   logIn = () => invoke<Learner>("log_in");
   logOut = () => invoke<AppSnapshot>("log_out");
+  switchProfile = (id: string) => invoke<Learner>("switch_profile", { id });
+  newProfile = () => invoke<AppSnapshot>("new_profile");
   saveAvatarColor = (color: string) => invoke<Learner>("save_avatar_color", { color });
 }
 
@@ -332,20 +342,49 @@ function fromMultiLearner(multi: MultiLearnerState): BrowserState {
 }
 
 export function createBrowserBridge(storage: StorageLike = window.localStorage): EllaBridge {
-  const write = (state: BrowserState) => storage.setItem(storageKey, JSON.stringify(state));
+  const keyOf = (id: string) => (id === MAIN_PROFILE ? storageKey : `${storageKey}:${id}`);
+  const profileIds = (): string[] => {
+    const raw = storage.getItem(profileListKey);
+    return [MAIN_PROFILE, ...(raw ? (JSON.parse(raw) as string[]) : [])];
+  };
+  const activeProfile = () => {
+    const id = storage.getItem(activeProfileKey);
+    return id && profileIds().includes(id) ? id : MAIN_PROFILE;
+  };
 
-  const read = (): BrowserState => {
-    const raw = storage.getItem(storageKey);
+  const writeAt = (id: string, state: BrowserState) => storage.setItem(keyOf(id), JSON.stringify(state));
+  const write = (state: BrowserState) => writeAt(activeProfile(), state);
+
+  const readAt = (id: string): BrowserState => {
+    const raw = storage.getItem(keyOf(id));
     if (!raw) return { sessions: [] };
     const saved = JSON.parse(raw) as StoredState;
     if (Array.isArray(saved.learners)) {
       // Left by the several-learner development preview. Written straight
       // back, so it is converted once and never again.
       const single = fromMultiLearner(saved as MultiLearnerState);
-      write(single);
+      writeAt(id, single);
       return single;
     }
     return { learner: saved.learner, sessions: saved.sessions ?? [] };
+  };
+  const read = () => readAt(activeProfile());
+
+  /** Every learner saved here, oldest first, as `AppService::profiles`. */
+  const profiles = (): ProfileEntry[] => {
+    const active = activeProfile();
+    return profileIds()
+      .flatMap((id) => {
+        const learner = readAt(id).learner;
+        return learner ? [{ id, learner }] : [];
+      })
+      .sort((a, b) => a.learner.created_at.localeCompare(b.learner.created_at))
+      .map(({ id, learner }) => ({
+        id,
+        name: learner.name,
+        avatar_color: learner.avatar_color ?? null,
+        active: id === active,
+      }));
   };
 
   /** The learner, unless they have logged out. */
@@ -398,6 +437,7 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
         : [],
       progress: learner ? progressOf(state.sessions) : emptyProgress(),
       standing: learner ? standingAt(positionOf(learner) ?? START, Boolean(learner.placed)) : null,
+      profiles: profiles(),
       // The preview scores no talk, so none is ever counted towards a lesson
       // and no skill is ever stuck: as the backend's demo mode, Ella never
       // has one ready.
@@ -583,6 +623,31 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
       if (state.learner) state.learner.signed_out = true;
       write(state);
       return snapshot(state);
+    },
+    async switchProfile(id) {
+      if (!profileIds().includes(id) || !readAt(id).learner) {
+        throw new Error("That learner is not on this laptop.");
+      }
+      storage.setItem(activeProfileKey, id);
+      return this.logIn();
+    },
+    async newProfile() {
+      const state = read();
+      if (state.learner) {
+        state.learner.signed_out = true;
+        write(state);
+      } else {
+        // The learner open now has nobody in it: it is the empty one.
+        return snapshot(state);
+      }
+      const ids = profileIds();
+      let id = ids.find((candidate) => candidate !== MAIN_PROFILE && !readAt(candidate).learner);
+      if (!id) {
+        id = `learner-${Math.random().toString(36).slice(2, 10)}`;
+        storage.setItem(profileListKey, JSON.stringify([...ids.slice(1), id]));
+      }
+      storage.setItem(activeProfileKey, id);
+      return snapshot(read());
     },
     async saveAvatarColor(color) {
       const state = read();

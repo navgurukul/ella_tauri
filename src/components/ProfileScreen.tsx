@@ -39,6 +39,7 @@ export function ProfileScreen({
   onMicCheck,
   onLevels,
   onLogOut,
+  onSwitchLearner,
   onBadgeStart,
 }: {
   snapshot: AppSnapshot;
@@ -50,6 +51,9 @@ export function ProfileScreen({
   onMicCheck: () => void;
   onLevels: () => void;
   onLogOut: () => void;
+  /** Signs out and opens the learner picker, where somebody else can come in
+   * or a new learner can be added. */
+  onSwitchLearner: () => void;
   /** A badge sheet's mic: the scenes, talk or placement that earn it. */
   onBadgeStart: (start: BadgeStart) => void;
 }) {
@@ -199,6 +203,15 @@ export function ProfileScreen({
                 App language
                 <span className="settings__value">English</span>
               </div>
+              {/* Everyone on the laptop keeps their own talks; this is how
+                  the next one comes in, or somebody new is added. */}
+              <button className="settings__row" onClick={onSwitchLearner} disabled={busy}>
+                Switch learner
+                <span className="settings__value settings__value--chevron">
+                  {learnerCount(snapshot)}
+                  <Chevron />
+                </span>
+              </button>
               {/* Signs out and nothing more: the talks stay on this laptop
                   for the next time this learner logs in. */}
               <button className="settings__row settings__row--danger" onClick={onLogOut} disabled={busy}>
@@ -355,4 +368,10 @@ function MyWordsCard({ words }: { words: LearnerWords }) {
       <p className="profile-words__hint">Say a word in two talks, on two topics, to make it yours.</p>
     </section>
   );
+}
+
+/** The Switch learner row's count: "Add a learner" while there is only one. */
+function learnerCount(snapshot: AppSnapshot): string {
+  const count = snapshot.profiles?.length ?? 0;
+  return count > 1 ? `${count} learners` : "Add a learner";
 }

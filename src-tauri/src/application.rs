@@ -23,6 +23,7 @@ use crate::{
         Speaker, Topic, TurnResult, TutorRequest, WordShown, WordSpan,
     },
     error::{EllaError, EllaResult},
+    profiles::{self, ProfileEntry, Profiles},
     infrastructure::{
         audio::{pause_cut_index, quietest_cut_index, trim_to_speech, VadOutput},
         database::{AssessmentWrite, CurriculumReader, Database, LessonMark},
@@ -285,6 +286,9 @@ pub struct AppService {
     placement_checks: Mutex<HashMap<String, PendingCheck>>,
     /// The level check's cut-off (`placement_recheck::cutoff`).
     recheck_cutoff: DateTime<Utc>,
+    /// The laptop's learners, one database file each (`crate::profiles`).
+    /// `None` keeps the service to the one learner in `database`, as tests do.
+    profiles: Option<Profiles>,
 }
 
 /// What a talk started while the learner owes the level check is refused
@@ -301,7 +305,15 @@ impl AppService {
             speech: Mutex::new(None),
             placement_checks: Mutex::new(HashMap::new()),
             recheck_cutoff: placement_recheck::cutoff(),
+            profiles: None,
         }
+    }
+
+    /// The service with every learner on the laptop to choose from, `database`
+    /// being the one open in `profiles` now.
+    pub fn with_profiles(mut self, profiles: Profiles) -> Self {
+        self.profiles = Some(profiles);
+        self
     }
 
     /// The service with the level check's cut-off at `cutoff` instead.
@@ -471,11 +483,16 @@ impl AppService {
                 overdue: plan.overdue,
             });
         }
+        let profiles = self.profiles().unwrap_or_else(|error| {
+            eprintln!("[profiles] could not list the learners: {error}");
+            Vec::new()
+        });
         Ok(AppSnapshot {
             topics,
             tomorrow_topic,
             learner,
             saved_learner,
+            profiles,
             recent_sessions,
             progress,
             standing,
@@ -725,6 +742,83 @@ impl AppService {
     pub fn log_out(&self) -> EllaResult<AppSnapshot> {
         self.database.sign_out()?;
         self.bootstrap()
+    }
+
+    /// Every learner saved on this laptop, for the learner picker, oldest
+    /// first. A learner file nobody was saved in is left out.
+    pub fn profiles(&self) -> EllaResult<Vec<ProfileEntry>> {
+        let entry = |id: &str, (name, avatar_color, created_at): (String, Option<String>, String), active| {
+            (created_at, ProfileEntry { id: id.to_string(), name, avatar_color, active })
+        };
+        let current = |id: &str| -> EllaResult<_> {
+            Ok(self.database.learner()?.map(|(learner, _)| {
+                entry(id, (learner.name, learner.avatar_color, learner.created_at), true)
+            }))
+        };
+        let Some(profiles) = &self.profiles else {
+            return Ok(current(profiles::MAIN)?.map(|(_, entry)| entry).into_iter().collect());
+        };
+        let active = profiles.active();
+        let mut found = Vec::new();
+        for id in profiles.ids() {
+            let learner = if id == active {
+                current(&id)?
+            } else {
+                profiles.peek(&id).map(|saved| entry(&id, saved, false))
+            };
+            found.extend(learner);
+        }
+        found.sort_by(|(a, _), (b, _)| a.cmp(b));
+        Ok(found.into_iter().map(|(_, entry)| entry).collect())
+    }
+
+    /// The learner picker: open learner `id`'s file and sign them in, to
+    /// everything they had. The learner switched from keeps their own
+    /// signed-in state in their own file, untouched.
+    pub fn switch_profile(&self, id: &str) -> EllaResult<Learner> {
+        let Some(profiles) = &self.profiles else {
+            return match id {
+                profiles::MAIN => self.log_in(),
+                _ => Err(profiles::unknown()),
+            };
+        };
+        if id != profiles.active() {
+            if !profiles.exists(id) || profiles.peek(id).is_none() {
+                return Err(profiles::unknown());
+            }
+            self.open_profile(profiles, id)?;
+        }
+        self.log_in()
+    }
+
+    /// "Add a learner": sign out whoever is in, and open an empty file for
+    /// onboarding to save somebody new in. An empty file left by an add never
+    /// finished is used again rather than another one made.
+    pub fn new_profile(&self) -> EllaResult<AppSnapshot> {
+        self.database.sign_out()?;
+        if self.database.learner()?.is_none() {
+            // The file open now has nobody in it: it is the empty one.
+            return self.bootstrap();
+        }
+        let Some(profiles) = &self.profiles else {
+            return Err(EllaError::Conflict("This copy of Ella keeps one learner.".into()));
+        };
+        let id = match profiles.unused() {
+            Some(id) => id,
+            None => profiles.fresh_id()?,
+        };
+        self.open_profile(profiles, &id)?;
+        self.bootstrap()
+    }
+
+    /// Point the database at learner `id`'s file. Talk state held in memory
+    /// belongs to the learner just left, so it goes with them.
+    fn open_profile(&self, profiles: &Profiles, id: &str) -> EllaResult<()> {
+        self.database.reopen(&profiles.path(id))?;
+        profiles.set_active(id);
+        self.streams.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        self.placement_checks.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        Ok(())
     }
 
     pub fn save_avatar_color(&self, color: &str) -> EllaResult<Learner> {
@@ -3875,6 +3969,64 @@ mod tests {
         assert_eq!(service.bootstrap().unwrap().learner, Some(kabir));
     }
 
+    /// Two learners on one laptop, each in a file of their own: adding one
+    /// leaves the other's talks alone, the picker lists both, switching brings
+    /// each one's history back, and the next launch opens whoever was last.
+    #[test]
+    fn several_learners_each_keep_their_own_talks() {
+        let directory = tempfile::tempdir().unwrap();
+        let open = || {
+            let profiles = Profiles::open(directory.path());
+            let database = Database::open(&profiles.active_path()).unwrap();
+            AppService::new(database, Box::new(DemoEngine)).with_profiles(profiles)
+        };
+        let service = open();
+        assert!(service.bootstrap().unwrap().profiles.is_empty(), "a fresh laptop has nobody");
+
+        service.save_learner("Asha", Some(14)).unwrap();
+        answered_talk(&service, "street-food");
+        let asha = service.profiles().unwrap();
+        assert_eq!(asha.len(), 1);
+        assert_eq!((asha[0].id.as_str(), asha[0].active), (profiles::MAIN, true));
+
+        // "Add a learner" signs Asha out and opens an empty file.
+        let added = service.new_profile().unwrap();
+        assert_eq!((added.learner, added.saved_learner), (None, None));
+        assert_eq!(added.profiles.len(), 1, "nobody new until a name is saved");
+        assert!(!added.profiles[0].active);
+        // Adding again before anybody was saved makes no second empty file.
+        service.new_profile().unwrap();
+        assert_eq!(std::fs::read_dir(directory.path().join("profiles")).unwrap()
+            .filter(|entry| entry.as_ref().unwrap().path().extension().is_some_and(|e| e == "sqlite3"))
+            .count(), 1);
+
+        service.save_learner("Kabir", Some(16)).unwrap();
+        let kabir_home = service.bootstrap().unwrap();
+        assert_eq!(kabir_home.learner.as_ref().unwrap().name, "Kabir");
+        assert!(kabir_home.recent_sessions.is_empty(), "Asha's talk is not Kabir's");
+        let names: Vec<_> = kabir_home.profiles.iter().map(|p| (p.name.as_str(), p.active)).collect();
+        assert_eq!(names, [("Asha", false), ("Kabir", true)]);
+        let kabir_id = kabir_home.profiles[1].id.clone();
+
+        // The picker takes Asha back to her talk, signed in.
+        assert_eq!(service.switch_profile(profiles::MAIN).unwrap().name, "Asha");
+        let asha_home = service.bootstrap().unwrap();
+        assert_eq!(asha_home.recent_sessions.len(), 1);
+        assert_eq!(asha_home.progress.talks_finished, 1);
+
+        // Ids that are not a learner here are refused, and change nothing.
+        for bad in ["../ella", "learner-nobody", ""] {
+            assert!(matches!(service.switch_profile(bad), Err(EllaError::NotFound(_))), "{bad:?}");
+        }
+        assert_eq!(service.bootstrap().unwrap().learner.unwrap().name, "Asha");
+
+        service.switch_profile(&kabir_id).unwrap();
+        drop(service);
+        let relaunched = open().bootstrap().unwrap();
+        assert_eq!(relaunched.learner.unwrap().name, "Kabir", "the last learner opens next launch");
+        assert_eq!(relaunched.profiles.len(), 2);
+    }
+
     #[test]
     fn the_name_step_checks_what_it_is_given() {
         let service = service();
@@ -4005,6 +4157,7 @@ mod tests {
             "learner",
             "lesson",
             "placement_recheck_due",
+            "profiles",
             "progress",
             "recent_sessions",
             "saved_learner",

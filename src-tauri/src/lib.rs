@@ -8,6 +8,7 @@ pub mod lesson;
 mod ipc;
 mod machine;
 pub mod placement_recheck;
+pub mod profiles;
 pub use ella_prompts::notes;
 pub use ella_prompts::progress;
 mod setup;
@@ -36,6 +37,7 @@ use infrastructure::{
     engines::{engine_from_environment, resolved_mode, EnginePaths},
 };
 use ipc::{AppState, SetupState};
+use profiles::Profiles;
 use setup::{Setup, SetupProgress, SetupSink};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -125,7 +127,9 @@ pub fn run() {
             if std::env::var_os("ELLA_STT_DEBUG_DIR").is_none() {
                 std::env::set_var("ELLA_STT_DEBUG_DIR", data_dir.join("stt-failures"));
             }
-            let database = Database::open(&data_dir.join("ella.sqlite3"))?;
+            // One database file per learner; the one in use last opens now.
+            let profiles = Profiles::open(&data_dir);
+            let database = Database::open(&profiles.active_path())?;
             // Weights are downloaded rather than bundled, so they live beside
             // the database in app data — the one directory an installed build
             // may write to.
@@ -142,10 +146,10 @@ pub fn run() {
                 // arrives underneath it.
                 let deferred = DeferredEngine::new("Ella is getting set up.");
                 let setup = Setup::deferred(sink, deferred.slot(), paths, models_root);
-                (Arc::new(AppService::new(database, Box::new(deferred))), setup)
+                (Arc::new(AppService::new(database, Box::new(deferred)).with_profiles(profiles)), setup)
             } else {
                 (
-                    Arc::new(AppService::new(database, engine_from_environment(paths))),
+                    Arc::new(AppService::new(database, engine_from_environment(paths)).with_profiles(profiles)),
                     Setup::ready(sink),
                 )
             };
@@ -165,6 +169,8 @@ pub fn run() {
             ipc::log_in,
             ipc::log_out,
             ipc::save_avatar_color,
+            ipc::switch_profile,
+            ipc::new_profile,
             ipc::start_session,
             ipc::start_lesson,
             ipc::start_word,

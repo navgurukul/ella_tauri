@@ -5,9 +5,10 @@ import { MicGlyph } from "./HomeScreen";
 import { PlacementTalk } from "./PlacementTalk";
 import { avatarColorFor } from "../lib/avatar";
 import { createVoiceCapture } from "../lib/speech";
-import type { LearnerProfile } from "../types";
+import type { LearnerProfile, ProfileEntry } from "../types";
 
-/** `welcome-back` is Log in's own step, off to the side of the five in order. */
+/** `welcome-back` is Log in's own step, off to the side of the five in order:
+ * the learner picker, or with one learner saved, Ella greeting them. */
 export type ObStep = "welcome" | "welcome-back" | "name" | "age" | "miccheck" | "placement";
 
 const ORDER: ObStep[] = ["welcome", "name", "age", "miccheck", "placement"];
@@ -20,19 +21,31 @@ export function OnboardingFlow({
   busy,
   error,
   savedLearner,
+  profiles,
+  initialStep = "welcome",
   onSaveLearner,
   onLogIn,
+  onSwitchProfile,
   onPlacementRead,
   onDone,
 }: {
   busy: boolean;
   error: string | null;
-  /** The learner this laptop keeps, or null while nobody has been saved. */
+  /** The learner open now, or null while nobody has been saved in it. */
   savedLearner: LearnerProfile | null;
-  /** Persists the learner; resolves false when the backend rejected the name. */
-  onSaveLearner: (name: string, age: number | null) => Promise<boolean>;
+  /** Every learner saved on this laptop, for the learner picker. */
+  profiles: ProfileEntry[];
+  /** Where the flow opens: Profile's "Switch learner" opens the picker. */
+  initialStep?: ObStep;
+  /** Persists the learner; resolves false when the backend rejected the name.
+   * `asNew` saves them as a new learner beside those already saved, rather
+   * than renaming the one open now. */
+  onSaveLearner: (name: string, age: number | null, asNew: boolean) => Promise<boolean>;
   /** Signs the saved learner back in; resolves false when that was refused. */
   onLogIn: () => Promise<boolean>;
+  /** The learner picker: opens that learner and signs them in; resolves
+   * false when that was refused. */
+  onSwitchProfile: (id: string) => Promise<boolean>;
   /** The placement's level has been read — possibly after the learner
    * skipped past the wait for it. */
   onPlacementRead: () => void;
@@ -40,12 +53,18 @@ export function OnboardingFlow({
    * returning learner logged in. */
   onDone: () => void;
 }) {
-  const [step, setStep] = useState<ObStep>("welcome");
+  const [step, setStep] = useState<ObStep>(
+    initialStep === "welcome-back" && profiles.length === 0 ? "welcome" : initialStep,
+  );
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
   // "Log in" is for someone who has met Ella before: it collects the name and
   // goes straight in, skipping the age, mic check and placement talk.
   const [returning, setReturning] = useState(false);
+  // Someone new is joining a laptop that already has learners: their first
+  // save makes them a learner of their own, and later saves in this run (the
+  // age step again, after going back) update that new learner.
+  const [adding, setAdding] = useState(false);
 
   const index = Math.max(0, ORDER.indexOf(step));
   const next = () => setStep(ORDER[Math.min(index + 1, ORDER.length - 1)]);
@@ -59,7 +78,7 @@ export function OnboardingFlow({
       next();
       return;
     }
-    if (await onSaveLearner(name, null)) onDone();
+    if (await onSaveLearner(name, null, false)) onDone();
   }
 
   async function comeBack() {
@@ -72,22 +91,36 @@ export function OnboardingFlow({
    * session for someone it does not know yet.
    */
   async function submitAge() {
-    if (await onSaveLearner(name, age ? Number(age) : null)) next();
+    if (await onSaveLearner(name, age ? Number(age) : null, adding)) {
+      setAdding(false);
+      next();
+    }
+  }
+
+  async function pick(id: string) {
+    if (await onSwitchProfile(id)) onDone();
+  }
+
+  /** "Let's start", and "Add a learner" on the picker: onboarding for
+   * somebody new, who must not take over a learner already saved. */
+  function startNew(step: ObStep) {
+    setReturning(false);
+    setAdding(profiles.length > 0);
+    setName("");
+    setAge("");
+    setStep(step);
   }
 
   return (
     <div className="ob" data-step={step}>
       {step === "welcome" && (
         <Welcome
-          onStart={() => {
-            setReturning(false);
-            next();
-          }}
+          onStart={() => startNew("name")}
           onLogIn={() => {
-            // A laptop keeps one learner, so once someone is saved, Log in can
-            // only be them: Ella greets them and there is nothing to type. On
-            // a laptop nobody has used yet it asks for a name and goes in.
-            if (savedLearner) {
+            // Once anybody is saved, Log in is choosing who: the picker, or
+            // with one learner, Ella greeting them with nothing to type. On a
+            // laptop nobody has used yet it asks for a name and goes in.
+            if (profiles.length > 0) {
               setStep("welcome-back");
               return;
             }
@@ -97,11 +130,27 @@ export function OnboardingFlow({
         />
       )}
 
-      {step === "welcome-back" && savedLearner && (
+      {step === "welcome-back" && profiles.length === 1 && (
         <>
           <BackButton onClick={() => setStep("welcome")} />
           <CornerElla />
-          <WelcomeBackStep learner={savedLearner} busy={busy} onLogIn={() => void comeBack()} />
+          <WelcomeBackStep
+            learner={profiles[0]}
+            busy={busy}
+            onLogIn={() => void (profiles[0].active && savedLearner ? comeBack() : pick(profiles[0].id))}
+            onAdd={() => startNew("name")}
+          />
+        </>
+      )}
+      {step === "welcome-back" && profiles.length > 1 && (
+        <>
+          <BackButton onClick={() => setStep("welcome")} />
+          <LearnerPicker
+            profiles={profiles}
+            busy={busy}
+            onPick={(id) => void pick(id)}
+            onAdd={() => startNew("name")}
+          />
         </>
       )}
 
@@ -263,18 +312,20 @@ function NameStep({
 }
 
 /**
- * Log in on a laptop that already knows its learner. It only ever keeps one,
- * so there is no name to type or pick: Ella greets them in their own colour,
- * and one press takes them back to everything they left.
+ * Log in on a laptop that knows one learner: there is no name to type or
+ * pick. Ella greets them in their own colour, and one press takes them back
+ * to everything they left. Somebody else can add themselves from here.
  */
 function WelcomeBackStep({
   learner,
   busy,
   onLogIn,
+  onAdd,
 }: {
   learner: LearnerProfile;
   busy: boolean;
   onLogIn: () => void;
+  onAdd: () => void;
 }) {
   return (
     <div className="ob-step" data-screen="onboarding-welcome-back">
@@ -286,6 +337,56 @@ function WelcomeBackStep({
         <button className="btn btn--violet btn--block ob-step__cta" disabled={busy} autoFocus onClick={onLogIn}>
           Take me in
         </button>
+        <p className="ob-step__other">
+          Not {learner.name}?{" "}
+          <button className="link-button" onClick={onAdd} disabled={busy}>
+            Add a new learner
+          </button>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Log in on a laptop shared by several learners: each one's blob in their own
+ * colour, and a press takes that learner back to their own talks, streak and
+ * level. The last tile adds somebody new.
+ */
+function LearnerPicker({
+  profiles,
+  busy,
+  onPick,
+  onAdd,
+}: {
+  profiles: ProfileEntry[];
+  busy: boolean;
+  onPick: (id: string) => void;
+  onAdd: () => void;
+}) {
+  return (
+    <div className="ob-step" data-screen="onboarding-pick-learner">
+      <div className="ob-step__column learner-picker__column">
+        <h1 className="display ob-step__title">Who&rsquo;s talking today?</h1>
+        <p className="ob-step__sub">Everyone keeps their own talks, streak and level.</p>
+        <ul className="learner-picker" aria-label="Learners on this laptop">
+          {profiles.map((profile) => (
+            <li key={profile.id}>
+              <button className="learner-picker__card" disabled={busy} onClick={() => onPick(profile.id)}>
+                <LearnerAvatar color={avatarColorFor(profile)} size="lg" />
+                <span className="learner-picker__name">{profile.name}</span>
+              </button>
+            </li>
+          ))}
+          <li>
+            <button className="learner-picker__card learner-picker__card--add" disabled={busy} onClick={onAdd}>
+              <span className="learner-picker__plus" aria-hidden="true">
+                +
+              </span>
+              <span className="learner-picker__name">Add a learner</span>
+            </button>
+          </li>
+        </ul>
       </div>
     </div>
   );

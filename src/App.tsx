@@ -4,7 +4,7 @@ import { CastScreen } from "./components/CastScreen";
 import { HomeScreen } from "./components/HomeScreen";
 import { LessonNudge } from "./components/LessonNudge";
 import { LevelsScreen } from "./components/LevelsScreen";
-import { MicRecheck, OnboardingFlow } from "./components/OnboardingFlow";
+import { MicRecheck, OnboardingFlow, type ObStep } from "./components/OnboardingFlow";
 import { PlacementTalk } from "./components/PlacementTalk";
 import { ProfileScreen } from "./components/ProfileScreen";
 import { SetupScreen } from "./components/SetupScreen";
@@ -85,6 +85,9 @@ const NAV_FOR: Partial<Record<Screen, NavKey | null>> = {
 export default function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [screen, setScreen] = useState<Screen>("onboarding");
+  /** Where onboarding opens next: the welcome, or Profile's "Switch learner"
+   * going straight to the learner picker. */
+  const [onboardingStart, setOnboardingStart] = useState<ObStep>("welcome");
   const [session, setSession] = useState<Session | null>(null);
   // The partner whose card started a topic, for the talk it started. Dr
   // Wobble's goal opens the doctor's topic, which Home offers as Ella's own,
@@ -243,11 +246,14 @@ export default function App() {
   }
 
   /** Onboarding saves the learner before the placement talk, and reports back
-   * whether it stuck so the flow only advances on a name the backend accepted. */
-  async function handleSaveLearner(name: string, age: number | null): Promise<boolean> {
+   * whether it stuck so the flow only advances on a name the backend accepted.
+   * `asNew` is somebody joining a laptop that already has learners: they get
+   * a learner of their own first, so nobody already saved is renamed. */
+  async function handleSaveLearner(name: string, age: number | null, asNew = false): Promise<boolean> {
     let saved = false;
     await run(async () => {
       learnerEdits.current += 1;
+      if (asNew) await bridge.newProfile();
       await bridge.saveLearner(name, age);
       // Re-read rather than patching: the backend orders topics by age, so the
       // learner's answer changes what Ella offers from here on.
@@ -269,6 +275,19 @@ export default function App() {
       signedIn = true;
     });
     return signedIn;
+  }
+
+  /** A tile on the learner picker: open that learner, signed in, to their own
+   * talks, streak and level. Resolves false when that was refused. */
+  async function handleSwitchProfile(id: string): Promise<boolean> {
+    let switched = false;
+    await run(async () => {
+      learnerEdits.current += 1;
+      await bridge.switchProfile(id);
+      adopt(await bridge.bootstrap());
+      switched = true;
+    });
+    return switched;
   }
 
   /**
@@ -505,10 +524,9 @@ export default function App() {
   /**
    * "Log out" only signs out. Nothing is deleted: every talk, the streak and
    * the avatar colour stay saved on this laptop, and "Log in" brings them all
-   * back. So does "Let's start": a laptop keeps one learner, so onboarding
-   * again is that learner again, with their history.
+   * back. "Switch learner" is the same, opening on the learner picker.
    */
-  async function handleLogOut() {
+  async function handleLogOut(start: ObStep = "welcome") {
     await run(async () => {
       learnerEdits.current += 1;
       signIns.current += 1;
@@ -518,6 +536,7 @@ export default function App() {
       setAssessing(null);
       asked.current = null;
       setMovedOn(null);
+      setOnboardingStart(start);
       setScreen("onboarding");
     });
   }
@@ -595,8 +614,11 @@ export default function App() {
           busy={busy}
           error={error}
           savedLearner={snapshot.saved_learner ?? null}
+          profiles={snapshot.profiles ?? []}
+          initialStep={onboardingStart}
           onSaveLearner={handleSaveLearner}
           onLogIn={handleLogIn}
+          onSwitchProfile={handleSwitchProfile}
           onPlacementRead={() => void refreshSnapshot()}
           onDone={handlePlacementDone}
         />
@@ -669,6 +691,7 @@ export default function App() {
             onMicCheck={() => setScreen("miccheck")}
             onLevels={openLevels}
             onLogOut={() => void handleLogOut()}
+            onSwitchLearner={() => void handleLogOut("welcome-back")}
             onBadgeStart={handleBadgeStart}
           />
         )}

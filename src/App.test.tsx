@@ -1009,7 +1009,7 @@ describe("Ella profile", () => {
     expect(statTile("DAY STREAK")).toBe("1");
   });
 
-  it("keeps the history when Let’s start is chosen after logging out", async () => {
+  it("adds a second learner at Let’s start, each keeping their own talks", async () => {
     // Aarav has talked, then logged out.
     const aarav = await bridge.saveLearner("Aarav", 14);
     await bridge.saveAvatarColor("#68B506");
@@ -1019,21 +1019,44 @@ describe("Ella profile", () => {
     await bridge.completeSession(earlier.id);
     await bridge.logOut();
 
-    // Onboarding again is Aarav again, under the name and age given now.
-    await onboard("Aarav K", "15");
-    expect(screen.getByText("1 day")).toBeInTheDocument();
-    expect(sidebarAvatarColor()).toBe("#68B506");
+    // Somebody new onboarding is a learner of their own: Aarav is untouched.
+    await onboard("Kavya", "15");
     fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
     await screen.findByText("My profile");
     expect(screen.getByText("15 years old")).toBeInTheDocument();
+    expect(statTile("TALKS DONE")).toBe("0");
+    expect((await bridge.bootstrap()).profiles?.map(({ name, active }) => [name, active])).toEqual([
+      ["Aarav", false],
+      ["Kavya", true],
+    ]);
+
+    // Switch learner opens the picker, and Aarav comes back to his talk.
+    fireEvent.click(screen.getByRole("button", { name: /switch learner/i }));
+    expect(await screen.findByRole("heading", { name: "Who’s talking today?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Aarav" }));
+    await screen.findByText("Namaste, Aarav!");
+    expect(sidebarAvatarColor()).toBe("#68B506");
+    fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
+    await screen.findByText("My profile");
     expect(statTile("TALKS DONE")).toBe("1");
-    expect(statTile("SPOKEN")).toBe("—");
-    expect((await bridge.bootstrap()).learner).toEqual({
-      ...aarav,
-      name: "Aarav K",
-      age: 15,
-      avatar_color: "#68B506",
-    });
+    expect((await bridge.bootstrap()).learner).toEqual({ ...aarav, avatar_color: "#68B506" });
+  });
+
+  it("adds a learner from the welcome back without renaming the saved one", async () => {
+    await bridge.saveLearner("Meera", 12);
+    await bridge.logOut();
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a new learner" }));
+    fireEvent.change(await screen.findByLabelText("What should Ella call you?"), { target: { value: "Ravi" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.change(screen.getByLabelText("And how old are you, Ravi?"), { target: { value: "10" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    await waitFor(async () =>
+      expect((await bridge.bootstrap()).profiles?.map(({ name }) => name)).toEqual(["Meera", "Ravi"]),
+    );
   });
 
   it("keeps the learner's avatar colour through log out and log in", async () => {

@@ -154,21 +154,46 @@ impl Database {
 
     fn migrate(&self) -> EllaResult<()> {
         let connection = self.connection()?;
-        // `synchronous = FULL` syncs the write-ahead log on every commit, so a
-        // saved turn survives the app crashing or being killed straight after.
-        // It is already SQLite's default; it is spelled out so nobody trades
-        // it away for speed without seeing what it buys. On a Mac a plain sync
-        // can still sit in the drive's own cache, so a battery that dies or a
-        // held power button could take the last few turns with it; `fullfsync`
-        // makes each commit, and each checkpoint, wait until the drive has
-        // them. That is one short wait per saved turn, and Windows and Linux
-        // ignore both pragmas.
-        //
-        // The tables are v0.1.6's, statement for statement, so somebody who
-        // goes back to that release finds a database it can still read and
-        // write. Anything added since is added the same way `age` was.
-        connection.execute_batch(
-            "PRAGMA foreign_keys = ON;
+        migrate_connection(&connection)
+    }
+
+    /// Points the database at another learner's file (`crate::profiles`),
+    /// made and brought up to date first if need be. The file now left has its
+    /// write-ahead log folded in on the way out, as on quit, so it is whole on
+    /// its own. If the new file cannot be opened, nothing changes.
+    pub fn reopen(&self, path: &Path) -> EllaResult<()> {
+        let fresh = Connection::open(path)?;
+        migrate_connection(&fresh)?;
+        let mut connection = self.connection()?;
+        if let Err(error) = connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+            row.get::<_, i64>(0)
+        }) {
+            // Nothing is lost: the log is read back the next time it opens.
+            eprintln!("[database] switching learner: could not fold the log in: {error}");
+        }
+        *connection = fresh;
+        Ok(())
+    }
+}
+
+/// Every table and column this release uses, made or added to `connection`'s
+/// file as each release added them.
+fn migrate_connection(connection: &Connection) -> EllaResult<()> {
+    // `synchronous = FULL` syncs the write-ahead log on every commit, so a
+    // saved turn survives the app crashing or being killed straight after.
+    // It is already SQLite's default; it is spelled out so nobody trades
+    // it away for speed without seeing what it buys. On a Mac a plain sync
+    // can still sit in the drive's own cache, so a battery that dies or a
+    // held power button could take the last few turns with it; `fullfsync`
+    // makes each commit, and each checkpoint, wait until the drive has
+    // them. That is one short wait per saved turn, and Windows and Linux
+    // ignore both pragmas.
+    //
+    // The tables are v0.1.6's, statement for statement, so somebody who
+    // goes back to that release finds a database it can still read and
+    // write. Anything added since is added the same way `age` was.
+    connection.execute_batch(
+        "PRAGMA foreign_keys = ON;
              PRAGMA journal_mode = WAL;
              PRAGMA synchronous = FULL;
              PRAGMA fullfsync = ON;
@@ -199,23 +224,24 @@ impl Database {
              CREATE INDEX IF NOT EXISTS idx_messages_session_turn
                ON messages(session_id, turn_number, created_at);
 ",
-        )?;
-        rename_legacy_speaker(&connection)?;
-        add_learner_age(&connection)?;
-        widen_message_speaker(&connection)?;
-        add_chore_tables(&connection)?;
-        // Before `add_learner_profile`: the learner table it rebuilds is made
-        // with those columns already in it.
-        keep_one_learner(&connection)?;
-        add_learner_profile(&connection)?;
-        add_curriculum(&connection)?;
-        add_spoken_time(&connection)?;
-        add_lessons(&connection)?;
-        add_words(&connection)?;
-        add_talk_reviews(&connection)?;
-        Ok(())
-    }
+    )?;
+    rename_legacy_speaker(connection)?;
+    add_learner_age(connection)?;
+    widen_message_speaker(connection)?;
+    add_chore_tables(connection)?;
+    // Before `add_learner_profile`: the learner table it rebuilds is made
+    // with those columns already in it.
+    keep_one_learner(connection)?;
+    add_learner_profile(connection)?;
+    add_curriculum(connection)?;
+    add_spoken_time(connection)?;
+    add_lessons(connection)?;
+    add_words(connection)?;
+    add_talk_reviews(connection)?;
+    Ok(())
+}
 
+impl Database {
     /// The learner saved on this laptop, if anybody has told Ella their name,
     /// and whether they are signed in. A log out keeps them here, with
     /// everything they did, for the next "Log in".

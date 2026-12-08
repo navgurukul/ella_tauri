@@ -105,6 +105,20 @@ pub async fn log_out(state: State<'_, AppState>) -> Result<AppSnapshot, String> 
     off_main_thread(move || service.log_out()).await
 }
 
+/// The learner picker: open this learner and sign them in.
+#[tauri::command]
+pub async fn switch_profile(state: State<'_, AppState>, id: String) -> Result<Learner, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.switch_profile(&id)).await
+}
+
+/// "Add a learner": sign out, and open an empty learner for onboarding.
+#[tauri::command]
+pub async fn new_profile(state: State<'_, AppState>) -> Result<AppSnapshot, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.new_profile()).await
+}
+
 #[tauri::command]
 pub async fn save_avatar_color(
     state: State<'_, AppState>,
