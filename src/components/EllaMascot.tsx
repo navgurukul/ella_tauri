@@ -17,10 +17,11 @@ export type EllaState = "resting" | "listening" | "thinking" | "speaking";
  *   conversation  the talk stage, where she listens, thinks and speaks
  *   home          peeking over the top of the "Today's talk" card
  *   mentor        in the corner of the mentor card on Talk partners
- *   profile       the learner's own Ella, in their colour, rising out of the
- *                 profile card and their level's page
+ *
+ * The learner's own picture on their profile is their avatar
+ * (`LearnerAvatar.tsx`), not Ella.
  */
-export type EllaVariant = "welcome" | "corner" | "age" | "conversation" | "home" | "mentor" | "profile";
+export type EllaVariant = "welcome" | "corner" | "age" | "conversation" | "home" | "mentor";
 
 /** How her ears stand: at rest, or lifted a little while she listens on the
  * talk stage. */
@@ -41,7 +42,6 @@ const BLOB: Record<EllaVariant, { width: number; height: number }> = {
   conversation: { width: 660, height: 450 },
   home: { width: 300, height: 210 },
   mentor: { width: 380, height: 200 },
-  profile: { width: 190, height: 135 },
 };
 
 /** `cheer` closes her eyes into happy arcs and opens her mouth in a grin, as
@@ -52,8 +52,6 @@ interface EllaMascotProps {
   state?: EllaState;
   mood?: EllaMood;
   variant?: EllaVariant;
-  /** Her body's colour, when she is the learner's own; purple otherwise. */
-  color?: string;
   /** 1 renders the variant at its designed size. */
   scale?: number;
   ears?: EllaEars;
@@ -85,7 +83,6 @@ export function EllaMascot({
   state = "resting",
   mood = "calm",
   variant = "corner",
-  color,
   scale = 1,
   ears = "rest",
   expression,
@@ -125,7 +122,6 @@ export function EllaMascot({
           "--ella-w": `${BLOB[variant].width}px`,
           "--ella-h": `${BLOB[variant].height}px`,
           "--ella-scale": scale,
-          ...(color ? { "--ella-color": color } : {}),
           ...style,
         } as CSSProperties
       }
@@ -245,26 +241,6 @@ export function MouthDrawing({
         </g>
       </g>
     </svg>
-  );
-}
-
-/** The learner's own little blob, in the colour they picked on their profile. */
-export function LearnerAvatar({ color, size = "sm" }: { color: string; size?: "sm" | "lg" }) {
-  return (
-    <span
-      className={`learner-avatar learner-avatar--${size}`}
-      style={{ "--avatar": color } as CSSProperties}
-      aria-hidden="true"
-    >
-      <span className="learner-avatar__blob">
-        <i className="learner-avatar__ear learner-avatar__ear--left" />
-        <i className="learner-avatar__ear learner-avatar__ear--right" />
-        <i className="learner-avatar__body" />
-        <i className="learner-avatar__eye learner-avatar__eye--left" />
-        <i className="learner-avatar__eye learner-avatar__eye--right" />
-        {size === "lg" && <i className="learner-avatar__mouth" />}
-      </span>
-    </span>
   );
 }
 

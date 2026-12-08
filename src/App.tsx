@@ -12,7 +12,7 @@ import { Sidebar, type NavKey } from "./components/Sidebar";
 import { SummaryScreen } from "./components/SummaryScreen";
 import { TalkScreen } from "./components/TalkScreen";
 import { TopicsScreen } from "./components/TopicsScreen";
-import { avatarColorFor, forgetLegacyAvatarColor, legacyAvatarColor } from "./lib/avatar";
+import { avatarFor, forgetLegacyAvatarColor, legacyAvatarColor, randomAvatar } from "./lib/avatar";
 import { bridge } from "./lib/bridge";
 import { CAST, chorePartner, newlyEarned, nextTopicLabel, recommendedTopicId, streak } from "./lib/presentation";
 import { useSetup } from "./lib/setup";
@@ -141,6 +141,9 @@ export default function App() {
   // The avatar colour the backend last confirmed, which is what a refused
   // save goes back to — not whatever an earlier, unsaved press showed.
   const savedAvatarColor = useRef<string | null>(null);
+  // Set while a learner who never had an avatar is being given one, so the
+  // snapshots that arrive meanwhile do not each pick another.
+  const givingAvatar = useRef(false);
 
   // Once, at launch, and entirely in the background: the learner keeps using
   // Ella while it downloads, and nothing installs mid-conversation.
@@ -183,7 +186,7 @@ export default function App() {
         savedAvatarColor.current = data.learner?.avatar_color ?? null;
         setSnapshot(data);
         setScreen(data.learner ? "home" : "onboarding");
-        void adoptLegacyAvatarColor(data);
+        void giveAvatar(data);
         void whatsNewAfterUpdate(Boolean(data.learner)).then((shown) => {
           if (active && shown) setWhatsNew(shown);
         });
@@ -195,28 +198,43 @@ export default function App() {
   }, []);
 
   /**
-   * Earlier versions kept the avatar colour for the whole device, in the
+   * A signed-in learner who has never had an avatar is given one at random,
+   * as Ella Mobile starts each new learner on one of the six rather than
+   * everyone on the same one, so learners sharing a laptop tell their tiles
+   * apart. Their profile still lets them pick another.
+   *
+   * Earlier versions kept an avatar colour for the whole device, in the
    * webview's storage. The upgrade leaves their learner signed in, so the
-   * first launch that finds the old colour gives it to them, unless they have
-   * picked one since. Either way it is then forgotten, and from then on the
-   * colour lives on the learner. With nobody signed in it belonged to nobody,
-   * because logging out of those versions deleted the learner and cleared it.
-   * A save that fails leaves it in place for the next launch to try again.
+   * first launch that finds the old colour gives them that instead, unless
+   * they have picked one since. Either way it is then forgotten, and from then
+   * on the colour lives on the learner. With nobody signed in it belonged to
+   * nobody, because logging out of those versions deleted the learner and
+   * cleared it. A save that fails changes nothing, and the next snapshot
+   * without an avatar tries again.
    */
-  async function adoptLegacyAvatarColor(data: AppSnapshot) {
+  async function giveAvatar(data: AppSnapshot) {
     const legacy = legacyAvatarColor();
-    if (!legacy) return;
     if (data.learner && !data.learner.avatar_color) {
+      if (givingAvatar.current) return;
+      givingAvatar.current = true;
       try {
         learnerEdits.current += 1;
-        const learner = await bridge.saveAvatarColor(legacy);
+        const learner = await bridge.saveAvatarColor(legacy ?? randomAvatar().color);
         savedAvatarColor.current = learner.avatar_color ?? null;
-        setSnapshot((current) => withAvatarColor(current, learner.avatar_color ?? null));
+        // Drawn only on the learner it was given to: a switch in between
+        // brings somebody else's snapshot.
+        setSnapshot((current) =>
+          current?.learner?.name === learner.name && current.learner.created_at === learner.created_at
+            ? withAvatarColor(current, learner.avatar_color ?? null)
+            : current,
+        );
       } catch {
         return;
+      } finally {
+        givingAvatar.current = false;
       }
     }
-    forgetLegacyAvatarColor();
+    if (legacy) forgetLegacyAvatarColor();
   }
 
   /** Re-reads the snapshot in the background, so the streak, totals and
@@ -567,10 +585,12 @@ export default function App() {
   }
 
   /** A snapshot straight from the backend, which is also the last word on
-   * which avatar colour is saved. */
+   * which avatar colour is saved. A learner arriving without an avatar, new
+   * or never given one, is given one. */
   function adopt(fresh: AppSnapshot) {
     savedAvatarColor.current = fresh.learner?.avatar_color ?? null;
     setSnapshot(fresh);
+    void giveAvatar(fresh);
   }
 
   // Nobody gets in until Ella can talk: a name typed or a talk started before
@@ -596,7 +616,7 @@ export default function App() {
     );
   }
 
-  const avatarColor = avatarColorFor(snapshot.learner);
+  const avatar = avatarFor(snapshot.learner);
 
   if (screen === "miccheck") {
     return (
@@ -641,7 +661,7 @@ export default function App() {
           learnerName={snapshot.learner?.name ?? "friend"}
           streakDays={streak(snapshot.progress).days}
           xp={snapshot.progress.xp}
-          avatarColor={avatarColor}
+          avatar={avatar}
           onNavigate={setScreen}
           onProfile={() => setScreen("profile")}
         />
@@ -684,7 +704,7 @@ export default function App() {
         {screen === "profile" && (
           <ProfileScreen
             snapshot={snapshot}
-            avatarColor={avatarColor}
+            avatar={avatar}
             busy={busy}
             onSave={handleSaveLearner}
             onAvatarColor={handleAvatarColor}
@@ -698,7 +718,7 @@ export default function App() {
         {screen === "levels" && (
           <LevelsScreen
             snapshot={snapshot}
-            avatarColor={avatarColor}
+            avatar={avatar}
             busy={busy}
             onBack={() => setScreen("profile")}
             // Today's talk, which is Ella's lesson once she has one ready.
@@ -801,14 +821,15 @@ export default function App() {
 }
 
 /** The snapshot with the signed-in learner's avatar colour changed, both
- * where it is drawn and on the welcome-back step that greets them after a log
- * out. Signed out, there is nobody whose colour it could be. */
+ * where it is drawn and on the welcome back and learner picker that greet
+ * them after a log out. Signed out, there is nobody whose colour it could be. */
 function withAvatarColor(current: AppSnapshot | null, color: string | null): AppSnapshot | null {
   if (!current?.learner) return current;
   return {
     ...current,
     learner: { ...current.learner, avatar_color: color },
     saved_learner: { name: current.learner.name, avatar_color: color },
+    profiles: current.profiles?.map((entry) => (entry.active ? { ...entry, avatar_color: color } : entry)),
   };
 }
 

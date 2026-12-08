@@ -5,7 +5,7 @@ import { mouthGeometry } from "../lib/mouth";
 import { SMILE, VISEMES } from "../lib/visemes";
 
 const STATES: EllaState[] = ["resting", "listening", "thinking", "speaking"];
-const VARIANTS: EllaVariant[] = ["welcome", "corner", "age", "conversation", "home", "mentor", "profile"];
+const VARIANTS: EllaVariant[] = ["welcome", "corner", "age", "conversation", "home", "mentor"];
 
 afterEach(() => {
   Reflect.deleteProperty(Element.prototype, "animate");

@@ -1,55 +1,82 @@
 /**
- * The colour of the learner's little blob avatar. It is kept on the learner by
- * the backend (`save_avatar_color`), so it stays with them through log out and
- * log in, and greets them on the welcome-back step. A learner who has not
- * picked one, or has one this palette no longer offers, is purple.
+ * The learner's avatar: one of the six that Ella Mobile has, drawn by
+ * `LearnerAvatar.tsx` from mobile's own SVGs (`design_src/learner-avatars/`
+ * in ella_mobile).
  *
- * Earlier versions kept the colour in the webview's storage for the whole
+ * The backend keeps it on the learner as `avatar_color` (`save_avatar_color`),
+ * so it stays with them through log out and log in, and greets them on the
+ * welcome back and the learner picker. Each avatar's body is in a colour no
+ * other one has, and that colour is what is saved.
+ *
+ * Earlier versions gave each learner a colour for their own Ella instead,
+ * from purple, pink, orange and green. Ella Mobile made the same change and
+ * gave each learner the avatar of their colour (its `0018_avatars.sql`), and
+ * here the colour saved already names that avatar, so an update moves
+ * nothing. A learner who never picked one, or has a colour no avatar has, is
+ * drawn as Purple Pebble, as mobile's default.
+ *
+ * Earlier still, the colour was kept in the webview's storage for the whole
  * device. The helpers at the bottom read that old value once, so it can be
  * moved onto the learner who picked it, and then forget it.
  */
 import type { Learner } from "../types";
 
-export const AVATAR_COLORS = [
-  { value: "#9347DD", name: "Purple" },
-  { value: "#FF3181", name: "Pink" },
-  { value: "#FF7A00", name: "Orange" },
-  { value: "#68B506", name: "Green" },
-] as const;
+export type AvatarId = "purple-pebble" | "orange-capsule" | "blue-gem" | "pink-capsule" | "green-orb" | "teal-arch";
 
-export const DEFAULT_AVATAR_COLOR = AVATAR_COLORS[0].value;
-
-/** The pale wash the design lays behind the learner's Ella in each colour. */
-const AVATAR_TINTS: Record<string, string> = {
-  "#9347DD": "#EDE2FA",
-  "#FF3181": "#FFE3EE",
-  "#FF7A00": "#FFE9D4",
-  "#68B506": "#E7F4D6",
-};
-
-export function avatarTint(color: string): string {
-  return AVATAR_TINTS[paletteColor(color) ?? DEFAULT_AVATAR_COLOR] ?? AVATAR_TINTS[DEFAULT_AVATAR_COLOR];
+export interface Avatar {
+  id: AvatarId;
+  /** Its design's name, which screen readers say. */
+  name: string;
+  /** Its body's colour, which is how the learner's choice is saved. */
+  color: string;
+  /** The light wash of its colour behind it on the profile card and its
+   * round tiles (mobile's `AvatarLook`). */
+  tint: string;
 }
 
-/** One of the palette's colours, whatever case it was stored in, or nothing. */
-function paletteColor(value: string | null | undefined): string | undefined {
+/**
+ * In Ella Mobile's order, which its profile shows three to a row. Mobile's
+ * server stores them as beat, nook, dash, pixa, lumo and orbit: the names of
+ * the set before these.
+ */
+export const AVATARS: readonly Avatar[] = [
+  { id: "purple-pebble", name: "Purple Pebble", color: "#9347DD", tint: "#EFE6FB" },
+  { id: "orange-capsule", name: "Orange Capsule", color: "#FF7A00", tint: "#FFF1E4" },
+  { id: "blue-gem", name: "Blue Gem", color: "#5B7DEF", tint: "#E6ECFD" },
+  { id: "pink-capsule", name: "Pink Capsule", color: "#FF3181", tint: "#FFE3EE" },
+  { id: "green-orb", name: "Green Orb", color: "#68B506", tint: "#EDF6E1" },
+  { id: "teal-arch", name: "Teal Arch", color: "#12A594", tint: "#DDF3F0" },
+];
+
+export const DEFAULT_AVATAR = AVATARS[0];
+
+/** The avatar whose colour this is, whatever case it was stored in. */
+function avatarOfColor(value: string | null | undefined): Avatar | undefined {
   if (!value) return undefined;
-  return AVATAR_COLORS.find((color) => color.value.toLowerCase() === value.toLowerCase())?.value;
+  return AVATARS.find((avatar) => avatar.color.toLowerCase() === value.toLowerCase());
 }
 
-/** The colour to draw this learner in. */
-export function avatarColorFor(learner: Pick<Learner, "avatar_color"> | null | undefined): string {
-  return paletteColor(learner?.avatar_color) ?? DEFAULT_AVATAR_COLOR;
+/** The avatar to draw this learner as. */
+export function avatarFor(learner: Pick<Learner, "avatar_color"> | null | undefined): Avatar {
+  return avatarOfColor(learner?.avatar_color) ?? DEFAULT_AVATAR;
+}
+
+/** One of the six at random, for a learner who has never picked one: Ella
+ * Mobile starts each new learner on a random one rather than everyone on the
+ * same purple (its `0028_random_avatars.sql`). */
+export function randomAvatar(random: () => number = Math.random): Avatar {
+  const index = Math.min(AVATARS.length - 1, Math.floor(random() * AVATARS.length));
+  return AVATARS[Math.max(0, index)];
 }
 
 const legacyStorageKey = "ella-avatar-color";
 
 /** The device-wide colour an earlier version saved, if it is still there and
- * still one of the palette's. Storage can be missing or refuse to be read;
- * then there is simply nothing to move. */
+ * still names an avatar. Storage can be missing or refuse to be read; then
+ * there is simply nothing to move. */
 export function legacyAvatarColor(): string | undefined {
   try {
-    return paletteColor(window.localStorage.getItem(legacyStorageKey));
+    return avatarOfColor(window.localStorage.getItem(legacyStorageKey))?.color;
   } catch {
     return undefined;
   }

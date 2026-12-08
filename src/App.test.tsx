@@ -1,6 +1,7 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { AVATARS } from "./lib/avatar";
 import { bridge } from "./lib/bridge";
 import { levelsAt } from "./lib/curriculum";
 import { dayKey } from "./lib/days";
@@ -112,7 +113,7 @@ describe("Ella onboarding", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
     expect(screen.getByRole("heading", { name: "Welcome back, Meera!" })).toBeInTheDocument();
-    expect(welcomeBackAvatarColor()).toBe("#FF7A00");
+    expect(welcomeBackAvatar()).toBe("orange-capsule");
     // There is only the one learner, so there is no name to type.
     expect(screen.queryByLabelText(/what is your name/i)).not.toBeInTheDocument();
 
@@ -875,20 +876,28 @@ describe("Ella profile", () => {
     await screen.findByText("My profile");
   }
 
-  it("edits the name, age and avatar colour", async () => {
+  it("edits the name, age and avatar", async () => {
     await openProfile();
     expect(screen.getByText("14 years old")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
+    // Ella Mobile's six, in its order.
+    expect(
+      within(screen.getByRole("group", { name: "Avatar" }))
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Purple Pebble", "Orange Capsule", "Blue Gem", "Pink Capsule", "Green Orb", "Teal Arch"]);
     fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Aarav K" } });
     fireEvent.change(screen.getByLabelText("Your age"), { target: { value: "15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Orange" }));
-    expect(screen.getByRole("button", { name: "Orange" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Orange Capsule" }));
+    expect(screen.getByRole("button", { name: "Orange Capsule" })).toHaveAttribute("aria-pressed", "true");
+    // On the card at once.
+    expect(heroAvatar()).toBe("orange-capsule");
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
     expect(await screen.findByText("15 years old")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Aarav K" })).toBeInTheDocument();
-    // The colour is the learner's now, not the device's.
+    // The avatar is the learner's now, not the device's, saved by its colour.
     expect((await bridge.bootstrap()).learner).toMatchObject({
       name: "Aarav K",
       age: 15,
@@ -988,10 +997,11 @@ describe("Ella profile", () => {
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
     expect(await screen.findByRole("button", { name: /let’s start/i })).toBeInTheDocument();
     expect(screen.getByText("Hi buddy!")).toBeInTheDocument();
-    // Signed out, and nothing deleted.
+    // Signed out, and nothing deleted, down to the avatar Aarav was given.
     const signedOut = await bridge.bootstrap();
     expect(signedOut.learner).toBeNull();
-    expect(signedOut.saved_learner).toEqual({ name: "Aarav", avatar_color: null });
+    expect(signedOut.saved_learner?.name).toBe("Aarav");
+    expect(AVATARS.map((avatar) => avatar.color)).toContain(signedOut.saved_learner?.avatar_color);
 
     fireEvent.click(screen.getByRole("button", { name: /log in/i }));
     expect(screen.getByRole("heading", { name: "Welcome back, Aarav!" })).toBeInTheDocument();
@@ -1035,7 +1045,7 @@ describe("Ella profile", () => {
     expect(await screen.findByRole("heading", { name: "Who’s talking today?" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Aarav" }));
     await screen.findByText("Namaste, Aarav!");
-    expect(sidebarAvatarColor()).toBe("#68B506");
+    expect(sidebarAvatar()).toBe("green-orb");
     fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
     await screen.findByText("My profile");
     expect(statTile("TALKS DONE")).toBe("1");
@@ -1059,24 +1069,76 @@ describe("Ella profile", () => {
     );
   });
 
-  it("keeps the learner's avatar colour through log out and log in", async () => {
+  it("keeps the learner's avatar through log out and log in", async () => {
     await openProfile("Aarav");
     fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
-    fireEvent.click(screen.getByRole("button", { name: "Green" }));
+    fireEvent.click(screen.getByRole("button", { name: "Green Orb" }));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    await waitFor(() => expect(sidebarAvatarColor()).toBe("#68B506"));
+    await waitFor(() => expect(sidebarAvatar()).toBe("green-orb"));
     await waitFor(async () => expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#68B506"));
 
-    // The welcome back is drawn in it, and so is everything after.
+    // The welcome back greets them with it, and so does everything after.
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
     fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
-    expect(welcomeBackAvatarColor()).toBe("#68B506");
+    expect(welcomeBackAvatar()).toBe("green-orb");
     fireEvent.click(screen.getByRole("button", { name: "Take me in" }));
     await screen.findByText("Namaste, Aarav!");
-    expect(sidebarAvatarColor()).toBe("#68B506");
+    expect(sidebarAvatar()).toBe("green-orb");
     fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
-    expect(screen.getByRole("button", { name: "Green" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Green Orb" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("gives a learner who never had an avatar one of the six, once", async () => {
+    // The fourth of the six, as Ella Mobile picks one at random for a new
+    // learner.
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    try {
+      await onboard("Aarav", "14");
+      await waitFor(() => expect(sidebarAvatar()).toBe("pink-capsule"));
+    } finally {
+      random.mockRestore();
+    }
+    expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#FF3181");
+
+    // Given once: the next launch leaves it as it is.
+    cleanup();
+    render(<App />);
+    await screen.findByText("Namaste, Aarav!");
+    expect(sidebarAvatar()).toBe("pink-capsule");
+    expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#FF3181");
+  });
+
+  it("draws a learner saved with one of the old colours as the avatar of that colour", async () => {
+    // Before Ella Mobile's six, a learner picked a colour for their own Ella.
+    await bridge.saveLearner("Aarav", 14);
+    await bridge.saveAvatarColor("#ff3181");
+
+    render(<App />);
+    await screen.findByText("Namaste, Aarav!");
+    expect(sidebarAvatar()).toBe("pink-capsule");
+    fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
+    await screen.findByText("My profile");
+    expect(heroAvatar()).toBe("pink-capsule");
+    // Nothing is saved over it.
+    expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#ff3181");
+  });
+
+  it("shows each learner's own avatar on the learner picker", async () => {
+    await bridge.saveLearner("Aarav", 14);
+    await bridge.saveAvatarColor("#68B506");
+    await bridge.newProfile();
+    await bridge.saveLearner("Kavya", 15);
+    await bridge.saveAvatarColor("#12A594");
+    await bridge.logOut();
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
+    await screen.findByRole("heading", { name: "Who’s talking today?" });
+    const tile = (name: string) =>
+      screen.getByRole("button", { name }).querySelector("[data-avatar]")?.getAttribute("data-avatar");
+    expect(tile("Aarav")).toBe("green-orb");
+    expect(tile("Kavya")).toBe("teal-arch");
   });
 
   it("moves a colour saved for the whole device onto the learner, once", async () => {
@@ -1085,7 +1147,7 @@ describe("Ella profile", () => {
 
     render(<App />);
     await screen.findByText("Namaste, Aarav!");
-    await waitFor(() => expect(sidebarAvatarColor()).toBe("#FF3181"));
+    await waitFor(() => expect(sidebarAvatar()).toBe("pink-capsule"));
     await waitFor(() => expect(window.localStorage.getItem("ella-avatar-color")).toBeNull());
     expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#FF3181");
 
@@ -1093,10 +1155,10 @@ describe("Ella profile", () => {
     fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
     fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
     fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
-    expect(welcomeBackAvatarColor()).toBe("#FF3181");
+    expect(welcomeBackAvatar()).toBe("pink-capsule");
     fireEvent.click(screen.getByRole("button", { name: "Take me in" }));
     await screen.findByText("Namaste, Aarav!");
-    expect(sidebarAvatarColor()).toBe("#FF3181");
+    expect(sidebarAvatar()).toBe("pink-capsule");
   });
 
   it("leaves a colour the learner picked since, and forgets the device's", async () => {
@@ -1107,43 +1169,53 @@ describe("Ella profile", () => {
     render(<App />);
     await screen.findByText("Namaste, Aarav!");
     await waitFor(() => expect(window.localStorage.getItem("ella-avatar-color")).toBeNull());
-    expect(sidebarAvatarColor()).toBe("#68B506");
+    expect(sidebarAvatar()).toBe("green-orb");
     expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#68B506");
   });
 
-  it("shows the toast and the saved colour when the backend refuses a colour", async () => {
-    await openProfile("Aarav");
+  /** A learner already on Purple Pebble, on their profile. */
+  async function openPebbleProfile() {
+    await bridge.saveLearner("Aarav", 14);
+    await bridge.saveAvatarColor("#9347DD");
+    render(<App />);
+    await screen.findByText("Namaste, Aarav!");
+    fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
+    await screen.findByText("My profile");
+  }
+
+  it("shows the toast and the saved avatar when the backend refuses one", async () => {
+    await openPebbleProfile();
     const refuse = vi
       .spyOn(bridge, "saveAvatarColor")
       .mockRejectedValueOnce(new Error("Ella could not save that colour."));
     try {
       fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
-      fireEvent.click(screen.getByRole("button", { name: "Pink" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pink Capsule" }));
       // Straight away, with nothing covering the profile.
-      expect(screen.getByRole("button", { name: "Pink" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Pink Capsule" })).toHaveAttribute("aria-pressed", "true");
       expect(screen.queryByText("One moment…")).not.toBeInTheDocument();
 
       expect(await screen.findByRole("alert")).toHaveTextContent("Ella could not save that colour.");
-      expect(screen.getByRole("button", { name: "Purple" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Purple Pebble" })).toHaveAttribute("aria-pressed", "true");
     } finally {
       refuse.mockRestore();
     }
   });
 
-  it("goes back to the saved colour when two quick presses are both refused", async () => {
-    await openProfile("Aarav");
+  it("goes back to the saved avatar when two quick presses are both refused", async () => {
+    await openPebbleProfile();
     const refuse = vi.spyOn(bridge, "saveAvatarColor").mockRejectedValue(new Error("Ella could not save that colour."));
     try {
       fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
-      fireEvent.click(screen.getByRole("button", { name: "Pink" }));
-      fireEvent.click(screen.getByRole("button", { name: "Green" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pink Capsule" }));
+      fireEvent.click(screen.getByRole("button", { name: "Green Orb" }));
       await screen.findByRole("alert");
-      // Neither was saved, so neither stays: the avatar is the stored purple,
-      // not the pink that was only ever shown.
+      // Neither was saved, so neither stays: the avatar is the stored Purple
+      // Pebble, not the Pink Capsule that was only ever shown.
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Purple" })).toHaveAttribute("aria-pressed", "true"),
+        expect(screen.getByRole("button", { name: "Purple Pebble" })).toHaveAttribute("aria-pressed", "true"),
       );
-      expect((await bridge.bootstrap()).learner?.avatar_color ?? null).toBeNull();
+      expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#9347DD");
     } finally {
       refuse.mockRestore();
     }
@@ -1172,14 +1244,14 @@ describe("Ella profile", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Done" }));
       fireEvent.click(await screen.findByRole("button", { name: /view profile/i }));
       fireEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
-      fireEvent.click(screen.getByRole("button", { name: "Pink" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pink Capsule" }));
       await waitFor(async () => expect((await read()).learner?.avatar_color).toBe("#FF3181"));
 
       await act(async () => {
         release();
         await held;
       });
-      expect(screen.getByRole("button", { name: "Pink" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Pink Capsule" })).toHaveAttribute("aria-pressed", "true");
     } finally {
       reread.mockRestore();
     }
@@ -1191,19 +1263,23 @@ function statTile(label: string): string | null {
   return screen.getByText(label).previousElementSibling?.textContent ?? null;
 }
 
-/** The colour the sidebar draws the learner's blob in. */
-function sidebarAvatarColor(): string {
-  return avatarColorIn(".sidebar");
+/** The avatar the sidebar draws the learner as. */
+function sidebarAvatar(): string | null {
+  return avatarIn(".sidebar");
 }
 
-/** The colour the welcome-back step draws the learner's blob in. */
-function welcomeBackAvatarColor(): string {
-  return avatarColorIn('[data-screen="onboarding-welcome-back"]');
+/** The avatar the welcome-back step greets the learner with. */
+function welcomeBackAvatar(): string | null {
+  return avatarIn('[data-screen="onboarding-welcome-back"]');
 }
 
-function avatarColorIn(container: string): string {
-  const avatar = document.querySelector<HTMLElement>(`${container} .learner-avatar`);
-  return avatar?.style.getPropertyValue("--avatar") ?? "";
+/** The avatar standing on the profile's card, not the ones to pick from. */
+function heroAvatar(): string | null {
+  return document.querySelector(".profile-hero .learner-avatar")?.getAttribute("data-avatar") ?? null;
+}
+
+function avatarIn(container: string): string | null {
+  return document.querySelector(`${container} [data-avatar]`)?.getAttribute("data-avatar") ?? null;
 }
 
 /** Name and age, skip the mic check, and arrive at the placement chat. */

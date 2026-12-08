@@ -1,6 +1,8 @@
 import { useState, type ReactElement } from "react";
-import { EllaGlyph, LearnerAvatar } from "./EllaMascot";
+import { EllaGlyph } from "./EllaMascot";
+import { AvatarRising } from "./LearnerAvatar";
 import { XpPill, XpSheet } from "./Xp";
+import type { Avatar } from "../lib/avatar";
 import type { XpView } from "../types";
 
 export type NavKey = "home" | "cast";
@@ -42,7 +44,7 @@ export function Sidebar({
   learnerName,
   streakDays,
   xp,
-  avatarColor,
+  avatar,
   onNavigate,
   onProfile,
 }: {
@@ -54,7 +56,7 @@ export function Sidebar({
   streakDays: number;
   /** The learner's XP; left out by an older backend, and then not shown. */
   xp?: XpView;
-  avatarColor: string;
+  avatar: Avatar;
   onNavigate: (key: NavKey) => void;
   onProfile: () => void;
 }) {
@@ -94,7 +96,7 @@ export function Sidebar({
             aria-current={profileActive ? "page" : undefined}
             onClick={onProfile}
           >
-            <LearnerAvatar color={avatarColor} />
+            <AvatarRising avatar={avatar} size={38} />
             <span className="profile__text">
               <strong>{learnerName}</strong>
               <small>View profile</small>

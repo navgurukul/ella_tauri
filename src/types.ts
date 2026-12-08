@@ -8,7 +8,8 @@ export interface Learner {
   age?: number | null;
   level_name: string;
   created_at: string;
-  /** `#RRGGBB`, or null until the learner picks one on their profile. */
+  /** `#RRGGBB`: the colour of their avatar, which names it (`lib/avatar.ts`).
+   * Null until they have one. */
   avatar_color?: string | null;
 }
 
@@ -566,7 +567,7 @@ export interface EllaBridge {
   /** "Add a learner": signs out whoever is in and opens an empty learner,
    * for onboarding to save somebody new in. */
   newProfile(): Promise<AppSnapshot>;
-  /** Stores a `#RRGGBB` avatar colour on the signed-in learner. */
+  /** Stores the signed-in learner's avatar, by its `#RRGGBB` colour. */
   saveAvatarColor(color: string): Promise<Learner>;
   startSession(topicId: string): Promise<Session>;
   /** Ella's lesson, the one she has ready, in today's talk. With none ready

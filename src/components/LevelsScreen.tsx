@@ -1,9 +1,10 @@
 import { useEffect, useId, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { BadgeRow, BadgeSheet } from "./Badges";
-import { EllaMascot } from "./EllaMascot";
 import { Check, Glyph, Lock } from "./Glyphs";
 import { MicGlyph } from "./HomeScreen";
+import { LearnerAvatar } from "./LearnerAvatar";
+import type { Avatar } from "../lib/avatar";
 import { bridge } from "../lib/bridge";
 import { levelTone } from "../lib/curriculum";
 import { learnerBadges } from "../lib/presentation";
@@ -39,7 +40,7 @@ type Pick = number | "anytime";
  */
 export function LevelsScreen({
   snapshot,
-  avatarColor,
+  avatar,
   busy,
   onBack,
   onPractise,
@@ -47,7 +48,7 @@ export function LevelsScreen({
   onBadgeStart,
 }: {
   snapshot: AppSnapshot;
-  avatarColor: string;
+  avatar: Avatar;
   busy: boolean;
   /** Back to the profile, which the level map belongs to. */
   onBack: () => void;
@@ -151,7 +152,7 @@ export function LevelsScreen({
               count={levels.length}
               step={learnersStep(shown, standing)}
               standing={standing}
-              avatarColor={avatarColor}
+              avatar={avatar}
               badges={badges.filter((badge) => badge.level === shown.number)}
               today={today}
               busy={busy}
@@ -298,7 +299,7 @@ function LevelPage({
   count,
   step,
   standing,
-  avatarColor,
+  avatar,
   badges,
   today,
   busy,
@@ -311,7 +312,7 @@ function LevelPage({
   /** The learner's step, on their own level. */
   step: number | null;
   standing: Standing | null;
-  avatarColor: string;
+  avatar: Avatar;
   badges: LearnerBadge[];
   today: Date;
   busy: boolean;
@@ -345,9 +346,7 @@ function LevelPage({
           <h2 className="display">{level.name}</h2>
           <p>{sub}</p>
         </div>
-        {current && (
-          <EllaMascot variant="profile" color={avatarColor} className="ella--level-peek" decorative />
-        )}
+        {current && <LearnerAvatar avatar={avatar} className="learner-avatar--level" />}
       </header>
 
       <div className="level-page__body">

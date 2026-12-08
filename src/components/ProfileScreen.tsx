@@ -1,10 +1,10 @@
 import { useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { BadgeDisc, BadgeRow, BadgeSheet } from "./Badges";
-import { EllaMascot } from "./EllaMascot";
 import { Glyph } from "./Glyphs";
+import { AvatarThumb, LearnerAvatar } from "./LearnerAvatar";
 import { LevelTrackCard } from "./LevelCard";
-import { AVATAR_COLORS, avatarTint } from "../lib/avatar";
+import { AVATARS, type Avatar } from "../lib/avatar";
 import { dayKey } from "../lib/days";
 import {
   earnedBadges,
@@ -25,14 +25,15 @@ const NEXT_UP = 3;
 
 /**
  * My profile, as the Ella Desktop design lays it out. On the left, the learner
- * in the colour they gave their Ella, with her rising out of the corner; their
- * counts; and the settings. On the right, MY LEVEL with a track of every
- * level, and the badges: those earned, latest first, and the ones to earn
- * next. A badge opens its sheet, and "Where to earn more" the level map.
+ * on their avatar's wash, with the avatar standing in the corner as on Ella
+ * Mobile's profile; their counts; and the settings. On the right, MY LEVEL
+ * with a track of every level, and the badges: those earned, latest first, and
+ * the ones to earn next. A badge opens its sheet, and "Where to earn more" the
+ * level map.
  */
 export function ProfileScreen({
   snapshot,
-  avatarColor,
+  avatar,
   busy,
   onSave,
   onAvatarColor,
@@ -43,10 +44,11 @@ export function ProfileScreen({
   onBadgeStart,
 }: {
   snapshot: AppSnapshot;
-  avatarColor: string;
+  avatar: Avatar;
   busy: boolean;
   /** Saves the learner; resolves false when the backend refused the change. */
   onSave: (name: string, age: number | null) => Promise<boolean>;
+  /** An avatar picked, by its colour, which is how it is saved. */
   onAvatarColor: (color: string) => void;
   onMicCheck: () => void;
   onLevels: () => void;
@@ -92,7 +94,7 @@ export function ProfileScreen({
     if (await onSave(name, age ? parsedAge : null)) setEditing(false);
   }
 
-  /** Escape puts the name and age back as they are saved. The colour is
+  /** Escape puts the name and age back as they are saved. The avatar is
    * saved the moment it is picked, so it stays. */
   function cancelOnEscape(event: KeyboardEvent) {
     if (event.key === "Escape") setEditing(false);
@@ -110,7 +112,7 @@ export function ProfileScreen({
         <div className="profile-col">
           <section
             className="profile-hero"
-            style={{ background: avatarTint(avatarColor) }}
+            style={{ background: avatar.tint }}
             aria-label="About you"
           >
             <div className="profile-hero__text">
@@ -137,17 +139,20 @@ export function ProfileScreen({
                     />
                     <span>years old</span>
                   </div>
-                  <div className="swatches" role="group" aria-label="Avatar colour">
-                    {AVATAR_COLORS.map((color) => (
+                  <div className="avatar-tiles" role="group" aria-label="Avatar">
+                    {AVATARS.map((choice) => (
                       <button
-                        key={color.value}
+                        key={choice.id}
                         type="button"
-                        className={`swatch ${color.value === avatarColor ? "is-picked" : ""}`.trim()}
-                        style={{ background: color.value }}
-                        aria-label={color.name}
-                        aria-pressed={color.value === avatarColor}
-                        onClick={() => onAvatarColor(color.value)}
-                      />
+                        className={`avatar-tile ${choice.id === avatar.id ? "is-picked" : ""}`.trim()}
+                        aria-label={choice.name}
+                        aria-pressed={choice.id === avatar.id}
+                        onClick={() => onAvatarColor(choice.color)}
+                      >
+                        <span className="avatar-tile__disc" style={{ background: choice.tint }}>
+                          <AvatarThumb avatar={choice} size={34} />
+                        </span>
+                      </button>
                     ))}
                   </div>
                   <button type="submit" className="profile-hero__done" disabled={!canSave}>
@@ -170,12 +175,7 @@ export function ProfileScreen({
                 </>
               )}
             </div>
-            <EllaMascot
-              variant="profile"
-              color={avatarColor}
-              className="ella--profile-peek"
-              decorative
-            />
+            <LearnerAvatar avatar={avatar} className="learner-avatar--profile" />
           </section>
 
           <div className="profile-stats">

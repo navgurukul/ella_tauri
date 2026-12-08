@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
-import { EllaMascot, LearnerAvatar, VoiceMeter } from "./EllaMascot";
+import { EllaMascot, VoiceMeter } from "./EllaMascot";
+import { AvatarRising } from "./LearnerAvatar";
 import { MicGlyph } from "./HomeScreen";
 import { PlacementTalk } from "./PlacementTalk";
-import { avatarColorFor } from "../lib/avatar";
+import { avatarFor } from "../lib/avatar";
 import { createVoiceCapture } from "../lib/speech";
 import type { LearnerProfile, ProfileEntry } from "../types";
 
@@ -313,8 +314,8 @@ function NameStep({
 
 /**
  * Log in on a laptop that knows one learner: there is no name to type or
- * pick. Ella greets them in their own colour, and one press takes them back
- * to everything they left. Somebody else can add themselves from here.
+ * pick. Their own avatar greets them, and one press takes them back to
+ * everything they left. Somebody else can add themselves from here.
  */
 function WelcomeBackStep({
   learner,
@@ -330,7 +331,7 @@ function WelcomeBackStep({
   return (
     <div className="ob-step" data-screen="onboarding-welcome-back">
       <div className="ob-step__column">
-        <LearnerAvatar color={avatarColorFor(learner)} size="lg" />
+        <AvatarRising avatar={avatarFor(learner)} size={92} />
         <h1 className="display ob-step__title ob-step__title--greeting">Welcome back, {learner.name}!</h1>
         <p className="ob-step__sub">Your talks and your streak are just as you left them.</p>
         {/* Focused, so Enter takes them in as it does on the other steps. */}
@@ -349,9 +350,9 @@ function WelcomeBackStep({
 }
 
 /**
- * Log in on a laptop shared by several learners: each one's blob in their own
- * colour, and a press takes that learner back to their own talks, streak and
- * level. The last tile adds somebody new.
+ * Log in on a laptop shared by several learners: each one's own avatar, and
+ * a press takes that learner back to their own talks, streak and level. The
+ * last tile adds somebody new.
  */
 function LearnerPicker({
   profiles,
@@ -373,7 +374,7 @@ function LearnerPicker({
           {profiles.map((profile) => (
             <li key={profile.id}>
               <button className="learner-picker__card" disabled={busy} onClick={() => onPick(profile.id)}>
-                <LearnerAvatar color={avatarColorFor(profile)} size="lg" />
+                <AvatarRising avatar={avatarFor(profile)} size={92} />
                 <span className="learner-picker__name">{profile.name}</span>
               </button>
             </li>
