@@ -18,6 +18,15 @@ export interface LearnerProfile {
   avatar_color?: string | null;
 }
 
+/** One learner kept on this laptop, as the learner picker shows them. */
+export interface ProfileEntry {
+  id: string;
+  name: string;
+  avatar_color?: string | null;
+  /** The learner whose talks are open now. */
+  active: boolean;
+}
+
 /** One local calendar day on which the learner gave at least one answer. */
 export interface DayActivity {
   /** `YYYY-MM-DD` on the learner's own clock. */
@@ -161,6 +170,9 @@ export interface AppSnapshot {
   /** Whoever is saved on this laptop, signed in or not; null on a laptop
    * nobody has used yet. */
   saved_learner?: LearnerProfile | null;
+  /** Every learner saved on this laptop, signed in or not, oldest first, for
+   * the learner picker. Empty on a laptop nobody has used yet. */
+  profiles?: ProfileEntry[];
   /** Every topic written for the learner's level, in the order Home offers
    * them: today's talk first. */
   topics: Topic[];
@@ -541,13 +553,19 @@ export interface VoiceStreamFinishInput {
 
 export interface EllaBridge {
   bootstrap(): Promise<AppSnapshot>;
-  /** Saves the laptop's learner and signs them in. After a log out this is
-   * the same learner onboarding again, so their talks stay theirs. */
+  /** Saves the open learner and signs them in. To save somebody new
+   * alongside the learners already here, `newProfile` first. */
   saveLearner(name: string, age?: number | null): Promise<Learner>;
   /** Signs the saved learner back in. Refused when nobody is saved yet. */
   logIn(): Promise<Learner>;
   /** Signs out. Deletes nothing: logging back in finds every talk again. */
   logOut(): Promise<AppSnapshot>;
+  /** The learner picker: opens learner `id` and signs them in to everything
+   * they had. Refused for an id that is not a learner on this laptop. */
+  switchProfile(id: string): Promise<Learner>;
+  /** "Add a learner": signs out whoever is in and opens an empty learner,
+   * for onboarding to save somebody new in. */
+  newProfile(): Promise<AppSnapshot>;
   /** Stores a `#RRGGBB` avatar colour on the signed-in learner. */
   saveAvatarColor(color: string): Promise<Learner>;
   startSession(topicId: string): Promise<Session>;

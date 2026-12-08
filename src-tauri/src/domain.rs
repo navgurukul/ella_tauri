@@ -189,6 +189,10 @@ pub struct AppSnapshot {
     /// Whoever is saved on this laptop, signed in or not, so "Log in" can
     /// welcome them back by name. `None` only on a fresh laptop.
     pub saved_learner: Option<LearnerProfile>,
+    /// Every learner saved on this laptop, signed in or not, for the learner
+    /// picker (`crate::profiles`). Empty only on a fresh laptop.
+    #[serde(default)]
+    pub profiles: Vec<crate::profiles::ProfileEntry>,
     /// Every topic written for the learner's level, in the order Home offers
     /// them: today's talk first (`topics::offered`).
     pub topics: Vec<Topic>,

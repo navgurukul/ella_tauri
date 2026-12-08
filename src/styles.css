@@ -1501,6 +1501,7 @@ button.settings__row:not(:disabled):hover { color: var(--violet); }
   stroke-linejoin: round;
 }
 .settings__value { font-size: 14px; font-weight: 500; color: var(--ink-60); }
+.settings__value--chevron { display: inline-flex; align-items: center; gap: 10px; }
 .settings__row--danger { justify-content: flex-start; border-bottom: none; color: var(--pink); font-weight: 700; }
 button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
 .settings__row:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -2406,6 +2407,61 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
 
 /* Log in's welcome back: the learner's own blob over the greeting. */
 .ob-step__title--greeting { margin-top: 22px; }
+.ob-step__other { margin: 18px 0 0; font-size: 15px; font-weight: 500; color: var(--ink-55); }
+.ob-step__other .link-button { font-size: 15px; font-weight: 700; color: var(--violet); }
+.ob-step__other .link-button:hover { color: var(--violet-deep); }
+
+/* Log in on a shared laptop: one tile per learner, and one to add somebody. */
+.learner-picker__column { width: 720px; }
+.learner-picker {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 18px;
+  margin: 34px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.learner-picker__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 150px;
+  padding: 20px 12px 16px;
+  border: 2px solid transparent;
+  border-radius: var(--r-tile);
+  background: var(--white);
+  box-shadow: 0 8px 22px rgba(38, 38, 38, 0.08);
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+.learner-picker__card:not(:disabled):hover,
+.learner-picker__card:focus-visible { border-color: var(--violet); outline: none; }
+.learner-picker__card:disabled { opacity: 0.55; cursor: not-allowed; }
+.learner-picker__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--display);
+  font-size: 19px;
+  font-weight: 700;
+}
+.learner-picker__card--add { background: transparent; border: 2px dashed var(--ink-16); box-shadow: none; color: var(--violet); }
+.learner-picker__plus {
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  background: var(--lilac);
+  font-family: var(--display);
+  font-size: 48px;
+  font-weight: 700;
+  line-height: 1;
+}
 
 /* mic check */
 .ob-mic-wrap { position: relative; width: 116px; height: 116px; margin-top: 38px; }
