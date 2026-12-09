@@ -1,5 +1,7 @@
 pub mod application;
+mod background;
 pub use ella_prompts::curriculum;
+mod desktop_settings;
 pub mod domain;
 pub mod error;
 pub mod infrastructure;
@@ -19,6 +21,7 @@ mod telemetry_policy;
 mod telemetry_queue;
 mod telemetry_switch;
 pub mod topics;
+mod tray;
 pub mod vocab;
 pub mod words;
 pub mod xp;
@@ -31,6 +34,7 @@ use std::{
 };
 
 use application::{AppService, SpeechBroadcast};
+use desktop_settings::DesktopSettingsStore;
 use domain::SpeechStreamEvent;
 use infrastructure::{
     database::Database,
@@ -56,6 +60,7 @@ struct WindowSetup(AppHandle);
 impl SetupSink for WindowSetup {
     fn announce(&self, progress: &SetupProgress) {
         let _ = self.0.emit(SETUP_EVENT, progress);
+        tray::setup_changed(&self.0, progress);
     }
 }
 
@@ -91,13 +96,32 @@ impl Drop for EngineShutdownGuard {
     }
 }
 
+/// Managed once Ella's icon is in the tray: only then may closing the window
+/// hide it rather than quit.
+struct TrayInstalled;
+
+/// What the laptop passes when it starts Ella at sign-in (`tauri-plugin-
+/// autostart`): she starts hidden in the tray and loads her model there.
+const START_HIDDEN: &str = "--hidden";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First, so a second launch hands over before anything else starts:
+        // it never opens the database or loads a model, and the Ella already
+        // running in the tray shows her window instead.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
         // Both plugins exist for one flow: download a signed update, install
         // it, restart into it.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        // "Ella is ready", when setup ends behind a hidden window (tray.rs).
+        .plugin(tauri_plugin_notification::init())
+        // "Start Ella when the laptop starts", in the window's settings.
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![START_HIDDEN]),
+        ))
         .setup(|app| {
             // The running build's version in the title bar, where a tester can
             // read it off a screenshot. Taken from the bundle rather than
@@ -107,9 +131,6 @@ pub fn run() {
                     "Ella {} — Speak English every day",
                     app.package_info().version
                 ));
-                if let Err(error) = window_fit::fit_to_screen(&window) {
-                    eprintln!("[window] could not fit the window to the screen: {error}");
-                }
                 window_fit::zoom_to_window(&window);
             }
             let data_dir = app.path().app_data_dir()?;
@@ -119,6 +140,8 @@ pub fn run() {
                 .ok()
                 .map(|directory| directory.join("engines"));
             std::fs::create_dir_all(&data_dir)?;
+            // Before the tray, whose close button reads it.
+            app.manage(DesktopSettingsStore::open(&data_dir));
             // Latency/error events and Canary failure audio outlive the
             // session so improvements can be reviewed over time. The events
             // leave in batches the telemetry policy allows: what runs, and
@@ -157,13 +180,40 @@ pub fn run() {
             if let Err(error) = service.sign_out_on_shared_laptop() {
                 eprintln!("[profiles] could not sign out on a shared laptop: {error}");
             }
+            // Before setup starts, so the icon is there for its first
+            // announcement. A missing icon costs the way back to a hidden
+            // window, so the window closes for real without one (see
+            // `on_window_event`).
+            let in_tray = match tray::install(app.handle(), &setup.latest()) {
+                Ok(()) => {
+                    app.manage(TrayInstalled);
+                    true
+                }
+                Err(error) => {
+                    eprintln!("[tray] could not put Ella in the tray: {error}");
+                    false
+                }
+            };
+            // Started by the laptop, Ella stays in the tray and gets ready
+            // there; without a tray to open her from, she shows as usual.
+            if in_tray && std::env::args().any(|arg| arg == START_HIDDEN) {
+                tray::start_hidden(app.handle());
+            } else if let Some(window) = app.get_webview_window("main") {
+                window_fit::show_fitted(&window);
+            }
             setup.start();
             app.manage(SetupState(setup));
             service.set_speech_broadcast(Arc::new(WindowSpeech(app.handle().clone())));
             app.manage(AppState(Arc::clone(&service)));
             send_talks_for_review(Arc::downgrade(&service));
             app.resources_table().add(EngineShutdownGuard(service));
+            background::start(app.handle().clone());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.app_handle().try_state::<TrayInstalled>().is_some() {
+                tray::on_window_event(window, event);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             ipc::bootstrap,
@@ -174,6 +224,9 @@ pub fn run() {
             ipc::set_pin,
             ipc::log_out,
             ipc::save_avatar_color,
+            ipc::desktop_settings,
+            ipc::save_desktop_settings,
+            ipc::update_ready,
             ipc::switch_profile,
             ipc::new_profile,
             ipc::start_session,
@@ -201,6 +254,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Ella")
         .run(|app, event| {
+            // The Dock icon on macOS, clicked while the window is hidden.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                tray::show_main(app);
+            }
             // Tauri exits the process without dropping managed state, so this
             // is the last chance to stop llama-server, free Canary's Metal
             // buffers and fold the database's write-ahead log into

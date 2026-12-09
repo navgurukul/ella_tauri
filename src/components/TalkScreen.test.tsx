@@ -316,3 +316,47 @@ describe("Word of the day's card", () => {
     expect(document.querySelector(".is-todays-word")).toBeNull();
   });
 });
+
+describe("a window closed to the tray", () => {
+  type TrayBridge = {
+    onWindowHidden?: (handler: () => void) => Promise<() => void>;
+    onWindowShown?: (handler: () => void) => Promise<() => void>;
+  };
+
+  afterEach(() => {
+    delete (bridge as TrayBridge).onWindowHidden;
+    delete (bridge as TrayBridge).onWindowShown;
+  });
+
+  it("does not say a reply that arrives after it hid, nor open the mic for it", async () => {
+    const clock = handClock();
+    const mic = fakeMic();
+    const said = linesSaid();
+    let hide = () => {};
+    Object.assign(bridge as TrayBridge, {
+      onWindowHidden: async (handler: () => void) => {
+        hide = handler;
+        return () => {};
+      },
+      onWindowShown: async () => () => {},
+    });
+    const session = await openTalk();
+    const reply = await bridge.sendTextTurn(session.id, "Two samosas, please.");
+    let answer: (result: typeof reply) => void = () => {};
+    vi.spyOn(bridge, "sendVoiceTurn").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    finish(said[0]);
+    await screen.findByRole("button", { name: "Stop and send" });
+    speakInto(mic, clock);
+    fireEvent.click(screen.getByRole("button", { name: "Stop and send" }));
+    await waitFor(() => expect(bridge.sendVoiceTurn).toHaveBeenCalled());
+
+    act(() => hide());
+    await act(async () => answer(reply));
+
+    // Let the turn settle: without the window hidden, it would be said now.
+    await act(async () => new Promise((settled) => setTimeout(settled, 50)));
+    expect(said).toHaveLength(1);
+    expect(mic.start).toHaveBeenCalledOnce();
+  });
+});
+

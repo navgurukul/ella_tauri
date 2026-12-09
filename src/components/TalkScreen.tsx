@@ -245,6 +245,40 @@ export function TalkScreen({
     };
   }, [session.id]);
 
+  // Closing the window leaves Ella running in the tray. A hidden window must
+  // not go on listening or talking: the mic closes without sending, and she
+  // stops mid-sentence. A reply still on its way when it hid is shown but not
+  // said, and the mic does not open after it. The talk itself stays where it
+  // was for when the window comes back.
+  const pauseForHidden = useRef<() => void>(() => undefined);
+  const hidden = useRef(false);
+  useEffect(() => {
+    const stops: (() => void)[] = [];
+    let dropped = false;
+    const keep = (subscribed: Promise<() => void> | undefined) =>
+      void subscribed
+        ?.then((stop) => {
+          if (dropped) stop();
+          else stops.push(stop);
+        })
+        .catch(() => undefined);
+    keep(
+      bridge.onWindowHidden?.(() => {
+        hidden.current = true;
+        pauseForHidden.current();
+      }),
+    );
+    keep(
+      bridge.onWindowShown?.(() => {
+        hidden.current = false;
+      }),
+    );
+    return () => {
+      dropped = true;
+      stops.forEach((stop) => stop());
+    };
+  }, []);
+
   useEffect(() => {
     if (!typing && focusMicAfterModeSwitch.current) {
       focusMicAfterModeSwitch.current = false;
@@ -468,7 +502,7 @@ export function TalkScreen({
   useEffect(() => {
     if (!answerDue || sending || micStarting || state !== "resting") return;
     setAnswerDue(false);
-    if (typing || pendingSummary || !voice.current.supported) return;
+    if (typing || pendingSummary || hidden.current || !voice.current.supported) return;
     llog("mic:auto-open", `${speaker} finished speaking; opening the mic for the answer`);
     void beginListening(true);
     // beginListening is redeclared every render; the state it reads is fresh.
@@ -812,6 +846,13 @@ export function TalkScreen({
       );
       return;
     }
+    // The window hid while she was thinking: the reply is on screen for when
+    // it comes back, and the replay button says it then.
+    if (hidden.current) {
+      stopPlayback();
+      setState("resting");
+      return;
+    }
     playElla(result.ella_message.content, result);
   }
 
@@ -894,6 +935,11 @@ export function TalkScreen({
     spaceAction.current = () => {
       if (typing || interactionLocked) return;
       pressMic();
+    };
+    pauseForHidden.current = () => {
+      stopPlayback();
+      if (!sending) setState("resting");
+      void dropCapture();
     };
   });
 

@@ -278,6 +278,16 @@ enum Verdict {
     Read(Option<Readiness>),
 }
 
+/// The day's practice reminder, when someone is due one
+/// (`AppService::practice_nudge`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PracticeNudge {
+    /// Who to call by name: none on a laptop several learners share.
+    pub name: Option<String>,
+    /// Days in a row they have practised up to yesterday: what today keeps.
+    pub streak_days: u32,
+}
+
 pub struct AppService {
     database: Database,
     engine: Arc<dyn TutorEngine>,
@@ -796,6 +806,31 @@ impl AppService {
             self.database.sign_out()?;
         }
         Ok(())
+    }
+
+    /// What the day's practice reminder says, or None when there is no one to
+    /// remind: nobody saved on this laptop yet, or the learner Ella last had
+    /// in has already practised today. On a laptop several learners share,
+    /// one learner's name and streak would be wrong for the rest, so the
+    /// reminder names nobody.
+    pub fn practice_nudge(&self) -> EllaResult<Option<PracticeNudge>> {
+        let Some((learner, _)) = self.database.learner()? else {
+            return Ok(None);
+        };
+        let days: Vec<String> = self.database.progress()?.days.into_iter().map(|day| day.day).collect();
+        let today = Local::now().date_naive();
+        if days.contains(&today.format("%Y-%m-%d").to_string()) {
+            return Ok(None);
+        }
+        let shared = self.profiles.is_some() && self.profiles()?.len() > 1;
+        Ok(Some(if shared {
+            PracticeNudge::default()
+        } else {
+            PracticeNudge {
+                name: Some(learner.name),
+                streak_days: crate::desktop_settings::streak_days(&days, today),
+            }
+        }))
     }
 
     /// Sign out and nothing more: the learner, their talks and their progress
@@ -4095,6 +4130,33 @@ mod tests {
         let relaunched = open().bootstrap().unwrap();
         assert_eq!(relaunched.learner.unwrap().name, "Kabir", "the last learner opens next launch");
         assert_eq!(relaunched.profiles.len(), 2);
+    }
+
+    /// The practice reminder goes to whoever has not practised today, by name
+    /// only when they are the laptop's one learner.
+    #[test]
+    fn the_practice_reminder_names_the_only_learner_and_skips_who_practised() {
+        let directory = tempfile::tempdir().unwrap();
+        let profiles = Profiles::open(directory.path());
+        let database = Database::open(&profiles.active_path()).unwrap();
+        let service = AppService::new(database, Box::new(DemoEngine)).with_profiles(profiles);
+        assert_eq!(service.practice_nudge().unwrap(), None, "nobody to remind yet");
+
+        service.save_learner("Asha", Some(14)).unwrap();
+        assert_eq!(
+            service.practice_nudge().unwrap(),
+            Some(PracticeNudge { name: Some("Asha".into()), streak_days: 0 })
+        );
+        answered_talk(&service, "street-food");
+        assert_eq!(service.practice_nudge().unwrap(), None, "she practised today");
+
+        service.new_profile().unwrap();
+        service.save_learner("Kabir", Some(16)).unwrap();
+        assert_eq!(
+            service.practice_nudge().unwrap(),
+            Some(PracticeNudge::default()),
+            "a shared laptop's reminder names nobody"
+        );
     }
 
     /// A learner's PIN signs them in, and nothing else does: not "Log in"

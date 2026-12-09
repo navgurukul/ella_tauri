@@ -19,6 +19,7 @@ import type {
   ProfileEntry,
   Assessment,
   DayActivity,
+  DesktopSettings,
   EllaBridge,
   Learner,
   LearnerProgress,
@@ -203,6 +204,13 @@ class TauriBridge implements EllaBridge {
     );
     return stop;
   };
+  /** Matches WINDOW_HIDDEN_EVENT in src-tauri/src/tray.rs. */
+  onWindowHidden = async (handler: () => void) => listen("ella://window-hidden", () => handler());
+  /** Matches WINDOW_SHOWN_EVENT in src-tauri/src/tray.rs. */
+  onWindowShown = async (handler: () => void) => listen("ella://window-shown", () => handler());
+  desktopSettings = () => invoke<DesktopSettings>("desktop_settings");
+  saveDesktopSettings = (chosen: DesktopSettings) =>
+    invoke<DesktopSettings>("save_desktop_settings", { chosen });
   beginVoiceStream = (sessionId: string) => invoke<string>("begin_voice_stream", { sessionId });
   pushVoiceStream = (streamId: string, samples: number[], sampleRate: number) =>
     invoke<void>("push_voice_stream", { streamId, samples, sampleRate });

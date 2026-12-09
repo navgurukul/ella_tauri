@@ -97,6 +97,12 @@ impl SetupProgress {
     }
 }
 
+/// Any announcement, for other modules' tests to build theirs from.
+#[cfg(test)]
+pub(crate) fn progress_for_tests() -> SetupProgress {
+    SetupProgress::at(SetupStage::Loading, "")
+}
+
 /// Where each announcement goes besides `Setup` itself: the window, in the app.
 pub trait SetupSink: Send + Sync {
     fn announce(&self, progress: &SetupProgress);
@@ -105,10 +111,19 @@ pub trait SetupSink: Send + Sync {
 /// One run of setup, kept so "Try again" can start it over.
 type SetupJob = Arc<dyn Fn(&Setup) + Send + Sync>;
 
+/// Lets go of what setup loaded, if nothing is using it; true when it did.
+type RestJob = Box<dyn Fn() -> bool + Send + Sync>;
+
 pub struct Setup {
     latest: Mutex<SetupProgress>,
     running: AtomicBool,
     job: Option<SetupJob>,
+    /// Set for a setup that loads a model, which is the only kind worth
+    /// resting (`rest`).
+    rest: Option<RestJob>,
+    /// The model was let go of while Ella was hidden, and comes back when
+    /// she is opened (`wake`).
+    resting: AtomicBool,
     sink: Box<dyn SetupSink>,
 }
 
@@ -123,6 +138,8 @@ impl Setup {
             }),
             running: AtomicBool::new(false),
             job: None,
+            rest: None,
+            resting: AtomicBool::new(false),
             sink,
         })
     }
@@ -136,15 +153,22 @@ impl Setup {
         paths: EnginePaths,
         models_root: PathBuf,
     ) -> Arc<Self> {
-        Self::with_job(
+        let resting = slot.clone();
+        Self::with_jobs(
             sink,
             Arc::new(move |setup: &Setup| {
                 setup.prepare(slot.clone(), paths.clone(), models_root.clone())
             }),
+            Some(Box::new(move || resting.clear_if_idle("Ella is waking up."))),
         )
     }
 
+    #[cfg(test)]
     fn with_job(sink: Box<dyn SetupSink>, job: SetupJob) -> Arc<Self> {
+        Self::with_jobs(sink, job, None)
+    }
+
+    fn with_jobs(sink: Box<dyn SetupSink>, job: SetupJob, rest: Option<RestJob>) -> Arc<Self> {
         Arc::new(Self {
             latest: Mutex::new(SetupProgress {
                 seq: 1,
@@ -152,6 +176,8 @@ impl Setup {
             }),
             running: AtomicBool::new(false),
             job: Some(job),
+            rest,
+            resting: AtomicBool::new(false),
             sink,
         })
     }
@@ -204,7 +230,50 @@ impl Setup {
         true
     }
 
-    /// Only called with `running` just set, by `start` or `retry`.
+    /// Lets go of the model while Ella is hidden, for a laptop short of
+    /// memory. Only once setup is ready, with no run under way, and only if
+    /// nothing is using the model: false, and nothing changes, otherwise.
+    /// Nothing is announced, because nothing changes for the learner until
+    /// they open Ella again (`wake`).
+    pub fn rest(&self) -> bool {
+        let Some(rest) = &self.rest else { return false };
+        // Held throughout, so a `wake` cannot run between the check and the
+        // model going: it would find nothing resting, and Ella would stay
+        // without one.
+        let latest = self.lock();
+        if latest.stage != SetupStage::Ready
+            || self.running.load(Ordering::SeqCst)
+            || self.resting.load(Ordering::SeqCst)
+        {
+            return false;
+        }
+        if !rest() {
+            return false;
+        }
+        self.resting.store(true, Ordering::SeqCst);
+        true
+    }
+
+    /// Ella is opened after resting: the model loads again by the same run a
+    /// launch makes, announced as it goes, so the window can say she is
+    /// waking up. False when she was not resting.
+    pub fn wake(self: &Arc<Self>) -> bool {
+        let mut latest = self.lock();
+        if !self.resting.swap(false, Ordering::SeqCst) || self.running.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        self.announce_to(&mut latest, SetupProgress::at(SetupStage::Loading, "Ella is waking up"));
+        drop(latest);
+        self.spawn();
+        true
+    }
+
+    #[cfg(test)]
+    fn is_resting(&self) -> bool {
+        self.resting.load(Ordering::SeqCst)
+    }
+
+    /// Only called with `running` just set, by `start`, `retry` or `wake`.
     fn spawn(self: &Arc<Self>) {
         let Some(job) = self.job.clone() else { return };
         let setup = Arc::clone(self);
@@ -661,6 +730,75 @@ mod tests {
         })
         .unwrap();
         assert_eq!(json["trouble"], "blocked");
+    }
+
+    /// A setup whose runs say Ready, and whose model can be let go of while
+    /// `idle` says nothing is using it. Counts runs and rests.
+    fn restable(
+        recorder: &Recorder,
+        idle: Arc<AtomicBool>,
+    ) -> (Arc<Setup>, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let rests = Arc::new(AtomicUsize::new(0));
+        let (run_count, rest_count) = (Arc::clone(&runs), Arc::clone(&rests));
+        let setup = Setup::with_jobs(
+            Box::new(recorder.clone()),
+            Arc::new(move |setup: &Setup| {
+                run_count.fetch_add(1, Ordering::SeqCst);
+                setup.announce(SetupProgress::at(SetupStage::Ready, "ready"));
+            }),
+            Some(Box::new(move || {
+                let free = idle.load(Ordering::SeqCst);
+                if free {
+                    rest_count.fetch_add(1, Ordering::SeqCst);
+                }
+                free
+            })),
+        );
+        (setup, runs, rests)
+    }
+
+    #[test]
+    fn a_rested_model_loads_again_when_ella_wakes() {
+        let recorder = Recorder::default();
+        let idle = Arc::new(AtomicBool::new(true));
+        let (setup, runs, rests) = restable(&recorder, Arc::clone(&idle));
+        assert!(!setup.rest(), "nothing to let go of before it has loaded");
+        assert!(!setup.wake(), "nor anything to wake");
+
+        setup.start();
+        settle(&setup);
+        assert_eq!(setup.latest().stage, SetupStage::Ready);
+
+        idle.store(false, Ordering::SeqCst);
+        assert!(!setup.rest(), "a model in use is kept");
+        assert!(!setup.is_resting());
+
+        idle.store(true, Ordering::SeqCst);
+        assert!(setup.rest());
+        assert!(setup.is_resting());
+        assert!(!setup.rest(), "resting once is enough");
+        assert_eq!(rests.load(Ordering::SeqCst), 1);
+        assert_eq!(setup.latest().stage, SetupStage::Ready, "the window hears nothing until she wakes");
+
+        assert!(setup.wake());
+        settle(&setup);
+        assert!(!setup.is_resting());
+        assert_eq!(runs.load(Ordering::SeqCst), 2, "the model loaded again");
+        let stages: Vec<_> = recorder.0.lock().unwrap().iter().map(|p| p.stage).collect();
+        assert_eq!(
+            stages[stages.len() - 2..],
+            [SetupStage::Loading, SetupStage::Ready],
+            "waking is announced, and then ready"
+        );
+        assert!(!setup.wake(), "awake already");
+    }
+
+    #[test]
+    fn a_setup_with_nothing_to_load_never_rests() {
+        let setup = Setup::ready(Box::new(Recorder::default()));
+        assert!(!setup.rest());
+        assert!(!setup.wake());
     }
 
     #[test]
