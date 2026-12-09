@@ -161,6 +161,9 @@ export async function downloadUpdateInBackground(
     }
   }
 
+  // Said by the tray only while the window, which says it itself, is hidden.
+  void invoke("update_ready", { version }).catch(() => undefined);
+
   const ready = update;
   let applied = false;
   const apply: ApplyUpdate = async (via = "restart") => {

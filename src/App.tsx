@@ -163,19 +163,29 @@ export default function App() {
     whatsNew && !gated
       ? { stage: "updated", version: whatsNew.version, downloadedBytes: 0, totalBytes: 0, notes: whatsNew.notes }
       : null;
+  // Past the setup screen, setup only goes back from ready when Ella let go
+  // of her model while hidden in the tray and is loading it again: the page
+  // stays as it was, under a veil, rather than the setup screen taking it.
+  const waking = !gated && setup.state !== null && setup.state.stage !== "ready";
+  // Every screen shows this, so the veil rides along with it.
   const updateToast = (
-    <UpdateToast
-      progress={update ?? updated}
-      onRestart={applyUpdate && !gated ? () => void applyUpdate() : undefined}
-      onDismiss={() => {
-        if (update) {
-          setUpdate(null);
-        } else if (whatsNew) {
-          markWhatsNewSeen(whatsNew.version);
-          setWhatsNew(null);
-        }
-      }}
-    />
+    <>
+      <UpdateToast
+        progress={update ?? updated}
+        onRestart={applyUpdate && !gated ? () => void applyUpdate() : undefined}
+        onDismiss={() => {
+          if (update) {
+            setUpdate(null);
+          } else if (whatsNew) {
+            markWhatsNewSeen(whatsNew.version);
+            setWhatsNew(null);
+          }
+        }}
+      />
+      {waking && setup.state && (
+        <WakingVeil failed={setup.state.stage === "failed"} retrying={setup.retrying} onRetry={setup.retry} />
+      )}
+    </>
   );
 
   useEffect(() => {
@@ -987,6 +997,27 @@ function UpdateToast({
             <li key={note}>{note}</li>
           ))}
         </ul>
+      )}
+    </div>
+  );
+}
+
+/** Ella is loading her model again after resting in the tray. */
+function WakingVeil({ failed, retrying, onRetry }: { failed: boolean; retrying: boolean; onRetry: () => void }) {
+  return (
+    <div className="veil" role="status" aria-live="polite">
+      {failed ? (
+        <>
+          <span>Ella could not wake up.</span>
+          <button className="veil__retry" onClick={onRetry} disabled={retrying}>
+            Try again
+          </button>
+        </>
+      ) : (
+        <>
+          <LoaderCircle className="spin" aria-hidden="true" />
+          <span>Ella is waking up…</span>
+        </>
       )}
     </div>
   );

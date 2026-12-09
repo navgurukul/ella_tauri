@@ -12,7 +12,10 @@
 //! window opens no bigger than the screen it is on. `tauri.conf.json`'s
 //! minimum, 960 by 500, fits a 1366 by 768 screen at 125% with its taskbar.
 
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 
 use tauri::{LogicalSize, Runtime, WebviewWindow};
 
@@ -73,10 +76,24 @@ pub fn fitted_inner_size(
     (width < inner.0 || height < inner.1).then_some((width, height))
 }
 
+/// Shows the window and, the first time, fits it to its screen. The window is
+/// made hidden (`tauri.conf.json`), because on Windows maximizing a window
+/// also shows it: Ella started hidden in the tray fits hers the first time
+/// it is opened instead.
+pub fn show_fitted<R: Runtime>(window: &WebviewWindow<R>) {
+    static FIT: AtomicBool = AtomicBool::new(false);
+    let _ = window.show();
+    if !FIT.swap(true, Ordering::SeqCst) {
+        if let Err(error) = fit_to_screen(window) {
+            eprintln!("[window] could not fit the window to the screen: {error}");
+        }
+    }
+}
+
 /// Shrinks a window that opened bigger than its screen's work area, which the
 /// 1440 by 900 default is on most Windows laptops, so none of it hides behind
 /// the taskbar. On Windows it is then maximized, as such a small screen wants.
-pub fn fit_to_screen<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+fn fit_to_screen<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     let Some(monitor) = window.current_monitor()? else {
         return Ok(());
     };

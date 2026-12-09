@@ -645,6 +645,23 @@ impl EngineSlot {
         self.closed.load(Ordering::SeqCst)
     }
 
+    /// Lets go of the engine, and its model's memory with it, while Ella rests
+    /// hidden in the tray, but only if nothing is using it: a reply or an
+    /// assessment holds it for as long as it runs, and resting is never worth
+    /// waiting on one. False, and nothing changes, when it is in use or not
+    /// there.
+    pub fn clear_if_idle(&self, waiting_on: impl Into<String>) -> bool {
+        let taken = match self.inner.try_write() {
+            Ok(mut slot) => slot.take(),
+            Err(_) => return false,
+        };
+        let Some(engine) = taken else { return false };
+        self.waiting_on(waiting_on);
+        // Outside the lock, as in `fill`: its llama-server stops as it drops.
+        drop(engine);
+        true
+    }
+
     /// Take out an engine that never became ready, before setup tries again,
     /// so the retry's model is not loaded beside the failed one's.
     pub fn clear(&self, waiting_on: impl Into<String>) {

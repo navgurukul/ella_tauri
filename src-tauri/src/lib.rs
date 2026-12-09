@@ -1,5 +1,7 @@
 pub mod application;
+mod background;
 pub use ella_prompts::curriculum;
+mod desktop_settings;
 pub mod domain;
 pub mod error;
 pub mod infrastructure;
@@ -32,6 +34,7 @@ use std::{
 };
 
 use application::{AppService, SpeechBroadcast};
+use desktop_settings::DesktopSettingsStore;
 use domain::SpeechStreamEvent;
 use infrastructure::{
     database::Database,
@@ -97,6 +100,10 @@ impl Drop for EngineShutdownGuard {
 /// hide it rather than quit.
 struct TrayInstalled;
 
+/// What the laptop passes when it starts Ella at sign-in (`tauri-plugin-
+/// autostart`): she starts hidden in the tray and loads her model there.
+const START_HIDDEN: &str = "--hidden";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -110,6 +117,11 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         // "Ella is ready", when setup ends behind a hidden window (tray.rs).
         .plugin(tauri_plugin_notification::init())
+        // "Start Ella when the laptop starts", in the window's settings.
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![START_HIDDEN]),
+        ))
         .setup(|app| {
             // The running build's version in the title bar, where a tester can
             // read it off a screenshot. Taken from the bundle rather than
@@ -119,9 +131,6 @@ pub fn run() {
                     "Ella {} — Speak English every day",
                     app.package_info().version
                 ));
-                if let Err(error) = window_fit::fit_to_screen(&window) {
-                    eprintln!("[window] could not fit the window to the screen: {error}");
-                }
                 window_fit::zoom_to_window(&window);
             }
             let data_dir = app.path().app_data_dir()?;
@@ -131,6 +140,8 @@ pub fn run() {
                 .ok()
                 .map(|directory| directory.join("engines"));
             std::fs::create_dir_all(&data_dir)?;
+            // Before the tray, whose close button reads it.
+            app.manage(DesktopSettingsStore::open(&data_dir));
             // Latency/error events and Canary failure audio outlive the
             // session so improvements can be reviewed over time. The events
             // leave in batches the telemetry policy allows: what runs, and
@@ -173,11 +184,22 @@ pub fn run() {
             // announcement. A missing icon costs the way back to a hidden
             // window, so the window closes for real without one (see
             // `on_window_event`).
-            match tray::install(app.handle(), &setup.latest()) {
+            let in_tray = match tray::install(app.handle(), &setup.latest()) {
                 Ok(()) => {
                     app.manage(TrayInstalled);
+                    true
                 }
-                Err(error) => eprintln!("[tray] could not put Ella in the tray: {error}"),
+                Err(error) => {
+                    eprintln!("[tray] could not put Ella in the tray: {error}");
+                    false
+                }
+            };
+            // Started by the laptop, Ella stays in the tray and gets ready
+            // there; without a tray to open her from, she shows as usual.
+            if in_tray && std::env::args().any(|arg| arg == START_HIDDEN) {
+                tray::start_hidden(app.handle());
+            } else if let Some(window) = app.get_webview_window("main") {
+                window_fit::show_fitted(&window);
             }
             setup.start();
             app.manage(SetupState(setup));
@@ -185,6 +207,7 @@ pub fn run() {
             app.manage(AppState(Arc::clone(&service)));
             send_talks_for_review(Arc::downgrade(&service));
             app.resources_table().add(EngineShutdownGuard(service));
+            background::start(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -201,6 +224,9 @@ pub fn run() {
             ipc::set_pin,
             ipc::log_out,
             ipc::save_avatar_color,
+            ipc::desktop_settings,
+            ipc::save_desktop_settings,
+            ipc::update_ready,
             ipc::switch_profile,
             ipc::new_profile,
             ipc::start_session,

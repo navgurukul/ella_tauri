@@ -31,6 +31,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 tauri = { version = "2", features = ["tray-icon"] }
+# 2.6 and later need a newer tauri than this build runs, and bring the rest
+# of the lock file with them.
+tauri-plugin-autostart = "~2.5"
 tauri-plugin-notification = "2"
 tauri-plugin-process = "2"
 tauri-plugin-single-instance = "2"

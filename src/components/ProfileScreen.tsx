@@ -17,6 +17,7 @@ import {
   talkTotals,
 } from "../lib/presentation";
 import type { AppSnapshot, BadgeStart, LearnerBadge, LearnerWords } from "../types";
+import { LaptopSettings } from "./LaptopSettings";
 
 /** How many earned badges the profile's row has room for, latest first. */
 const BADGE_ROW = 5;
@@ -227,6 +228,8 @@ export function ProfileScreen({
               </button>
             </div>
           </section>
+
+          <LaptopSettings />
         </div>
 
         <div className="profile-col">

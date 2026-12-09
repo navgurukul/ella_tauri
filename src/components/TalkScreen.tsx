@@ -247,22 +247,35 @@ export function TalkScreen({
 
   // Closing the window leaves Ella running in the tray. A hidden window must
   // not go on listening or talking: the mic closes without sending, and she
-  // stops mid-sentence. The talk itself stays where it was for when the
-  // window comes back.
+  // stops mid-sentence. A reply still on its way when it hid is shown but not
+  // said, and the mic does not open after it. The talk itself stays where it
+  // was for when the window comes back.
   const pauseForHidden = useRef<() => void>(() => undefined);
+  const hidden = useRef(false);
   useEffect(() => {
-    let unsubscribe: (() => void) | undefined;
+    const stops: (() => void)[] = [];
     let dropped = false;
-    void bridge
-      .onWindowHidden?.(() => pauseForHidden.current())
-      .then((stop) => {
-        if (dropped) stop();
-        else unsubscribe = stop;
-      })
-      .catch(() => undefined);
+    const keep = (subscribed: Promise<() => void> | undefined) =>
+      void subscribed
+        ?.then((stop) => {
+          if (dropped) stop();
+          else stops.push(stop);
+        })
+        .catch(() => undefined);
+    keep(
+      bridge.onWindowHidden?.(() => {
+        hidden.current = true;
+        pauseForHidden.current();
+      }),
+    );
+    keep(
+      bridge.onWindowShown?.(() => {
+        hidden.current = false;
+      }),
+    );
     return () => {
       dropped = true;
-      unsubscribe?.();
+      stops.forEach((stop) => stop());
     };
   }, []);
 
@@ -489,7 +502,7 @@ export function TalkScreen({
   useEffect(() => {
     if (!answerDue || sending || micStarting || state !== "resting") return;
     setAnswerDue(false);
-    if (typing || pendingSummary || !voice.current.supported) return;
+    if (typing || pendingSummary || hidden.current || !voice.current.supported) return;
     llog("mic:auto-open", `${speaker} finished speaking; opening the mic for the answer`);
     void beginListening(true);
     // beginListening is redeclared every render; the state it reads is fresh.
@@ -831,6 +844,13 @@ export function TalkScreen({
         },
         Math.max(15_000, Math.min(45_000, result.ella_message.content.length * 180)),
       );
+      return;
+    }
+    // The window hid while she was thinking: the reply is on screen for when
+    // it comes back, and the replay button says it then.
+    if (hidden.current) {
+      stopPlayback();
+      setState("resting");
       return;
     }
     playElla(result.ella_message.content, result);

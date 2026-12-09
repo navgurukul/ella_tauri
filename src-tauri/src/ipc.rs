@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
-use tauri::{ipc::Channel, State};
+use tauri::{ipc::Channel, AppHandle, State};
+use tauri_plugin_autostart::ManagerExt;
 
 use crate::{
     application::AppService,
+    desktop_settings::{DesktopSettings, DesktopSettingsStore},
     domain::{
         AppSnapshot, Assessment, Learner, LevelView, Session, SessionSummary, SpokenLine,
         TurnResult,
@@ -11,6 +13,7 @@ use crate::{
     error::EllaResult,
     setup::{Setup, SetupProgress},
     telemetry::{self, UpdateStep, UPDATE_STEPS},
+    tray,
 };
 
 pub struct AppState(pub Arc<AppService>);
@@ -118,6 +121,54 @@ pub async fn log_out(state: State<'_, AppState>) -> Result<AppSnapshot, String> 
 }
 
 /// The learner picker: open this learner and sign them in, with their PIN.
+/// How Ella behaves on this laptop while her window is closed. Whether she
+/// starts with the laptop is read from the operating system, which keeps it.
+#[tauri::command]
+pub fn desktop_settings(app: AppHandle, settings: State<'_, DesktopSettingsStore>) -> DesktopSettings {
+    let mut current = settings.get();
+    match app.autolaunch().is_enabled() {
+        Ok(on) => current.start_with_laptop = on,
+        Err(error) => eprintln!("[settings] could not tell whether Ella starts with the laptop: {error}"),
+    }
+    current
+}
+
+/// Keeps the window's choices, and asks the operating system to start Ella
+/// with the laptop, or not, when that changed. Answers with what is now in
+/// force.
+#[tauri::command]
+pub fn save_desktop_settings(
+    app: AppHandle,
+    settings: State<'_, DesktopSettingsStore>,
+    chosen: DesktopSettings,
+) -> Result<DesktopSettings, String> {
+    // Checked before anything changes, so a bad reminder time leaves the
+    // laptop's start-up list alone too.
+    let chosen = chosen.checked().map_err(|error| error.to_string())?;
+    let autolaunch = app.autolaunch();
+    if autolaunch.is_enabled().ok() != Some(chosen.start_with_laptop) {
+        let changed = if chosen.start_with_laptop { autolaunch.enable() } else { autolaunch.disable() };
+        changed.map_err(|error| format!("Ella could not change whether she starts with the laptop: {error}"))?;
+    }
+    settings.save(chosen).map_err(|error| error.to_string())
+}
+
+/// An update has downloaded: worth a notification only when the window that
+/// shows its own message is hidden.
+#[tauri::command]
+pub fn update_ready(app: AppHandle, version: String) {
+    if tray::window_hidden(&app) {
+        tray::notify(
+            &app,
+            "A new version of Ella is ready",
+            &format!(
+                "Open Ella and choose Restart to update to {}.",
+                telemetry::brief(&version, 32)
+            ),
+        );
+    }
+}
+
 #[tauri::command]
 pub async fn switch_profile(
     state: State<'_, AppState>,

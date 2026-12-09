@@ -1504,6 +1504,49 @@ button.settings__row:not(:disabled):hover { color: var(--violet); }
 button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
 .settings__row:disabled { opacity: 0.55; cursor: not-allowed; }
 
+/* "On this laptop": switches with a line under each. */
+.settings__toggle { height: auto; min-height: 54px; padding: 10px 0; gap: 16px; cursor: pointer; }
+.settings__label { display: flex; flex-direction: column; gap: 2px; }
+.settings__hint { font-size: 12.5px; font-weight: 500; color: var(--ink-55); }
+.settings__time {
+  padding: 6px 10px;
+  border: 1.5px solid var(--ink-08);
+  border-radius: 10px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: transparent;
+}
+.settings__error { margin: 8px 0 12px; font-size: 13px; color: var(--pink); }
+.switch {
+  flex: none;
+  position: relative;
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--ink-08);
+  appearance: none;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: transform 0.15s;
+}
+.switch:checked { background: var(--violet); }
+.switch:checked::after { transform: translateX(18px); }
+.switch:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+.switch:disabled { opacity: 0.55; cursor: not-allowed; }
+
 /* MY LEVEL on the profile: the level, how far to the next, and a track of
    every level. */
 .level-track-card {
@@ -4225,6 +4268,16 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
   color: var(--ink-62);
 }
 .veil .spin { color: var(--violet); }
+.veil__retry {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 999px;
+  background: var(--violet);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.veil__retry:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .toast {
   position: fixed;

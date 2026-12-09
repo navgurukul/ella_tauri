@@ -11,8 +11,14 @@
 //! The menu's first line says how setup is going, and a notification says
 //! when it is over if the window is hidden by then: with the window closed,
 //! the tray is the only place a learner can see whether Ella is ready.
+//!
+//! Whether closing hides at all is the laptop's choice
+//! (`DesktopSettings::keep_running`); off, closing quits as it used to.
 
-use std::sync::Mutex;
+use std::{
+    sync::{Mutex, PoisonError},
+    time::{Duration, Instant},
+};
 
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -21,7 +27,11 @@ use tauri::{
 };
 use tauri_plugin_notification::NotificationExt;
 
-use crate::setup::{SetupProgress, SetupStage};
+use crate::{
+    desktop_settings::DesktopSettingsStore,
+    ipc::SetupState,
+    setup::{SetupProgress, SetupStage},
+};
 
 /// The window's label, from `tauri.conf.json` (the default, since it names none).
 const MAIN: &str = "main";
@@ -30,6 +40,10 @@ const MAIN: &str = "main";
 /// a hidden window must not keep the microphone open. Matches
 /// `onWindowHidden` in `src/lib/bridge.ts`.
 pub const WINDOW_HIDDEN_EVENT: &str = "ella://window-hidden";
+
+/// Told to the window when it is shown again from the tray. Matches
+/// `onWindowShown` in `src/lib/bridge.ts`.
+pub const WINDOW_SHOWN_EVENT: &str = "ella://window-shown";
 
 const TRAY: &str = "ella";
 const OPEN: &str = "open";
@@ -41,6 +55,11 @@ struct TrayStatus<R: Runtime> {
     line: MenuItem<R>,
     shown: Mutex<String>,
 }
+
+/// When the window was last hidden, while it still is: how long Ella has sat
+/// in the tray, for resting her model (`background`).
+#[derive(Default)]
+struct Hidden(Mutex<Option<Instant>>);
 
 /// Puts Ella's icon in the tray, saying where setup has got to. Left click
 /// opens the window; right click shows the menu.
@@ -83,35 +102,41 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, setup: &SetupProgress) -> tauri::
         line,
         shown: Mutex::new(status),
     });
+    app.manage(Hidden::default());
     Ok(())
 }
 
 /// Each setup announcement: the status line follows it, and the end of setup
 /// is told in a notification when nobody can see the window.
 pub fn setup_changed<R: Runtime>(app: &AppHandle<R>, progress: &SetupProgress) {
-    let Some(status) = app.try_state::<TrayStatus<R>>() else {
+    if !set_status(app, &status_line(progress)) {
         return;
-    };
-    let text = status_line(progress);
-    {
-        let mut shown = status
-            .shown
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if *shown == text {
-            return;
-        }
-        *shown = text.clone();
-    }
-    let _ = status.line.set_text(&text);
-    if let Some(tray) = app.tray_by_id(TRAY) {
-        let _ = tray.set_tooltip(Some(tooltip(&text)));
     }
     if window_hidden(app) {
         if let Some((title, body)) = notice(progress.stage) {
             notify(app, title, body);
         }
     }
+}
+
+/// Puts `text` on the menu's first line and in the tooltip. False when it
+/// was already there, or there is no tray.
+pub fn set_status<R: Runtime>(app: &AppHandle<R>, text: &str) -> bool {
+    let Some(status) = app.try_state::<TrayStatus<R>>() else {
+        return false;
+    };
+    {
+        let mut shown = status.shown.lock().unwrap_or_else(PoisonError::into_inner);
+        if *shown == text {
+            return false;
+        }
+        *shown = text.to_string();
+    }
+    let _ = status.line.set_text(text);
+    if let Some(tray) = app.tray_by_id(TRAY) {
+        let _ = tray.set_tooltip(Some(tooltip(text)));
+    }
+    true
 }
 
 /// The menu's first line for a setup announcement.
@@ -143,39 +168,75 @@ fn notice(stage: SetupStage) -> Option<(&'static str, &'static str)> {
     }
 }
 
-fn notify<R: Runtime>(app: &AppHandle<R>, title: &str, body: &str) {
+pub fn notify<R: Runtime>(app: &AppHandle<R>, title: &str, body: &str) {
     if let Err(error) = app.notification().builder().title(title).body(body).show() {
         eprintln!("[tray] could not show a notification: {error}");
     }
 }
 
-fn window_hidden<R: Runtime>(app: &AppHandle<R>) -> bool {
+pub fn window_hidden<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.get_webview_window(MAIN)
         .map(|window| !window.is_visible().unwrap_or(true))
         .unwrap_or(false)
 }
 
-/// Brings the window back: shown, restored if minimised, and in front.
+/// How long the window has been hidden; None while it shows.
+pub fn hidden_for<R: Runtime>(app: &AppHandle<R>) -> Option<Duration> {
+    let hidden = app.try_state::<Hidden>()?;
+    let since = *hidden.0.lock().unwrap_or_else(PoisonError::into_inner);
+    since.map(|at| at.elapsed())
+}
+
+fn mark_hidden<R: Runtime>(app: &AppHandle<R>, hidden: bool) {
+    if let Some(state) = app.try_state::<Hidden>() {
+        *state.0.lock().unwrap_or_else(PoisonError::into_inner) = hidden.then(Instant::now);
+    }
+}
+
+/// Brings the window back: shown, restored if minimised, and in front. A
+/// model let go of while Ella was hidden starts loading again now, and the
+/// window says she is waking up until it has.
 pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window(MAIN) else {
         eprintln!("[tray] there is no window to show");
         return;
     };
-    let _ = window.show();
+    mark_hidden(app, false);
+    if let Some(setup) = app.try_state::<SetupState>() {
+        setup.0.wake();
+    }
+    crate::window_fit::show_fitted(&window);
     let _ = window.unminimize();
     let _ = window.set_focus();
+    let _ = window.emit_to(MAIN, WINDOW_SHOWN_EVENT, ());
 }
 
-/// Closing the window hides it; Ella keeps running in the tray.
+/// Starts Ella hidden in the tray, as she does when the laptop starts her.
+pub fn start_hidden<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.hide();
+        mark_hidden(app, true);
+    }
+}
+
+/// Closing the window hides it and Ella keeps running in the tray, unless
+/// this laptop has chosen otherwise.
 pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
         if window.label() != MAIN {
+            return;
+        }
+        let keep_running = window
+            .try_state::<DesktopSettingsStore>()
+            .map_or(true, |settings| settings.get().keep_running);
+        if !keep_running {
             return;
         }
         api.prevent_close();
         if let Err(error) = window.hide() {
             eprintln!("[tray] could not hide the window: {error}");
         }
+        mark_hidden(window.app_handle(), true);
         let _ = window.emit_to(MAIN, WINDOW_HIDDEN_EVENT, ());
     }
 }

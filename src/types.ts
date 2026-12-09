@@ -24,6 +24,19 @@ export interface LearnerProfile {
 }
 
 /** One learner kept on this laptop, as the learner picker shows them. */
+/** How Ella behaves on this laptop while her window is closed. Mirrors
+ * `DesktopSettings` in src-tauri/src/desktop_settings.rs. */
+export interface DesktopSettings {
+  /** Closing the window leaves Ella in the tray; off, closing quits. */
+  keep_running: boolean;
+  /** Ella starts hidden in the tray when the laptop starts. */
+  start_with_laptop: boolean;
+  /** `HH:MM`: a daily practice notification. Null is none. */
+  reminder: string | null;
+  /** Ella lets go of her model after a while hidden, for a laptop short of memory. */
+  free_memory_when_hidden: boolean;
+}
+
 export interface ProfileEntry {
   id: string;
   name: string;
@@ -627,6 +640,12 @@ export interface EllaBridge {
   /** The window was closed and Ella went on running in the tray. Resolves to
    * an unsubscribe function. Only the Tauri bridge has a tray. */
   onWindowHidden?(handler: () => void): Promise<() => void>;
+  /** The window was opened again from the tray. Tauri only. */
+  onWindowShown?(handler: () => void): Promise<() => void>;
+  /** This laptop's tray settings. Tauri only: a browser has no tray. */
+  desktopSettings?(): Promise<DesktopSettings>;
+  /** Keeps them, and answers with what is now in force. */
+  saveDesktopSettings?(settings: DesktopSettings): Promise<DesktopSettings>;
   /** Live chunked STT while recording; only implemented by the Tauri bridge. */
   beginVoiceStream?(sessionId: string): Promise<string>;
   pushVoiceStream?(streamId: string, samples: number[], sampleRate: number): Promise<void>;
