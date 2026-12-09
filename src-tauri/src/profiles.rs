@@ -31,8 +31,22 @@ pub struct ProfileEntry {
     pub id: String,
     pub name: String,
     pub avatar_color: Option<String>,
+    /// Whether picking them asks for their PIN (`crate::pin`). A learner
+    /// saved before PINs has none until they next sign in.
+    #[serde(default)]
+    pub has_pin: bool,
     /// The learner whose file is open now.
     pub active: bool,
+}
+
+/// Who is in a learner's file, read without opening it for `Database`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub name: String,
+    pub avatar_color: Option<String>,
+    /// When they first met Ella, which orders the picker.
+    pub created_at: String,
+    pub has_pin: bool,
 }
 
 pub struct Profiles {
@@ -133,13 +147,12 @@ impl Profiles {
         ids
     }
 
-    /// Who is in learner `id`'s file without opening it for `Database`:
-    /// their name, colour and when they first met Ella. `None` for a file
-    /// with nobody in it yet, an "Add a learner" never finished.
-    pub fn peek(&self, id: &str) -> Option<(String, Option<String>, String)> {
-        let connection =
-            Connection::open_with_flags(self.path(id), OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-        connection
+    /// Who is in learner `id`'s file without opening it for `Database`.
+    /// `None` for a file with nobody in it yet, an "Add a learner" never
+    /// finished.
+    pub fn peek(&self, id: &str) -> Option<Saved> {
+        let connection = self.read(id)?;
+        let (name, avatar_color, created_at) = connection
             .query_row(
                 "SELECT name, avatar_color, created_at FROM learner WHERE id = 1",
                 [],
@@ -149,7 +162,19 @@ impl Profiles {
             .unwrap_or_else(|error| {
                 eprintln!("[profiles] could not read learner {id}: {error}");
                 None
-            })
+            })?;
+        let has_pin = read_pin_hash(&connection).is_some();
+        Some(Saved { name, avatar_color, created_at, has_pin })
+    }
+
+    /// Learner `id`'s PIN as their file keeps it, hashed, to check one typed
+    /// on the picker before their file is opened. `None` if they have none.
+    pub fn pin_hash(&self, id: &str) -> Option<String> {
+        read_pin_hash(&self.read(id)?)
+    }
+
+    fn read(&self, id: &str) -> Option<Connection> {
+        Connection::open_with_flags(self.path(id), OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
     }
 
     /// A learner file nobody was ever saved in, for "Add a learner" to use
@@ -159,6 +184,17 @@ impl Profiles {
             .into_iter()
             .find(|id| id != MAIN && self.peek(id).is_none())
     }
+}
+
+/// The PIN hash in a learner file. A file this version has not opened yet
+/// has no `pin_hash` column, and a learner in it has no PIN.
+fn read_pin_hash(connection: &Connection) -> Option<String> {
+    connection
+        .query_row("SELECT pin_hash FROM learner WHERE id = 1", [], |row| {
+            row.get::<_, Option<String>>(0)
+        })
+        .ok()
+        .flatten()
 }
 
 /// Ids are made here, but `profiles/active` and the window could hand back
@@ -202,5 +238,43 @@ mod tests {
         // A remembered learner whose file has gone falls back to main.
         fs::remove_file(profiles.path(&id)).unwrap();
         assert_eq!(Profiles::open(directory.path()).active(), MAIN);
+    }
+
+    /// A learner added by the version before PINs, whose file nothing has
+    /// opened since the update, is still on the picker: with no PIN, until
+    /// they next sign in and choose one.
+    #[test]
+    fn a_learner_file_from_before_pins_is_read_as_having_none() {
+        let directory = tempfile::tempdir().unwrap();
+        let profiles = Profiles::open(directory.path());
+        let id = profiles.fresh_id().unwrap();
+        let older = Connection::open(profiles.path(&id)).unwrap();
+        older
+            .execute_batch(
+                "CREATE TABLE learner (id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+                   level_name TEXT NOT NULL, created_at TEXT NOT NULL, avatar_color TEXT);
+                 INSERT INTO learner VALUES (1, 'Kabir', 'Morning Meadow', '2026-12-08', '#68B506');",
+            )
+            .unwrap();
+        drop(older);
+        assert_eq!(
+            profiles.peek(&id),
+            Some(Saved {
+                name: "Kabir".into(),
+                avatar_color: Some("#68B506".into()),
+                created_at: "2026-12-08".into(),
+                has_pin: false,
+            })
+        );
+        assert_eq!(profiles.pin_hash(&id), None);
+
+        let newer = Connection::open(profiles.path(&id)).unwrap();
+        newer
+            .execute_batch("ALTER TABLE learner ADD COLUMN pin_hash TEXT; UPDATE learner SET pin_hash = 'v1$s$h';")
+            .unwrap();
+        drop(newer);
+        assert!(profiles.peek(&id).unwrap().has_pin);
+        assert_eq!(profiles.pin_hash(&id).as_deref(), Some("v1$s$h"));
+        assert_eq!(profiles.pin_hash("learner-nobody"), None);
     }
 }

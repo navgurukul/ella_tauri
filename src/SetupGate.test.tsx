@@ -128,6 +128,7 @@ describe("the setup screen", () => {
 
   it("keeps a signed-in learner out too, then goes straight home on an ordinary start", async () => {
     await bridge.saveLearner("Asha", 12);
+    await bridge.setPin("1234");
     backend.setupState = () => progress("loading", 2);
     render(<App />);
 
@@ -247,6 +248,7 @@ describe("when setup fails", () => {
 
   it("does not claim a fresh download when an update fell back to the models Ella had", async () => {
     await bridge.saveLearner("Asha", 12);
+    await bridge.setPin("1234");
     backend.setupState = () => downloading(5, { downloaded_bytes: 0 });
     render(<App />);
     await screen.findByRole("heading", { name: "Getting Ella ready" });

@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { bridge } from "./lib/bridge";
+import { AVATARS } from "./lib/avatar";
+import { bridge, previewPinHash } from "./lib/bridge";
 import { levelsAt } from "./lib/curriculum";
 import { dayKey } from "./lib/days";
 import { dayNumber, offeredTopics } from "./lib/topics";
@@ -27,7 +28,29 @@ function promptText(): string {
   return document.querySelector(".talk-prompt")?.textContent ?? "";
 }
 
-/** Walk the onboarding flow: welcome, name, age, mic check, placement. */
+/** The PIN every learner in these tests chooses. */
+const PIN = "1234";
+
+/** Choosing a PIN: the same four numbers twice. `title` is the step's own
+ * heading, which also names its field. */
+async function choosePin(title = "Choose your PIN", pin = PIN) {
+  fireEvent.change(await screen.findByLabelText(title), { target: { value: pin } });
+  fireEvent.change(await screen.findByLabelText("Type it once more"), { target: { value: pin } });
+}
+
+/** Types `name`'s PIN where Log in or the learner picker asks for it. */
+async function typePin(name: string, pin = PIN) {
+  fireEvent.change(await screen.findByLabelText(`${name}’s PIN`), { target: { value: pin } });
+}
+
+/** A learner saved and signed in with their PIN chosen, as onboarding
+ * leaves them, without walking through it. */
+async function saveLearner(name: string, age: number) {
+  await bridge.saveLearner(name, age);
+  return bridge.setPin(PIN);
+}
+
+/** Walk the onboarding flow: welcome, name, age, PIN, mic check, placement. */
 async function onboard(name: string, age = "14") {
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: /let’s start/i }));
@@ -38,6 +61,7 @@ async function onboard(name: string, age = "14") {
   fireEvent.change(screen.getByLabelText(`And how old are you, ${name}?`), { target: { value: age } });
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
+  await choosePin();
   fireEvent.click(await screen.findByRole("button", { name: /skip this check/i }));
   const skipPlacement = await screen.findByRole("button", { name: "Skip" });
   expect(document.querySelector('[data-screen="onboarding-placement"] .ella--conversation')).toBeInTheDocument();
@@ -51,7 +75,14 @@ function seedLearner(place: { level_code: string; step: number; placed: boolean 
   window.localStorage.setItem(
     "ella-desktop-state",
     JSON.stringify({
-      learner: { name: "Asha", age: 16, level_name: "", created_at: "2026-10-01T10:00:00Z", ...place },
+      learner: {
+        name: "Asha",
+        age: 16,
+        level_name: "",
+        created_at: "2026-10-01T10:00:00Z",
+        pin_hash: previewPinHash(PIN),
+        ...place,
+      },
       sessions: [],
     }),
   );
@@ -99,20 +130,22 @@ describe("Ella onboarding", () => {
     fireEvent.change(screen.getByLabelText("Welcome back! What is your name?"), { target: { value: "Ira" } });
     fireEvent.click(screen.getByRole("button", { name: /take me in/i }));
 
-    // Straight in: no age, no mic check, no first talk.
+    // Straight in: no age, no mic check, no first talk. Only a PIN, which
+    // every learner has.
+    await choosePin("Choose your PIN, Ira");
     await screen.findByText("Namaste, Ira!");
-    expect((await bridge.bootstrap()).learner).toMatchObject({ name: "Ira", age: null });
+    expect((await bridge.bootstrap()).learner).toMatchObject({ name: "Ira", age: null, has_pin: true });
   });
 
   it("welcomes the saved learner back by name at Log in", async () => {
-    await bridge.saveLearner("Meera", 12);
+    await saveLearner("Meera", 12);
     await bridge.saveAvatarColor("#FF7A00");
     await bridge.logOut();
 
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
     expect(screen.getByRole("heading", { name: "Welcome back, Meera!" })).toBeInTheDocument();
-    expect(welcomeBackAvatarColor()).toBe("#FF7A00");
+    expect(welcomeBackAvatar()).toBe("orange-capsule");
     // There is only the one learner, so there is no name to type.
     expect(screen.queryByLabelText(/what is your name/i)).not.toBeInTheDocument();
 
@@ -121,25 +154,92 @@ describe("Ella onboarding", () => {
     fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
     fireEvent.click(screen.getByRole("button", { name: "Take me in" }));
 
+    // Their PIN, under their own avatar.
+    expect(await screen.findByRole("heading", { name: "Hi, Meera!" })).toBeInTheDocument();
+    expect(avatarIn('[data-screen="onboarding-unlock"]')).toBe("orange-capsule");
+    await typePin("Meera");
     await screen.findByText("Namaste, Meera!");
     expect((await bridge.bootstrap()).learner).toMatchObject({ name: "Meera", age: 12, avatar_color: "#FF7A00" });
   });
 
-  it("keeps the welcome-back step open when logging in is refused", async () => {
-    await bridge.saveLearner("Meera", 12);
+  it("keeps the PIN step open when logging in is refused", async () => {
+    await saveLearner("Meera", 12);
     await bridge.logOut();
     const refuse = vi.spyOn(bridge, "logIn").mockRejectedValueOnce(new Error("Tell Ella your name first."));
     try {
       render(<App />);
       fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
       fireEvent.click(screen.getByRole("button", { name: "Take me in" }));
+      await typePin("Meera");
 
       expect(await screen.findByText("Tell Ella your name first.")).toBeInTheDocument();
-      expect(screen.getByRole("heading", { name: "Welcome back, Meera!" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Take me in" })).toBeEnabled();
+      expect(refuse).toHaveBeenCalledWith(PIN);
+      expect(screen.getByRole("heading", { name: "Hi, Meera!" })).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByLabelText("Meera’s PIN")).toBeEnabled());
+      expect(screen.getByLabelText("Meera’s PIN")).toHaveValue("");
     } finally {
       refuse.mockRestore();
     }
+  });
+
+  it("keeps a learner out until their own PIN is typed", async () => {
+    await saveLearner("Meera", 12);
+    await bridge.logOut();
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Take me in" }));
+    await typePin("Meera", "4321");
+    expect(await screen.findByText("That PIN is not right. Try again.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Hi, Meera!" })).toBeInTheDocument();
+    expect((await bridge.bootstrap()).learner).toBeNull();
+
+    // The pad works with the mouse too.
+    for (const key of PIN) fireEvent.click(screen.getByRole("button", { name: key }));
+    await screen.findByText("Namaste, Meera!");
+  });
+
+  it("asks a new learner to choose their PIN twice, and again if the two differ", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /let’s start/i }));
+    fireEvent.change(screen.getByLabelText("What should Ella call you?"), { target: { value: "Riya" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.change(screen.getByLabelText("And how old are you, Riya?"), { target: { value: "14" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    fireEvent.change(await screen.findByLabelText("Choose your PIN"), { target: { value: "2468" } });
+    fireEvent.change(await screen.findByLabelText("Type it once more"), { target: { value: "2469" } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Those two PINs were not the same.");
+    expect((await bridge.bootstrap()).learner?.has_pin).toBe(false);
+
+    await choosePin("Choose your PIN", "2468");
+    await screen.findByText("Quick mic check first.");
+    expect((await bridge.bootstrap()).learner?.has_pin).toBe(true);
+    // Going back skips the PIN, which only the profile changes from here.
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    expect(screen.getByLabelText("And how old are you, Riya?")).toBeInTheDocument();
+  });
+
+  it("asks a learner from before PINs to choose one before anything else", async () => {
+    await bridge.saveLearner("Meera", 12);
+
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Choose your PIN, Meera" })).toBeInTheDocument();
+    expect(screen.queryByText("Namaste, Meera!")).not.toBeInTheDocument();
+    await choosePin("Choose your PIN, Meera");
+    await screen.findByText("Namaste, Meera!");
+    expect((await bridge.bootstrap()).learner?.has_pin).toBe(true);
+  });
+
+  it("lets somebody else at the laptop switch away instead of choosing a learner's PIN", async () => {
+    await bridge.saveLearner("Meera", 12);
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Switch learner" }));
+    expect(await screen.findByRole("heading", { name: "Welcome back, Meera!" })).toBeInTheDocument();
+    const left = await bridge.bootstrap();
+    expect(left.learner).toBeNull();
+    expect(left.profiles?.[0].has_pin).toBe(false);
   });
 
   it("can step back through the flow", async () => {
@@ -187,6 +287,7 @@ describe("Ella onboarding", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.change(screen.getByLabelText("And how old are you, Riya?"), { target: { value: "14" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await choosePin();
 
     await screen.findByText("Quick mic check first.");
     expect(document.querySelector(".ella--corner-ob")).toBeInTheDocument();
@@ -685,7 +786,7 @@ describe("Ella learner flow", () => {
   });
 
   it("offers an unfinished talk on the home screen and resumes it", async () => {
-    await bridge.saveLearner("Meera", 14);
+    await saveLearner("Meera", 14);
     const session = await bridge.startSession("street-food");
     await bridge.sendTextTurn(session.id, "I ate poha this morning");
 
@@ -829,7 +930,7 @@ describe("Ella talk partners", () => {
   });
 
   it("keeps the partner on the stage of a chore picked up again from Home", async () => {
-    await bridge.saveLearner("Meera", 15);
+    await saveLearner("Meera", 15);
     const chore = await bridge.startChore("deposit-refund");
     await bridge.sendTextTurn(chore.id, "I want my deposit back, please");
 
@@ -875,20 +976,28 @@ describe("Ella profile", () => {
     await screen.findByText("My profile");
   }
 
-  it("edits the name, age and avatar colour", async () => {
+  it("edits the name, age and avatar", async () => {
     await openProfile();
     expect(screen.getByText("14 years old")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
+    // Ella Mobile's six, in its order.
+    expect(
+      within(screen.getByRole("group", { name: "Avatar" }))
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Purple Pebble", "Orange Capsule", "Blue Gem", "Pink Capsule", "Green Orb", "Teal Arch"]);
     fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Aarav K" } });
     fireEvent.change(screen.getByLabelText("Your age"), { target: { value: "15" } });
-    fireEvent.click(screen.getByRole("button", { name: "Orange" }));
-    expect(screen.getByRole("button", { name: "Orange" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Orange Capsule" }));
+    expect(screen.getByRole("button", { name: "Orange Capsule" })).toHaveAttribute("aria-pressed", "true");
+    // On the card at once.
+    expect(heroAvatar()).toBe("orange-capsule");
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
     expect(await screen.findByText("15 years old")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Aarav K" })).toBeInTheDocument();
-    // The colour is the learner's now, not the device's.
+    // The avatar is the learner's now, not the device's, saved by its colour.
     expect((await bridge.bootstrap()).learner).toMatchObject({
       name: "Aarav K",
       age: 15,
@@ -932,7 +1041,7 @@ describe("Ella profile", () => {
   });
 
   it("adds up the time spoken once Ella has kept how long an answer lasted", async () => {
-    await bridge.saveLearner("Asha", 14);
+    await saveLearner("Asha", 14);
     const read = bridge.bootstrap.bind(bridge);
     const spoken = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
       const snapshot = await read();
@@ -988,14 +1097,16 @@ describe("Ella profile", () => {
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
     expect(await screen.findByRole("button", { name: /let’s start/i })).toBeInTheDocument();
     expect(screen.getByText("Hi buddy!")).toBeInTheDocument();
-    // Signed out, and nothing deleted.
+    // Signed out, and nothing deleted, down to the avatar Aarav was given.
     const signedOut = await bridge.bootstrap();
     expect(signedOut.learner).toBeNull();
-    expect(signedOut.saved_learner).toEqual({ name: "Aarav", avatar_color: null });
+    expect(signedOut.saved_learner?.name).toBe("Aarav");
+    expect(AVATARS.map((avatar) => avatar.color)).toContain(signedOut.saved_learner?.avatar_color);
 
     fireEvent.click(screen.getByRole("button", { name: /log in/i }));
     expect(screen.getByRole("heading", { name: "Welcome back, Aarav!" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Take me in" }));
+    await typePin("Aarav");
 
     await screen.findByText("Namaste, Aarav!");
     expect(screen.getByText("1 day")).toBeInTheDocument();
@@ -1011,7 +1122,7 @@ describe("Ella profile", () => {
 
   it("adds a second learner at Let’s start, each keeping their own talks", async () => {
     // Aarav has talked, then logged out.
-    const aarav = await bridge.saveLearner("Aarav", 14);
+    const aarav = await saveLearner("Aarav", 14);
     await bridge.saveAvatarColor("#68B506");
     const earlier = await bridge.startSession("street-food");
     await bridge.sendTextTurn(earlier.id, "I ate vada pav");
@@ -1030,12 +1141,14 @@ describe("Ella profile", () => {
       ["Kavya", true],
     ]);
 
-    // Switch learner opens the picker, and Aarav comes back to his talk.
+    // Switch learner opens the picker, and Aarav comes back to his talk with
+    // his own PIN.
     fireEvent.click(screen.getByRole("button", { name: /switch learner/i }));
     expect(await screen.findByRole("heading", { name: "Who’s talking today?" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Aarav" }));
+    await typePin("Aarav");
     await screen.findByText("Namaste, Aarav!");
-    expect(sidebarAvatarColor()).toBe("#68B506");
+    expect(sidebarAvatar()).toBe("green-orb");
     fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
     await screen.findByText("My profile");
     expect(statTile("TALKS DONE")).toBe("1");
@@ -1043,7 +1156,7 @@ describe("Ella profile", () => {
   });
 
   it("adds a learner from the welcome back without renaming the saved one", async () => {
-    await bridge.saveLearner("Meera", 12);
+    await saveLearner("Meera", 12);
     await bridge.logOut();
 
     render(<App />);
@@ -1059,33 +1172,102 @@ describe("Ella profile", () => {
     );
   });
 
-  it("keeps the learner's avatar colour through log out and log in", async () => {
+  it("changes the PIN from Settings, with the old one first", async () => {
+    await openProfile("Aarav");
+    fireEvent.click(screen.getByRole("button", { name: "Change PIN" }));
+    fireEvent.change(await screen.findByLabelText("Type the PIN you have now"), { target: { value: "0000" } });
+    await choosePin("Choose a new PIN", "5678");
+    expect(await screen.findByText("That PIN is not right. Try again.")).toBeInTheDocument();
+
+    // Refused: it starts over from the PIN now.
+    fireEvent.change(await screen.findByLabelText("Type the PIN you have now"), { target: { value: PIN } });
+    await choosePin("Choose a new PIN", "5678");
+    await screen.findByText("My profile");
+    await bridge.logOut();
+    await expect(bridge.logIn(PIN)).rejects.toThrow("That PIN is not right. Try again.");
+    expect((await bridge.logIn("5678")).name).toBe("Aarav");
+  });
+
+  it("keeps the learner's avatar through log out and log in", async () => {
     await openProfile("Aarav");
     fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
-    fireEvent.click(screen.getByRole("button", { name: "Green" }));
+    fireEvent.click(screen.getByRole("button", { name: "Green Orb" }));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    await waitFor(() => expect(sidebarAvatarColor()).toBe("#68B506"));
+    await waitFor(() => expect(sidebarAvatar()).toBe("green-orb"));
     await waitFor(async () => expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#68B506"));
 
-    // The welcome back is drawn in it, and so is everything after.
+    // The welcome back greets them with it, and so does everything after.
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
     fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
-    expect(welcomeBackAvatarColor()).toBe("#68B506");
+    expect(welcomeBackAvatar()).toBe("green-orb");
     fireEvent.click(screen.getByRole("button", { name: "Take me in" }));
+    await typePin("Aarav");
     await screen.findByText("Namaste, Aarav!");
-    expect(sidebarAvatarColor()).toBe("#68B506");
+    expect(sidebarAvatar()).toBe("green-orb");
     fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
-    expect(screen.getByRole("button", { name: "Green" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Green Orb" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("gives a learner who never had an avatar one of the six, once", async () => {
+    // The fourth of the six, as Ella Mobile picks one at random for a new
+    // learner.
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    try {
+      await onboard("Aarav", "14");
+      await waitFor(() => expect(sidebarAvatar()).toBe("pink-capsule"));
+    } finally {
+      random.mockRestore();
+    }
+    expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#FF3181");
+
+    // Given once: the next launch leaves it as it is.
+    cleanup();
+    render(<App />);
+    await screen.findByText("Namaste, Aarav!");
+    expect(sidebarAvatar()).toBe("pink-capsule");
+    expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#FF3181");
+  });
+
+  it("draws a learner saved with one of the old colours as the avatar of that colour", async () => {
+    // Before Ella Mobile's six, a learner picked a colour for their own Ella.
+    await saveLearner("Aarav", 14);
+    await bridge.saveAvatarColor("#ff3181");
+
+    render(<App />);
+    await screen.findByText("Namaste, Aarav!");
+    expect(sidebarAvatar()).toBe("pink-capsule");
+    fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
+    await screen.findByText("My profile");
+    expect(heroAvatar()).toBe("pink-capsule");
+    // Nothing is saved over it.
+    expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#ff3181");
+  });
+
+  it("shows each learner's own avatar on the learner picker", async () => {
+    await saveLearner("Aarav", 14);
+    await bridge.saveAvatarColor("#68B506");
+    await bridge.newProfile();
+    await saveLearner("Kavya", 15);
+    await bridge.saveAvatarColor("#12A594");
+    await bridge.logOut();
+
+    // A laptop shared by several learners opens on the picker.
+    render(<App />);
+    await screen.findByRole("heading", { name: "Who’s talking today?" });
+    const tile = (name: string) =>
+      screen.getByRole("button", { name }).querySelector("[data-avatar]")?.getAttribute("data-avatar");
+    expect(tile("Aarav")).toBe("green-orb");
+    expect(tile("Kavya")).toBe("teal-arch");
   });
 
   it("moves a colour saved for the whole device onto the learner, once", async () => {
-    await bridge.saveLearner("Aarav", 14);
+    await saveLearner("Aarav", 14);
     window.localStorage.setItem("ella-avatar-color", "#FF3181");
 
     render(<App />);
     await screen.findByText("Namaste, Aarav!");
-    await waitFor(() => expect(sidebarAvatarColor()).toBe("#FF3181"));
+    await waitFor(() => expect(sidebarAvatar()).toBe("pink-capsule"));
     await waitFor(() => expect(window.localStorage.getItem("ella-avatar-color")).toBeNull());
     expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#FF3181");
 
@@ -1093,64 +1275,75 @@ describe("Ella profile", () => {
     fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
     fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
     fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
-    expect(welcomeBackAvatarColor()).toBe("#FF3181");
+    expect(welcomeBackAvatar()).toBe("pink-capsule");
     fireEvent.click(screen.getByRole("button", { name: "Take me in" }));
+    await typePin("Aarav");
     await screen.findByText("Namaste, Aarav!");
-    expect(sidebarAvatarColor()).toBe("#FF3181");
+    expect(sidebarAvatar()).toBe("pink-capsule");
   });
 
   it("leaves a colour the learner picked since, and forgets the device's", async () => {
-    await bridge.saveLearner("Aarav", 14);
+    await saveLearner("Aarav", 14);
     await bridge.saveAvatarColor("#68B506");
     window.localStorage.setItem("ella-avatar-color", "#FF3181");
 
     render(<App />);
     await screen.findByText("Namaste, Aarav!");
     await waitFor(() => expect(window.localStorage.getItem("ella-avatar-color")).toBeNull());
-    expect(sidebarAvatarColor()).toBe("#68B506");
+    expect(sidebarAvatar()).toBe("green-orb");
     expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#68B506");
   });
 
-  it("shows the toast and the saved colour when the backend refuses a colour", async () => {
-    await openProfile("Aarav");
+  /** A learner already on Purple Pebble, on their profile. */
+  async function openPebbleProfile() {
+    await saveLearner("Aarav", 14);
+    await bridge.saveAvatarColor("#9347DD");
+    render(<App />);
+    await screen.findByText("Namaste, Aarav!");
+    fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
+    await screen.findByText("My profile");
+  }
+
+  it("shows the toast and the saved avatar when the backend refuses one", async () => {
+    await openPebbleProfile();
     const refuse = vi
       .spyOn(bridge, "saveAvatarColor")
       .mockRejectedValueOnce(new Error("Ella could not save that colour."));
     try {
       fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
-      fireEvent.click(screen.getByRole("button", { name: "Pink" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pink Capsule" }));
       // Straight away, with nothing covering the profile.
-      expect(screen.getByRole("button", { name: "Pink" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Pink Capsule" })).toHaveAttribute("aria-pressed", "true");
       expect(screen.queryByText("One moment…")).not.toBeInTheDocument();
 
       expect(await screen.findByRole("alert")).toHaveTextContent("Ella could not save that colour.");
-      expect(screen.getByRole("button", { name: "Purple" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Purple Pebble" })).toHaveAttribute("aria-pressed", "true");
     } finally {
       refuse.mockRestore();
     }
   });
 
-  it("goes back to the saved colour when two quick presses are both refused", async () => {
-    await openProfile("Aarav");
+  it("goes back to the saved avatar when two quick presses are both refused", async () => {
+    await openPebbleProfile();
     const refuse = vi.spyOn(bridge, "saveAvatarColor").mockRejectedValue(new Error("Ella could not save that colour."));
     try {
       fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
-      fireEvent.click(screen.getByRole("button", { name: "Pink" }));
-      fireEvent.click(screen.getByRole("button", { name: "Green" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pink Capsule" }));
+      fireEvent.click(screen.getByRole("button", { name: "Green Orb" }));
       await screen.findByRole("alert");
-      // Neither was saved, so neither stays: the avatar is the stored purple,
-      // not the pink that was only ever shown.
+      // Neither was saved, so neither stays: the avatar is the stored Purple
+      // Pebble, not the Pink Capsule that was only ever shown.
       await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Purple" })).toHaveAttribute("aria-pressed", "true"),
+        expect(screen.getByRole("button", { name: "Purple Pebble" })).toHaveAttribute("aria-pressed", "true"),
       );
-      expect((await bridge.bootstrap()).learner?.avatar_color ?? null).toBeNull();
+      expect((await bridge.bootstrap()).learner?.avatar_color).toBe("#9347DD");
     } finally {
       refuse.mockRestore();
     }
   });
 
   it("keeps a colour picked while the figures after a talk are still being re-read", async () => {
-    await bridge.saveLearner("Meera", 12);
+    await saveLearner("Meera", 12);
     render(<App />);
     await screen.findByText("Namaste, Meera!");
     fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
@@ -1172,14 +1365,14 @@ describe("Ella profile", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Done" }));
       fireEvent.click(await screen.findByRole("button", { name: /view profile/i }));
       fireEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
-      fireEvent.click(screen.getByRole("button", { name: "Pink" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pink Capsule" }));
       await waitFor(async () => expect((await read()).learner?.avatar_color).toBe("#FF3181"));
 
       await act(async () => {
         release();
         await held;
       });
-      expect(screen.getByRole("button", { name: "Pink" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Pink Capsule" })).toHaveAttribute("aria-pressed", "true");
     } finally {
       reread.mockRestore();
     }
@@ -1191,19 +1384,23 @@ function statTile(label: string): string | null {
   return screen.getByText(label).previousElementSibling?.textContent ?? null;
 }
 
-/** The colour the sidebar draws the learner's blob in. */
-function sidebarAvatarColor(): string {
-  return avatarColorIn(".sidebar");
+/** The avatar the sidebar draws the learner as. */
+function sidebarAvatar(): string | null {
+  return avatarIn(".sidebar");
 }
 
-/** The colour the welcome-back step draws the learner's blob in. */
-function welcomeBackAvatarColor(): string {
-  return avatarColorIn('[data-screen="onboarding-welcome-back"]');
+/** The avatar the welcome-back step greets the learner with. */
+function welcomeBackAvatar(): string | null {
+  return avatarIn('[data-screen="onboarding-welcome-back"]');
 }
 
-function avatarColorIn(container: string): string {
-  const avatar = document.querySelector<HTMLElement>(`${container} .learner-avatar`);
-  return avatar?.style.getPropertyValue("--avatar") ?? "";
+/** The avatar standing on the profile's card, not the ones to pick from. */
+function heroAvatar(): string | null {
+  return document.querySelector(".profile-hero .learner-avatar")?.getAttribute("data-avatar") ?? null;
+}
+
+function avatarIn(container: string): string | null {
+  return document.querySelector(`${container} [data-avatar]`)?.getAttribute("data-avatar") ?? null;
 }
 
 /** Name and age, skip the mic check, and arrive at the placement chat. */
@@ -1214,6 +1411,7 @@ async function reachPlacement(name: string, age = "14") {
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   fireEvent.change(screen.getByLabelText(`And how old are you, ${name}?`), { target: { value: age } });
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await choosePin();
   fireEvent.click(await screen.findByRole("button", { name: /skip this check/i }));
   await screen.findByRole("button", { name: "Skip" });
 }
@@ -1651,7 +1849,7 @@ describe("Ella levels", () => {
   });
 
   it("shows a placement picked up again from Home as one, and places nobody when it is ended early", async () => {
-    await bridge.saveLearner("Isha", 13);
+    await saveLearner("Isha", 13);
     const open = await bridge.startPlacement();
     await bridge.sendTextTurn(open.id, "I like cricket");
 
@@ -1710,6 +1908,7 @@ describe("Ella levels", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
       fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
       fireEvent.click(await screen.findByRole("button", { name: "Take me in" }));
+      await typePin("Zara");
       await screen.findByText("Namaste, Zara!");
 
       act(() =>
@@ -1916,7 +2115,7 @@ describe("My words", () => {
 
   /** Profile with these words, as the backend sends them. */
   async function profileWith(words: AppSnapshot["words"]) {
-    await bridge.saveLearner("Asha", 14);
+    await saveLearner("Asha", 14);
     const read = bridge.bootstrap.bind(bridge);
     const spy = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
       const snapshot = await read();
@@ -1955,7 +2154,7 @@ describe("XP", () => {
   beforeEach(() => window.localStorage.clear());
 
   it("shows the learner's XP beside the streak and how it is earned", async () => {
-    await bridge.saveLearner("Asha", 14);
+    await saveLearner("Asha", 14);
     const read = bridge.bootstrap.bind(bridge);
     const earned = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
       const snapshot = await read();
@@ -1982,7 +2181,7 @@ describe("XP", () => {
   });
 
   it("says nothing of today when nothing was earned today", async () => {
-    await bridge.saveLearner("Asha", 14);
+    await saveLearner("Asha", 14);
     render(<App />);
     await screen.findByText("Namaste, Asha!");
     fireEvent.click(screen.getByRole("button", { name: /0 XP/ }));
@@ -2017,7 +2216,7 @@ describe("Ella's lessons", () => {
   }
 
   it("makes Today's talk her lesson once she has one ready", async () => {
-    await bridge.saveLearner("Asha", 14);
+    await saveLearner("Asha", 14);
     const ready = withLesson(false);
     const lesson = vi.spyOn(bridge, "startLesson");
     try {
@@ -2039,7 +2238,7 @@ describe("Ella's lessons", () => {
   });
 
   it("counts down the talks to her next lesson on Home and the mentor card", async () => {
-    await bridge.saveLearner("Asha", 14);
+    await saveLearner("Asha", 14);
     const read = bridge.bootstrap.bind(bridge);
     const counting = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
       const snapshot = await read();
@@ -2061,7 +2260,7 @@ describe("Ella's lessons", () => {
   });
 
   it("says no countdown once her lesson is ready", async () => {
-    await bridge.saveLearner("Asha", 14);
+    await saveLearner("Asha", 14);
     const ready = withLesson(false);
     try {
       render(<App />);
@@ -2079,7 +2278,7 @@ describe("Ella's lessons", () => {
   });
 
   it("offers it on the mentor card", async () => {
-    await bridge.saveLearner("Asha", 14);
+    await saveLearner("Asha", 14);
     const ready = withLesson(false);
     const lesson = vi.spyOn(bridge, "startLesson");
     try {
@@ -2099,7 +2298,7 @@ describe("Ella's lessons", () => {
   });
 
   it("asks for a chat first before any other talk once her lesson was gone past", async () => {
-    await bridge.saveLearner("Asha", 14);
+    await saveLearner("Asha", 14);
     const ready = withLesson(true);
     const lesson = vi.spyOn(bridge, "startLesson");
     const talk = vi.spyOn(bridge, "startSession");
@@ -2131,7 +2330,7 @@ describe("Ella's lessons", () => {
   });
 
   it("opens the lesson instead when the learner talks to Ella first", async () => {
-    await bridge.saveLearner("Aarav", 14);
+    await saveLearner("Aarav", 14);
     const ready = withLesson(true);
     const lesson = vi.spyOn(bridge, "startLesson");
     const chore = vi.spyOn(bridge, "startChore");
@@ -2202,7 +2401,7 @@ describe("Word of the day", () => {
   }
 
   it("waits under Today's talk with the word, and opens its talk with the word on its card", async () => {
-    await bridge.saveLearner("Asha", 14);
+    await saveLearner("Asha", 14);
     const home = withWord();
     const start = wordTalk();
     try {
@@ -2230,7 +2429,7 @@ describe("Word of the day", () => {
   });
 
   it("opens straight away even when Ella's lesson was gone past: it is practice of another kind", async () => {
-    await bridge.saveLearner("Asha", 14);
+    await saveLearner("Asha", 14);
     const home = withWord(true);
     const start = wordTalk();
     try {
@@ -2247,7 +2446,7 @@ describe("Word of the day", () => {
   });
 
   it("leaves Home once today's word has been played", async () => {
-    await bridge.saveLearner("Asha", 14);
+    await saveLearner("Asha", 14);
     render(<App />);
     await screen.findByText("Namaste, Asha!");
     expect(screen.queryByRole("button", { name: /today’s word/i })).not.toBeInTheDocument();

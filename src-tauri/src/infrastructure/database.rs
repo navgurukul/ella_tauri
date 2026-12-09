@@ -238,6 +238,7 @@ fn migrate_connection(connection: &Connection) -> EllaResult<()> {
     add_lessons(connection)?;
     add_words(connection)?;
     add_talk_reviews(connection)?;
+    add_learner_pin(connection)?;
     Ok(())
 }
 
@@ -258,10 +259,12 @@ impl Database {
     }
 
     /// Save what the name step collects and sign the learner in, in one
-    /// transaction, and hand back the row as it now stands. `created_at` and
-    /// the avatar colour are left alone: they belong to the learner, not to
-    /// onboarding. Somebody signed out who goes through "Let's start" again
-    /// is the same learner, so their history stays theirs.
+    /// transaction, and hand back the row as it now stands. `created_at`, the
+    /// avatar colour and the PIN are left alone: they belong to the learner,
+    /// not to onboarding. Somebody signed out who goes through "Let's start"
+    /// again is the same learner, so their history stays theirs; but one with
+    /// a PIN is refused, with nothing written, because only their PIN signs
+    /// them in.
     pub fn save_learner(
         &self,
         name: &str,
@@ -271,16 +274,20 @@ impl Database {
     ) -> EllaResult<Learner> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction()?;
-        transaction.execute(
+        let saved = transaction.execute(
             "INSERT INTO learner(id, name, age, level_name, created_at)
              VALUES(1, ?1, ?2, ?3, ?4)
              ON CONFLICT(id) DO UPDATE SET
                name = excluded.name,
                age = COALESCE(excluded.age, learner.age),
                level_name = excluded.level_name,
-               signed_out = 0",
+               signed_out = 0
+             WHERE learner.signed_out = 0 OR learner.pin_hash IS NULL",
             params![name, age, level_name, now],
         )?;
+        if saved == 0 {
+            return Err(EllaError::Conflict("Log in with your PIN first.".into()));
+        }
         let (learner, _) = saved_learner(&transaction)?.ok_or_else(|| {
             EllaError::NotFound("The learner could not be read back after saving.".into())
         })?;
@@ -316,6 +323,34 @@ impl Database {
         let changed = transaction.execute(
             "UPDATE learner SET avatar_color = ?1 WHERE id = 1 AND signed_out = 0",
             params![color],
+        )?;
+        let learner = if changed == 0 {
+            None
+        } else {
+            saved_learner(&transaction)?.map(|(learner, _)| learner)
+        };
+        transaction.commit()?;
+        Ok(learner)
+    }
+
+    /// The learner's PIN as `crate::pin` hashed it, for checking one typed.
+    /// `None` when nobody is saved, or the learner has not chosen one yet.
+    pub fn pin_hash(&self) -> EllaResult<Option<String>> {
+        Ok(self
+            .connection()?
+            .query_row("SELECT pin_hash FROM learner WHERE id = 1", [], |row| row.get(0))
+            .optional()?
+            .flatten())
+    }
+
+    /// Keep a new PIN, already hashed, and hand back the learner with it.
+    /// Only while signed in: `None`, with nothing written, otherwise.
+    pub fn save_pin_hash(&self, hash: &str) -> EllaResult<Option<Learner>> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        let changed = transaction.execute(
+            "UPDATE learner SET pin_hash = ?1 WHERE id = 1 AND signed_out = 0",
+            params![hash],
         )?;
         let learner = if changed == 0 {
             None
@@ -1251,10 +1286,11 @@ impl Database {
 fn saved_learner(connection: &Connection) -> rusqlite::Result<Option<(Learner, bool)>> {
     connection
         .query_row(
-            "SELECT name, age, level_name, created_at, avatar_color, signed_out = 0
+            "SELECT name, age, level_name, created_at, avatar_color, pin_hash IS NOT NULL,
+                    signed_out = 0
              FROM learner WHERE id = 1",
             [],
-            |row| Ok((learner_from_row(row)?, row.get::<_, bool>(5)?)),
+            |row| Ok((learner_from_row(row)?, row.get::<_, bool>(6)?)),
         )
         .optional()
 }
@@ -1314,6 +1350,7 @@ fn learner_from_row(row: &Row<'_>) -> rusqlite::Result<Learner> {
         level_name: row.get(2)?,
         created_at: row.get(3)?,
         avatar_color: row.get(4)?,
+        has_pin: row.get(5)?,
     })
 }
 
@@ -1530,6 +1567,16 @@ fn add_learner_profile(connection: &Connection) -> EllaResult<()> {
         if !has_column(connection, "learner", column)? {
             connection.execute(ddl, [])?;
         }
+    }
+    Ok(())
+}
+
+/// The learner's PIN (`crate::pin`), hashed. Null until they choose one:
+/// learners saved before PINs choose theirs the next time they are in.
+/// Added the way `age` was, so v0.1.6 can still open the database.
+fn add_learner_pin(connection: &Connection) -> EllaResult<()> {
+    if !has_column(connection, "learner", "pin_hash")? {
+        connection.execute("ALTER TABLE learner ADD COLUMN pin_hash TEXT", [])?;
     }
     Ok(())
 }
@@ -2882,7 +2929,8 @@ mod tests {
                     "signed_out",
                     "level_code",
                     "step",
-                    "placed"
+                    "placed",
+                    "pin_hash"
                 ]
                 .map(|column| format!("Text({column:?})"))
             );
@@ -3041,6 +3089,7 @@ mod tests {
                 level_name: "Morning Meadow".into(),
                 created_at: "2026-09-01T08:00:00+00:00".into(),
                 avatar_color: None,
+                has_pin: false,
             }
         );
         assert_eq!(database.recent_sessions(5).unwrap().len(), 3);
@@ -3254,8 +3303,8 @@ mod tests {
         assert_eq!(database.ledger_state("a2").unwrap(), Some((400, true)));
     }
 
-    const RAVI_SIGNED_IN: &str = "Integer(1) | Text(\"Ravi\") | Integer(20) | Text(\"Morning Meadow\") | Text(\"2026-09-21T08:00:00+00:00\") | Null | Text(\"films\") | Text(\"#FF8800\") | Integer(0) | Null | Null | Integer(0)";
-    const ASHA_SIGNED_OUT: &str = "Integer(1) | Text(\"Asha\") | Integer(14) | Text(\"Morning Meadow\") | Text(\"2026-09-20T08:00:00+00:00\") | Text(\"AH-sha\") | Text(\"cricket\") | Text(\"#7C5CFF\") | Integer(1) | Null | Null | Integer(0)";
+    const RAVI_SIGNED_IN: &str = "Integer(1) | Text(\"Ravi\") | Integer(20) | Text(\"Morning Meadow\") | Text(\"2026-09-21T08:00:00+00:00\") | Null | Text(\"films\") | Text(\"#FF8800\") | Integer(0) | Null | Null | Integer(0) | Null";
+    const ASHA_SIGNED_OUT: &str = "Integer(1) | Text(\"Asha\") | Integer(14) | Text(\"Morning Meadow\") | Text(\"2026-09-20T08:00:00+00:00\") | Text(\"AH-sha\") | Text(\"cricket\") | Text(\"#7C5CFF\") | Integer(1) | Null | Null | Integer(0) | Null";
 
     #[test]
     fn the_multi_learner_layout_folds_back_into_whoever_was_signed_in() {
@@ -3276,6 +3325,7 @@ mod tests {
                 level_name: "Morning Meadow".into(),
                 created_at: "2026-09-21T08:00:00+00:00".into(),
                 avatar_color: Some("#FF8800".into()),
+                has_pin: false,
             }
         );
 
@@ -3890,8 +3940,8 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(changed.len(), 1, "only the learner row changes: {changed:?}");
         // `signed_out` was 0, followed by the level, the step and the placement
-        // nothing has set yet.
-        assert!(changed[0].starts_with("learner:") && changed[0].ends_with("Integer(0) | Null | Null | Integer(0)"));
+        // nothing has set yet, and no PIN.
+        assert!(changed[0].starts_with("learner:") && changed[0].ends_with("Integer(0) | Null | Null | Integer(0) | Null"));
         assert_eq!(after.len(), before.len(), "nothing was deleted");
         assert_eq!(database.session(&session).unwrap().messages.len(), 5);
 

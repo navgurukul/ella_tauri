@@ -522,45 +522,36 @@ button { font-family: inherit; }
 .streak-pill .flame i:first-child { left: 2px; top: 4px; width: 14px; height: 14px; background: var(--orange); }
 .streak-pill .flame i:last-child { left: 6px; top: 11px; width: 6px; height: 6px; background: var(--orange-soft); }
 
-/* The learner's own blob, in the colour they picked. */
+/* The learner's avatar (LearnerAvatar.tsx), one of Ella Mobile's six.
+   Standing, it is drawn in mobile's 152x108 layout box at --unit pixels a
+   unit, centred on the box's floor; the taller ones rise above the box. */
 .learner-avatar {
-  position: relative;
+  --unit: 1;
+  position: absolute;
+  width: calc(152px * var(--unit));
+  height: calc(108px * var(--unit));
+  pointer-events: none;
+}
+.learner-avatar__art {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: calc(var(--art-w) * var(--unit) * 1px);
+  height: calc(var(--art-h) * var(--unit) * 1px);
+  overflow: visible;
+  transform: translateX(-50%);
+}
+
+/* Rising out of the foot of a round tile in its wash: the sidebar, the
+   welcome back and the learner picker. */
+.avatar-rising {
+  display: block;
   flex: none;
   border-radius: 50%;
-  background: var(--page);
   overflow: hidden;
 }
-.learner-avatar__blob { position: absolute; left: 50%; }
-.learner-avatar__blob i { position: absolute; display: block; }
-.learner-avatar__body { inset: 0; background: var(--avatar); border-radius: 50% 50% 0 0 / 46% 46% 0 0; }
-.learner-avatar__ear { background: var(--avatar); }
-.learner-avatar__ear--left { transform: rotate(-14deg); }
-.learner-avatar__ear--right { transform: rotate(12deg); }
-.learner-avatar__eye { border-radius: 50%; background: var(--ink); }
-.learner-avatar__mouth {
-  border: 3px solid var(--ink);
-  border-top: none;
-  border-radius: 0 0 10px 10px;
-}
-
-.learner-avatar--sm { width: 38px; height: 38px; }
-.learner-avatar--sm .learner-avatar__blob { bottom: -3px; width: 30px; height: 22px; margin-left: -15px; }
-.learner-avatar--sm .learner-avatar__ear { width: 4px; border-radius: 3px; }
-.learner-avatar--sm .learner-avatar__ear--left { top: -5px; left: 8px; height: 8px; }
-.learner-avatar--sm .learner-avatar__ear--right { top: -4px; left: 18px; height: 7px; }
-.learner-avatar--sm .learner-avatar__eye { top: 6px; width: 3px; height: 3px; }
-.learner-avatar--sm .learner-avatar__eye--left { left: 9px; }
-.learner-avatar--sm .learner-avatar__eye--right { left: 18px; }
-
-.learner-avatar--lg { width: 92px; height: 92px; }
-.learner-avatar--lg .learner-avatar__blob { bottom: -5px; width: 76px; height: 54px; margin-left: -38px; }
-.learner-avatar--lg .learner-avatar__ear { width: 9px; border-radius: 7px; }
-.learner-avatar--lg .learner-avatar__ear--left { top: -11px; left: 22px; height: 19px; }
-.learner-avatar--lg .learner-avatar__ear--right { top: -10px; left: 45px; height: 18px; }
-.learner-avatar--lg .learner-avatar__eye { top: 15px; width: 8px; height: 8px; }
-.learner-avatar--lg .learner-avatar__eye--left { left: 23px; }
-.learner-avatar--lg .learner-avatar__eye--right { left: 45px; }
-.learner-avatar--lg .learner-avatar__mouth { top: 28px; left: 31px; width: 14px; height: 7px; }
+.avatar-rising svg,
+.avatar-thumb { display: block; }
 
 /* --------------------------------------------------------------- Ella ----- */
 
@@ -597,7 +588,7 @@ button { font-family: inherit; }
 .ella__body {
   position: absolute;
   inset: 0;
-  background: var(--ella-color, var(--violet));
+  background: var(--violet);
   border-radius: 50% 50% 0 0 / var(--body-curve) var(--body-curve) 0 0;
 }
 
@@ -616,7 +607,7 @@ button { font-family: inherit; }
   position: absolute;
   inset: 0;
   border-radius: var(--ear-round);
-  background: var(--ella-color, var(--violet));
+  background: var(--violet);
   transform: rotate(-14deg);
 }
 .ella__ear--right i { transform: rotate(12deg); }
@@ -761,16 +752,6 @@ button { font-family: inherit; }
   --eye: 14px; --eye-top: 40px; --eye-l-left: 156px; --eye-r-left: 210px;
   --glint: 5px; --glint-at: 3px;
   --mouth-top: 66px; --mouth-left: 177px; --mouth-w: 26px; --mouth-h: 12px; --mouth-line: 3px; --mouth-curve: 20px;
-}
-
-.ella--profile {
-  --body-curve: 46%;
-  --ear-w: 22px; --ear-round: 18px;
-  --ear-l-top: -28px; --ear-l-left: 55px; --ear-l-h: 48px;
-  --ear-r-top: -25px; --ear-r-left: 112px; --ear-r-h: 45px;
-  --eye: 20px; --eye-top: 38px; --eye-l-left: 57px; --eye-r-left: 113px;
-  --glint: 7px; --glint-at: 4px;
-  --mouth-top: 70px; --mouth-left: 77px; --mouth-w: 35px; --mouth-h: 17px; --mouth-line: 6px; --mouth-curve: 24px;
 }
 
 /* Listening on the talk stage, her ears lift a little from their roots, as
@@ -1375,8 +1356,8 @@ button { font-family: inherit; }
 .profile-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .profile-panel__title { margin: 0; font-family: var(--display); font-size: 20px; font-weight: 700; }
 
-/* The learner, washed in the colour they gave their Ella, with her rising
-   out of the card's corner. */
+/* The learner, washed in their avatar's tint, with the avatar standing in
+   the card's corner, its foot just cut off by the card's edge. */
 .profile-hero {
   position: relative;
   min-height: 232px;
@@ -1429,7 +1410,7 @@ button { font-family: inherit; }
 .profile-hero__age-row span { font-size: 14.5px; font-weight: 500; color: rgba(38, 38, 38, 0.68); }
 .profile-hero__name-field::placeholder,
 .profile-hero__age-field::placeholder { color: var(--ink-40); }
-.profile-hero .swatches { margin-top: 16px; }
+.profile-hero .avatar-tiles { margin-top: 14px; }
 .profile-hero__done {
   height: 40px;
   margin-top: 16px;
@@ -1445,19 +1426,36 @@ button { font-family: inherit; }
 .profile-hero__done:not(:disabled):hover { background: #000000; }
 .profile-hero__done:not(:disabled):active { transform: translateY(2px); }
 .profile-hero__done:disabled { opacity: 0.45; cursor: not-allowed; }
-.ella--profile-peek { right: 30px; bottom: -10px; }
+/* Mobile's box is 152x108 on a phone; here it is the size the learner's
+   Ella had on this card, 190x135. */
+.learner-avatar--profile { --unit: 1.25; right: 30px; bottom: -5px; }
 
-.swatches { display: flex; gap: 10px; }
-.swatch {
-  width: 32px;
-  height: 32px;
+/* The six to pick from, three to a row as on Ella Mobile: each whole on its
+   own wash, 40px inside a 44px target, ringed in ink once picked. */
+.avatar-tiles { display: grid; grid-template-columns: repeat(3, 44px); }
+.avatar-tile {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
   padding: 0;
-  border: 2.5px solid rgba(38, 38, 38, 0.12);
+  border: none;
   border-radius: 50%;
+  background: none;
   cursor: pointer;
 }
-.swatch:hover { transform: scale(1.1); }
-.swatch.is-picked { border-color: var(--ink); }
+.avatar-tile__disc {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 2.5px solid rgba(38, 38, 38, 0.12);
+  border-radius: 50%;
+  overflow: hidden;
+}
+.avatar-tile:hover .avatar-tile__disc { border-color: rgba(38, 38, 38, 0.32); }
+.avatar-tile.is-picked .avatar-tile__disc { border-color: var(--ink); }
+.avatar-tile:focus-visible { outline: 2.5px solid var(--violet); outline-offset: -1px; }
 
 /* The three counts in one card. */
 .profile-stats {
@@ -2405,7 +2403,7 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
 .ob-step__inline .ob-step__field--short { width: 150px; margin-top: 0; padding-bottom: 8px; }
 .ob-step__inline .ob-step__cta { flex: none; margin-top: 0; }
 
-/* Log in's welcome back: the learner's own blob over the greeting. */
+/* Log in's welcome back: the learner's avatar over the greeting. */
 .ob-step__title--greeting { margin-top: 22px; }
 .ob-step__other { margin: 18px 0 0; font-size: 15px; font-weight: 500; color: var(--ink-55); }
 .ob-step__other .link-button { font-size: 15px; font-weight: 700; color: var(--violet); }
@@ -2462,6 +2460,66 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
   font-weight: 700;
   line-height: 1;
 }
+
+/* A PIN: four boxes for the numbers typed, over a number pad for the mouse.
+   The real field lies over the boxes, unseen, so a click on them focuses it
+   and typing goes straight in. */
+.pin-pad { display: flex; flex-direction: column; align-items: center; margin-top: 28px; }
+.pin-pad__boxes { position: relative; display: flex; gap: 14px; }
+.pin-pad__field {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: text;
+}
+.pin-pad__box {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 62px;
+  border: 2.5px solid var(--ink-12);
+  border-radius: 16px;
+  background: var(--white);
+}
+.pin-pad__box.is-filled::after {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--violet);
+}
+.pin-pad__boxes:focus-within .pin-pad__box.is-next { border-color: var(--violet); }
+.pin-pad__keys {
+  display: grid;
+  grid-template-columns: repeat(3, 64px);
+  gap: 10px 18px;
+  margin-top: 26px;
+}
+.pin-pad__key {
+  width: 64px;
+  height: 52px;
+  border: none;
+  border-radius: 16px;
+  background: var(--white);
+  box-shadow: 0 4px 12px rgba(38, 38, 38, 0.08);
+  font-family: var(--display);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+.pin-pad__key:not(:disabled):hover { background: var(--lilac); }
+.pin-pad__key:focus-visible { outline: 2.5px solid var(--violet); outline-offset: 2px; }
+.pin-pad__key:disabled { opacity: 0.5; cursor: not-allowed; }
+.pin-pad__key--delete { display: grid; place-items: center; background: transparent; box-shadow: none; color: var(--ink-55); }
+.pin-pad__key--delete:not(:disabled):hover { background: transparent; color: var(--ink); }
+/* Two PINs that were not the same, said where the next one is chosen. */
+.ob-step__sub--note { color: var(--pink-deep); font-weight: 600; }
 
 /* mic check */
 .ob-mic-wrap { position: relative; width: 116px; height: 116px; margin-top: 38px; }
@@ -3664,7 +3722,9 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
   color: var(--ink-70);
   text-wrap: pretty;
 }
-.ella--level-peek { right: 32px; bottom: -10px; }
+/* Smaller than on the profile, so the tallest, Orange Capsule, still fits
+   the header. */
+.learner-avatar--level { right: 32px; bottom: -4px; }
 .level-page__body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -3964,10 +4024,10 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
   .level-page__number { font-size: 104px; }
   /* Too narrow for two columns of steps and badges side by side. */
   .level-page__body { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 24px 26px 28px; }
-  .ella--level-peek { right: 20px; --ella-scale: 0.72 !important; }
+  .learner-avatar--level { right: 20px; --unit: 0.72; }
   .anytime-page__body { padding: 22px 26px 26px; }
   .badge-list--two { grid-template-columns: minmax(0, 1fr); }
-  .ella--profile-peek { right: 20px; --ella-scale: 0.72 !important; }
+  .learner-avatar--profile { right: 20px; --unit: 0.9; }
   .profile-hero__text { max-width: 210px; }
   .level-track-card { padding: 22px 24px 20px; }
   .level-track-card__number { font-size: 54px; }

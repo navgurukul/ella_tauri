@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LevelsScreen } from "./LevelsScreen";
+import { DEFAULT_AVATAR } from "../lib/avatar";
 import { bridge } from "../lib/bridge";
 import { levelsAt } from "../lib/curriculum";
 import type { AppSnapshot, Standing } from "../types";
@@ -21,7 +22,7 @@ function standing(step: number, percent: number): Standing {
 
 function snapshot(where: Standing): AppSnapshot {
   return {
-    learner: { name: "Meera", age: 12, level_name: "Finding My Voice", created_at: "2024-01-01" },
+    learner: { name: "Meera", age: 12, level_name: "Finding My Voice", created_at: "2024-01-01", has_pin: true },
     topics: [],
     recent_sessions: [],
     progress: {
@@ -48,7 +49,7 @@ const handlers = {
 
 function show(where: Standing) {
   return render(
-    <LevelsScreen snapshot={snapshot(where)} avatarColor="#9347DD" busy={false} {...handlers} />,
+    <LevelsScreen snapshot={snapshot(where)} avatar={DEFAULT_AVATAR} busy={false} {...handlers} />,
   );
 }
 
@@ -105,7 +106,7 @@ describe("Levels and badges", () => {
     // stands again, and the bar and its step text move with them.
     levels.mockResolvedValue(levelsAt({ level: "A2", step: 2 }));
     view.rerender(
-      <LevelsScreen snapshot={snapshot(standing(2, 20))} avatarColor="#9347DD" busy={false} {...handlers} />,
+      <LevelsScreen snapshot={snapshot(standing(2, 20))} avatar={DEFAULT_AVATAR} busy={false} {...handlers} />,
     );
 
     await waitFor(() => expect(bar()).toHaveStyle({ width: "20%" }));

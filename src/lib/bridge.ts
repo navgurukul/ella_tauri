@@ -90,8 +90,10 @@ function recentTopics(sessions: StoredSession[]): string[] {
  * `signed_out` flag the backend keeps on the same row. A preview from before
  * log out kept anything has no flag, which reads as signed in, just as the
  * backend's column defaults to 0. */
-interface StoredLearner extends Learner {
+interface StoredLearner extends Omit<Learner, "has_pin"> {
   signed_out?: boolean;
+  /** Their PIN, through `previewPinHash`. */
+  pin_hash?: string | null;
   /** Where they are, as the backend's `level_code` and `step`; absent until
    * something has put them anywhere. */
   level_code?: string | null;
@@ -214,9 +216,10 @@ class TauriBridge implements EllaBridge {
     });
   completeSession = (sessionId: string) =>
     invoke<SessionSummary>("complete_session", { sessionId });
-  logIn = () => invoke<Learner>("log_in");
+  logIn = (pin?: string) => invoke<Learner>("log_in", { pin: pin ?? null });
+  setPin = (pin: string, current?: string) => invoke<Learner>("set_pin", { pin, current: current ?? null });
   logOut = () => invoke<AppSnapshot>("log_out");
-  switchProfile = (id: string) => invoke<Learner>("switch_profile", { id });
+  switchProfile = (id: string, pin?: string) => invoke<Learner>("switch_profile", { id, pin: pin ?? null });
   newProfile = () => invoke<AppSnapshot>("new_profile");
   saveAvatarColor = (color: string) => invoke<Learner>("save_avatar_color", { color });
 }
@@ -231,6 +234,27 @@ function cleanName(name: string): string {
 }
 
 const AVATAR_COLOR = /^#[0-9A-Fa-f]{6}$/;
+
+/**
+ * A PIN as the preview keeps it. The backend salts and hashes it properly
+ * (`pin.rs`); the preview only keeps it from sitting in storage as typed. A
+ * test can seed a learner who has a PIN with it.
+ */
+export function previewPinHash(pin: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of `ella-pin:${pin}`) {
+    hash ^= char.charCodeAt(0);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `preview$${hash.toString(16).padStart(8, "0")}`;
+}
+
+/** The backend's PIN checks, without its wait after five wrong ones. */
+function checkPin(stored: string | null | undefined, pin: string | undefined) {
+  if (!stored) return;
+  if (!pin) throw new Error("Type your PIN.");
+  if (previewPinHash(pin) !== stored) throw new Error("That PIN is not right. Try again.");
+}
 
 /** No talks, no days: what a signed-out snapshot and a brand-new learner show. */
 function emptyProgress(): LearnerProgress {
@@ -306,9 +330,15 @@ function publicLearner({
   level_code: _code,
   step: _step,
   placed: _placed,
+  pin_hash: pinHash,
   ...learner
 }: StoredLearner): Learner {
-  return { ...structuredClone(learner), age: learner.age ?? null, avatar_color: learner.avatar_color ?? null };
+  return {
+    ...structuredClone(learner),
+    age: learner.age ?? null,
+    avatar_color: learner.avatar_color ?? null,
+    has_pin: Boolean(pinHash),
+  };
 }
 
 /** Most recently active first; the newer learner first when two tie. */
@@ -383,6 +413,7 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
         id,
         name: learner.name,
         avatar_color: learner.avatar_color ?? null,
+        has_pin: Boolean(learner.pin_hash),
         active: id === active,
       }));
   };
@@ -592,6 +623,7 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
       }
       const state = read();
       const kept = state.learner;
+      if (kept?.signed_out && kept.pin_hash) throw new Error("Log in with your PIN first.");
       const position = kept ? positionOf(kept) : null;
       state.learner = {
         name: clean,
@@ -600,8 +632,10 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
         level_name: levelName((position ?? START).level),
         created_at: kept?.created_at ?? new Date().toISOString(),
         avatar_color: kept?.avatar_color ?? null,
+        pin_hash: kept?.pin_hash ?? null,
         // Saving signs in. After a log out, "Let's start" is the same learner
-        // onboarding again, so every talk stays theirs.
+        // onboarding again, so every talk stays theirs; unless they have a
+        // PIN, which is all that signs them in.
         signed_out: false,
         level_code: position?.level ?? null,
         step: position?.step ?? null,
@@ -610,12 +644,23 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
       write(state);
       return publicLearner(state.learner);
     },
-    async logIn() {
+    async logIn(pin) {
       const state = read();
       if (!state.learner) throw new Error("Tell Ella your name first.");
+      checkPin(state.learner.pin_hash, pin);
       state.learner.signed_out = false;
       write(state);
       return publicLearner(state.learner);
+    },
+    async setPin(pin, current) {
+      const state = read();
+      const learner = signedIn(state);
+      if (!learner) throw new Error("Log in first.");
+      if (!/^[0-9]{4}$/.test(pin)) throw new Error("A PIN is 4 numbers.");
+      checkPin(learner.pin_hash, current);
+      learner.pin_hash = previewPinHash(pin);
+      write(state);
+      return publicLearner(learner);
     },
     async logOut() {
       const state = read();
@@ -624,12 +669,19 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
       write(state);
       return snapshot(state);
     },
-    async switchProfile(id) {
-      if (!profileIds().includes(id) || !readAt(id).learner) {
-        throw new Error("That learner is not on this laptop.");
+    async switchProfile(id, pin) {
+      const chosen = profileIds().includes(id) ? readAt(id).learner : undefined;
+      if (!chosen) throw new Error("That learner is not on this laptop.");
+      if (id === activeProfile()) return this.logIn(pin);
+      // Checked before their state is opened, so a wrong PIN changes nothing.
+      checkPin(chosen.pin_hash, pin);
+      const left = read();
+      if (left.learner) {
+        left.learner.signed_out = true;
+        write(left);
       }
       storage.setItem(activeProfileKey, id);
-      return this.logIn();
+      return this.logIn(pin);
     },
     async newProfile() {
       const state = read();

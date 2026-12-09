@@ -4,7 +4,7 @@ import { CastScreen } from "./components/CastScreen";
 import { HomeScreen } from "./components/HomeScreen";
 import { LessonNudge } from "./components/LessonNudge";
 import { LevelsScreen } from "./components/LevelsScreen";
-import { MicRecheck, OnboardingFlow, type ObStep } from "./components/OnboardingFlow";
+import { MicRecheck, OnboardingFlow, PinChange, PinGate, type ObStep } from "./components/OnboardingFlow";
 import { PlacementTalk } from "./components/PlacementTalk";
 import { ProfileScreen } from "./components/ProfileScreen";
 import { SetupScreen } from "./components/SetupScreen";
@@ -12,7 +12,7 @@ import { Sidebar, type NavKey } from "./components/Sidebar";
 import { SummaryScreen } from "./components/SummaryScreen";
 import { TalkScreen } from "./components/TalkScreen";
 import { TopicsScreen } from "./components/TopicsScreen";
-import { avatarColorFor, forgetLegacyAvatarColor, legacyAvatarColor } from "./lib/avatar";
+import { avatarFor, forgetLegacyAvatarColor, legacyAvatarColor, randomAvatar } from "./lib/avatar";
 import { bridge } from "./lib/bridge";
 import { CAST, chorePartner, newlyEarned, nextTopicLabel, recommendedTopicId, streak } from "./lib/presentation";
 import { useSetup } from "./lib/setup";
@@ -58,9 +58,9 @@ interface Assessing {
   error: string | null;
 }
 
-/** `miccheck` is the mic check opened again from the profile's settings;
- * `placement` is the placement chat opened from the level map by a learner
- * who never had one. */
+/** `miccheck` is the mic check opened again from the profile's settings, and
+ * `pin` is Change PIN from there; `placement` is the placement chat opened
+ * from the level map by a learner who never had one. */
 type Screen =
   | "onboarding"
   | "home"
@@ -69,6 +69,7 @@ type Screen =
   | "profile"
   | "levels"
   | "miccheck"
+  | "pin"
   | "placement"
   | "talk"
   | "summary";
@@ -141,6 +142,9 @@ export default function App() {
   // The avatar colour the backend last confirmed, which is what a refused
   // save goes back to — not whatever an earlier, unsaved press showed.
   const savedAvatarColor = useRef<string | null>(null);
+  // Set while a learner who never had an avatar is being given one, so the
+  // snapshots that arrive meanwhile do not each pick another.
+  const givingAvatar = useRef(false);
 
   // Once, at launch, and entirely in the background: the learner keeps using
   // Ella while it downloads, and nothing installs mid-conversation.
@@ -183,7 +187,10 @@ export default function App() {
         savedAvatarColor.current = data.learner?.avatar_color ?? null;
         setSnapshot(data);
         setScreen(data.learner ? "home" : "onboarding");
-        void adoptLegacyAvatarColor(data);
+        // A laptop shared by several learners opens with nobody signed in
+        // (`sign_out_on_shared_laptop`), on the picker.
+        if (!data.learner && (data.profiles?.length ?? 0) > 1) setOnboardingStart("welcome-back");
+        void giveAvatar(data);
         void whatsNewAfterUpdate(Boolean(data.learner)).then((shown) => {
           if (active && shown) setWhatsNew(shown);
         });
@@ -195,28 +202,43 @@ export default function App() {
   }, []);
 
   /**
-   * Earlier versions kept the avatar colour for the whole device, in the
+   * A signed-in learner who has never had an avatar is given one at random,
+   * as Ella Mobile starts each new learner on one of the six rather than
+   * everyone on the same one, so learners sharing a laptop tell their tiles
+   * apart. Their profile still lets them pick another.
+   *
+   * Earlier versions kept an avatar colour for the whole device, in the
    * webview's storage. The upgrade leaves their learner signed in, so the
-   * first launch that finds the old colour gives it to them, unless they have
-   * picked one since. Either way it is then forgotten, and from then on the
-   * colour lives on the learner. With nobody signed in it belonged to nobody,
-   * because logging out of those versions deleted the learner and cleared it.
-   * A save that fails leaves it in place for the next launch to try again.
+   * first launch that finds the old colour gives them that instead, unless
+   * they have picked one since. Either way it is then forgotten, and from then
+   * on the colour lives on the learner. With nobody signed in it belonged to
+   * nobody, because logging out of those versions deleted the learner and
+   * cleared it. A save that fails changes nothing, and the next snapshot
+   * without an avatar tries again.
    */
-  async function adoptLegacyAvatarColor(data: AppSnapshot) {
+  async function giveAvatar(data: AppSnapshot) {
     const legacy = legacyAvatarColor();
-    if (!legacy) return;
     if (data.learner && !data.learner.avatar_color) {
+      if (givingAvatar.current) return;
+      givingAvatar.current = true;
       try {
         learnerEdits.current += 1;
-        const learner = await bridge.saveAvatarColor(legacy);
+        const learner = await bridge.saveAvatarColor(legacy ?? randomAvatar().color);
         savedAvatarColor.current = learner.avatar_color ?? null;
-        setSnapshot((current) => withAvatarColor(current, learner.avatar_color ?? null));
+        // Drawn only on the learner it was given to: a switch in between
+        // brings somebody else's snapshot.
+        setSnapshot((current) =>
+          current?.learner?.name === learner.name && current.learner.created_at === learner.created_at
+            ? withAvatarColor(current, learner.avatar_color ?? null)
+            : current,
+        );
       } catch {
         return;
+      } finally {
+        givingAvatar.current = false;
       }
     }
-    forgetLegacyAvatarColor();
+    if (legacy) forgetLegacyAvatarColor();
   }
 
   /** Re-reads the snapshot in the background, so the streak, totals and
@@ -264,13 +286,14 @@ export default function App() {
   }
 
   /** "Take me in" on the welcome-back step signs the laptop's learner back in,
-   * to every talk, the streak and the avatar colour as they left them.
-   * Resolves false when that was refused, so the step stays open. */
-  async function handleLogIn(): Promise<boolean> {
+   * to every talk, the streak and the avatar colour as they left them, with
+   * their PIN if they have one. Resolves false when that was refused, so the
+   * step stays open. */
+  async function handleLogIn(pin?: string): Promise<boolean> {
     let signedIn = false;
     await run(async () => {
       learnerEdits.current += 1;
-      await bridge.logIn();
+      await bridge.logIn(pin);
       adopt(await bridge.bootstrap());
       signedIn = true;
     });
@@ -278,16 +301,30 @@ export default function App() {
   }
 
   /** A tile on the learner picker: open that learner, signed in, to their own
-   * talks, streak and level. Resolves false when that was refused. */
-  async function handleSwitchProfile(id: string): Promise<boolean> {
+   * talks, streak and level, with their PIN if they have one. Resolves false
+   * when that was refused. */
+  async function handleSwitchProfile(id: string, pin?: string): Promise<boolean> {
     let switched = false;
     await run(async () => {
       learnerEdits.current += 1;
-      await bridge.switchProfile(id);
+      await bridge.switchProfile(id, pin);
       adopt(await bridge.bootstrap());
       switched = true;
     });
     return switched;
+  }
+
+  /** The signed-in learner's PIN, chosen or changed (`current` is the one it
+   * replaces). Resolves false when it was refused. */
+  async function handleSetPin(pin: string, current?: string): Promise<boolean> {
+    let kept = false;
+    await run(async () => {
+      learnerEdits.current += 1;
+      await bridge.setPin(pin, current);
+      adopt(await bridge.bootstrap());
+      kept = true;
+    });
+    return kept;
   }
 
   /**
@@ -567,10 +604,12 @@ export default function App() {
   }
 
   /** A snapshot straight from the backend, which is also the last word on
-   * which avatar colour is saved. */
+   * which avatar colour is saved. A learner arriving without an avatar, new
+   * or never given one, is given one. */
   function adopt(fresh: AppSnapshot) {
     savedAvatarColor.current = fresh.learner?.avatar_color ?? null;
     setSnapshot(fresh);
+    void giveAvatar(fresh);
   }
 
   // Nobody gets in until Ella can talk: a name typed or a talk started before
@@ -596,13 +635,35 @@ export default function App() {
     );
   }
 
-  const avatarColor = avatarColorFor(snapshot.learner);
+  const avatar = avatarFor(snapshot.learner);
 
   if (screen === "miccheck") {
     return (
       <>
         <MicRecheck onExit={() => setScreen("profile")} />
         {updateToast}
+      </>
+    );
+  }
+
+  if (screen === "pin") {
+    return (
+      <>
+        <PinChange
+          busy={busy}
+          error={error}
+          onChosen={async (pin, current) => {
+            const kept = await handleSetPin(pin, current);
+            if (kept) setScreen("profile");
+            return kept;
+          }}
+          onExit={() => {
+            setError(null);
+            setScreen("profile");
+          }}
+        />
+        {updateToast}
+        {busy && <BusyVeil />}
       </>
     );
   }
@@ -619,8 +680,27 @@ export default function App() {
           onSaveLearner={handleSaveLearner}
           onLogIn={handleLogIn}
           onSwitchProfile={handleSwitchProfile}
+          onSetPin={handleSetPin}
           onPlacementRead={() => void refreshSnapshot()}
           onDone={handlePlacementDone}
+        />
+        {updateToast}
+        {busy && <BusyVeil />}
+      </>
+    );
+  }
+
+  // Signed in without a PIN: from before PINs, or an onboarding that stopped
+  // before its PIN step. Nothing else opens until they choose one.
+  if (snapshot.learner && !snapshot.learner.has_pin) {
+    return (
+      <>
+        <PinGate
+          name={snapshot.learner.name}
+          busy={busy}
+          error={error}
+          onChosen={(pin) => handleSetPin(pin)}
+          onSwitch={() => void handleLogOut("welcome-back")}
         />
         {updateToast}
         {busy && <BusyVeil />}
@@ -641,7 +721,7 @@ export default function App() {
           learnerName={snapshot.learner?.name ?? "friend"}
           streakDays={streak(snapshot.progress).days}
           xp={snapshot.progress.xp}
-          avatarColor={avatarColor}
+          avatar={avatar}
           onNavigate={setScreen}
           onProfile={() => setScreen("profile")}
         />
@@ -684,7 +764,7 @@ export default function App() {
         {screen === "profile" && (
           <ProfileScreen
             snapshot={snapshot}
-            avatarColor={avatarColor}
+            avatar={avatar}
             busy={busy}
             onSave={handleSaveLearner}
             onAvatarColor={handleAvatarColor}
@@ -692,13 +772,17 @@ export default function App() {
             onLevels={openLevels}
             onLogOut={() => void handleLogOut()}
             onSwitchLearner={() => void handleLogOut("welcome-back")}
+            onChangePin={() => {
+              setError(null);
+              setScreen("pin");
+            }}
             onBadgeStart={handleBadgeStart}
           />
         )}
         {screen === "levels" && (
           <LevelsScreen
             snapshot={snapshot}
-            avatarColor={avatarColor}
+            avatar={avatar}
             busy={busy}
             onBack={() => setScreen("profile")}
             // Today's talk, which is Ella's lesson once she has one ready.
@@ -801,14 +885,15 @@ export default function App() {
 }
 
 /** The snapshot with the signed-in learner's avatar colour changed, both
- * where it is drawn and on the welcome-back step that greets them after a log
- * out. Signed out, there is nobody whose colour it could be. */
+ * where it is drawn and on the welcome back and learner picker that greet
+ * them after a log out. Signed out, there is nobody whose colour it could be. */
 function withAvatarColor(current: AppSnapshot | null, color: string | null): AppSnapshot | null {
   if (!current?.learner) return current;
   return {
     ...current,
     learner: { ...current.learner, avatar_color: color },
     saved_learner: { name: current.learner.name, avatar_color: color },
+    profiles: current.profiles?.map((entry) => (entry.active ? { ...entry, avatar_color: color } : entry)),
   };
 }
 

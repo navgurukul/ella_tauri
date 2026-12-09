@@ -100,9 +100,8 @@ design's window chrome — title bar and traffic lights — is left to the OS.
   no chore yet, so it shows as coming soon. Goals a learner is too young for are
   left out, mirroring `catalog_for`. The four partners are drawn in CSS, as the
   design draws them, and the recap and a badge's sheet reuse the same drawings.
-- The **profile** is the design's: the learner in the colour they gave their
-  Ella, with her rising out of the card's corner, their age and the day they
-  joined; the day streak, talks done and time spoken; the settings; MY LEVEL
+- The **profile** is the design's: the learner's avatar standing on the card,
+  their age and the day they joined; the day streak, talks done and time spoken; the settings; MY LEVEL
   with a track of all six levels; and the badges, those earned latest first and
   three to earn next. "Where to earn more" and MY LEVEL open **Levels and
   badges**: the path of levels with the anytime badges beneath it, and the
@@ -124,15 +123,32 @@ design's window chrome — title bar and traffic lights — is left to the OS.
   can be played at any level, so nothing is locked: a badge sits at the level
   the design files it under, and a scene the learner is too young for leaves its
   badge out.
-- A laptop keeps one learner, with their talks, progress and avatar colour, all
-  in the local SQLite database. The profile edits them through `save_learner`
-  and saves the avatar colour through `save_avatar_color`. "Log out"
-  (`log_out`) only signs out and deletes nothing. "Log in" (`log_in`) then
-  greets the saved learner by name, in their own colour, and "Take me in"
-  brings back every talk, the streak and the badges; on a laptop nobody has used
-  yet it asks for a name and goes straight in. "Let's start" after a log out
-  is the same learner onboarding again: `save_learner` signs them in and their
-  history stays theirs.
+- Each learner on the laptop keeps their talks, progress and avatar in a SQLite
+  database of their own (`profiles.rs`); the first keeps the `ella.sqlite3`
+  every earlier release used. The profile edits them through `save_learner`.
+  The avatar is one of Ella Mobile's six (Purple Pebble, Orange Capsule, Blue
+  Gem, Pink Capsule, Green Orb and Teal Arch, drawn still from mobile's SVGs in
+  `LearnerAvatar.tsx`), saved by its body's colour through
+  `save_avatar_color`. A learner who chose purple, pink, orange or green for
+  their own Ella before is the avatar of that colour, and one who never chose
+  is given one at random, as on mobile. "Log out" (`log_out`) only signs out
+  and deletes nothing. "Log in" (`log_in`) then greets a laptop's one learner
+  by name and avatar, or opens "Who's talking today?" on a laptop with several
+  (`switch_profile`), and brings back every talk, the streak and the badges; on
+  a laptop nobody has used yet it asks for a name and goes straight in.
+  "Let's start" after a log out, and "Add a learner", add somebody new
+  (`new_profile`) and leave everyone saved as they were.
+- Each learner has a **PIN**, four numbers chosen twice after their age
+  (`set_pin`, [`pin.rs`](src-tauri/src/pin.rs)). Log in and the learner picker
+  sign nobody in without it: the backend checks it against the salted hash in
+  the learner's own file, before that file is opened, and after five wrong
+  PINs in a row that learner waits 30 seconds. The name step cannot sign a
+  learner with a PIN back in either. A learner from before PINs chooses one the
+  next time they are in; Settings' "Change PIN" asks for the old one first; and
+  a laptop with several learners opens on the picker with nobody signed in
+  (`sign_out_on_shared_laptop`), while one with a single learner opens straight
+  in. It keeps learners out of each other's talks in the app; the database
+  files themselves are not encrypted.
 - **Ella, as mentor**, shows a lesson she has ready, online or offline, in two
   places, as on Ella Mobile: Home's Today's talk becomes Today's lesson, on the skill it teaches
   with what she can honestly say about it, and the "Your mentor" card on Talk
