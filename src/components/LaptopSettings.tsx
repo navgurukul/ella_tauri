@@ -30,17 +30,20 @@ export function LaptopSettings() {
 
   if (!settings || !bridge.saveDesktopSettings) return null;
 
-  // Shown at once, and put back if the backend refused it.
-  async function save(next: DesktopSettings) {
+  // Shown at once, and put back if the backend refused it. Says whether it was
+  // kept.
+  async function save(next: DesktopSettings): Promise<boolean> {
     const before = settings;
     setSettings(next);
     setSaving(true);
     setError(null);
     try {
       setSettings(await bridge.saveDesktopSettings!(next));
+      return true;
     } catch (reason) {
       setSettings(before);
       setError(reason instanceof Error ? reason.message : String(reason));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -77,7 +80,7 @@ export function LaptopSettings() {
           <ReminderTime
             value={settings.reminder}
             disabled={saving}
-            onChosen={(reminder) => void save({ ...settings, reminder })}
+            onChosen={(reminder) => save({ ...settings, reminder })}
           />
         )}
         <Toggle
@@ -101,7 +104,7 @@ export function LaptopSettings() {
  * The reminder's time, kept only once it is chosen: when the field is left or
  * Enter is pressed. Typing a time passes through others on the way (06:00
  * before PM makes it 18:00), and each of those, kept, is a reminder that
- * could go off.
+ * could go off. A tick says it was kept, until the time is changed again.
  */
 function ReminderTime({
   value,
@@ -110,33 +113,44 @@ function ReminderTime({
 }: {
   value: string;
   disabled: boolean;
-  onChosen: (time: string) => void;
+  onChosen: (time: string) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState(value);
+  const [saved, setSaved] = useState(false);
   // What the backend kept, after a save or a refusal, is what the field shows.
   useEffect(() => setDraft(value), [value]);
 
-  const choose = () => {
+  const choose = async () => {
     // Empty while a part of the time is being retyped: nothing is chosen.
-    if (draft && draft !== value) onChosen(draft);
+    if (draft && draft !== value) setSaved(await onChosen(draft));
     else setDraft(value);
   };
 
   return (
     <label className="settings__row">
       Remind me at
-      <input
-        className="settings__time"
-        type="time"
-        value={draft}
-        disabled={disabled}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={choose}
-        onKeyDown={(event) => {
-          // Leaving the field is what keeps it, so Enter only leaves.
-          if (event.key === "Enter") event.currentTarget.blur();
-        }}
-      />
+      <span className="settings__when">
+        {saved && (
+          <span className="settings__saved" role="status">
+            ✓ Saved
+          </span>
+        )}
+        <input
+          className="settings__time"
+          type="time"
+          value={draft}
+          disabled={disabled}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setSaved(false);
+          }}
+          onBlur={() => void choose()}
+          onKeyDown={(event) => {
+            // Leaving the field is what keeps it, so Enter only leaves.
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+        />
+      </span>
     </label>
   );
 }
