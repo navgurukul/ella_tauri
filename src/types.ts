@@ -624,6 +624,9 @@ export interface EllaBridge {
   /** Sentence audio arriving mid-turn. Resolves to an unsubscribe function.
    * Only the Tauri bridge streams; in the browser a turn speaks when it ends. */
   onSpeechSegment?(handler: (segment: SpeechSegment) => void): Promise<() => void>;
+  /** The window was closed and Ella went on running in the tray. Resolves to
+   * an unsubscribe function. Only the Tauri bridge has a tray. */
+  onWindowHidden?(handler: () => void): Promise<() => void>;
   /** Live chunked STT while recording; only implemented by the Tauri bridge. */
   beginVoiceStream?(sessionId: string): Promise<string>;
   pushVoiceStream?(streamId: string, samples: number[], sampleRate: number): Promise<void>;

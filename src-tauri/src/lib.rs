@@ -19,6 +19,7 @@ mod telemetry_policy;
 mod telemetry_queue;
 mod telemetry_switch;
 pub mod topics;
+mod tray;
 pub mod vocab;
 pub mod words;
 pub mod xp;
@@ -56,6 +57,7 @@ struct WindowSetup(AppHandle);
 impl SetupSink for WindowSetup {
     fn announce(&self, progress: &SetupProgress) {
         let _ = self.0.emit(SETUP_EVENT, progress);
+        tray::setup_changed(&self.0, progress);
     }
 }
 
@@ -91,13 +93,23 @@ impl Drop for EngineShutdownGuard {
     }
 }
 
+/// Managed once Ella's icon is in the tray: only then may closing the window
+/// hide it rather than quit.
+struct TrayInstalled;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First, so a second launch hands over before anything else starts:
+        // it never opens the database or loads a model, and the Ella already
+        // running in the tray shows her window instead.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
         // Both plugins exist for one flow: download a signed update, install
         // it, restart into it.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        // "Ella is ready", when setup ends behind a hidden window (tray.rs).
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             // The running build's version in the title bar, where a tester can
             // read it off a screenshot. Taken from the bundle rather than
@@ -157,6 +169,16 @@ pub fn run() {
             if let Err(error) = service.sign_out_on_shared_laptop() {
                 eprintln!("[profiles] could not sign out on a shared laptop: {error}");
             }
+            // Before setup starts, so the icon is there for its first
+            // announcement. A missing icon costs the way back to a hidden
+            // window, so the window closes for real without one (see
+            // `on_window_event`).
+            match tray::install(app.handle(), &setup.latest()) {
+                Ok(()) => {
+                    app.manage(TrayInstalled);
+                }
+                Err(error) => eprintln!("[tray] could not put Ella in the tray: {error}"),
+            }
             setup.start();
             app.manage(SetupState(setup));
             service.set_speech_broadcast(Arc::new(WindowSpeech(app.handle().clone())));
@@ -164,6 +186,11 @@ pub fn run() {
             send_talks_for_review(Arc::downgrade(&service));
             app.resources_table().add(EngineShutdownGuard(service));
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.app_handle().try_state::<TrayInstalled>().is_some() {
+                tray::on_window_event(window, event);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             ipc::bootstrap,
@@ -201,6 +228,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Ella")
         .run(|app, event| {
+            // The Dock icon on macOS, clicked while the window is hidden.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                tray::show_main(app);
+            }
             // Tauri exits the process without dropping managed state, so this
             // is the last chance to stop llama-server, free Canary's Metal
             // buffers and fold the database's write-ahead log into

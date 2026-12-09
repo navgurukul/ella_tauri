@@ -97,6 +97,12 @@ impl SetupProgress {
     }
 }
 
+/// Any announcement, for other modules' tests to build theirs from.
+#[cfg(test)]
+pub(crate) fn progress_for_tests() -> SetupProgress {
+    SetupProgress::at(SetupStage::Loading, "")
+}
+
 /// Where each announcement goes besides `Setup` itself: the window, in the app.
 pub trait SetupSink: Send + Sync {
     fn announce(&self, progress: &SetupProgress);

@@ -184,11 +184,14 @@ export async function downloadUpdateInBackground(
   if (installExitsTheApp()) {
     // A learner who never presses Restart still gets the update, installed as
     // the window closes. A failure must not trap the window open.
-    void getCurrentWindow().onCloseRequested(async () => {
+    void getCurrentWindow().onCloseRequested(async (event) => {
       try {
         await apply("close");
       } catch (reason) {
         console.warn("[update] install on close failed", reason);
+        // Ella goes on running in the tray with the window hidden (tray.rs);
+        // destroyed, it could never be shown again.
+        event.preventDefault();
       }
     });
   }

@@ -245,6 +245,27 @@ export function TalkScreen({
     };
   }, [session.id]);
 
+  // Closing the window leaves Ella running in the tray. A hidden window must
+  // not go on listening or talking: the mic closes without sending, and she
+  // stops mid-sentence. The talk itself stays where it was for when the
+  // window comes back.
+  const pauseForHidden = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    let unsubscribe: (() => void) | undefined;
+    let dropped = false;
+    void bridge
+      .onWindowHidden?.(() => pauseForHidden.current())
+      .then((stop) => {
+        if (dropped) stop();
+        else unsubscribe = stop;
+      })
+      .catch(() => undefined);
+    return () => {
+      dropped = true;
+      unsubscribe?.();
+    };
+  }, []);
+
   useEffect(() => {
     if (!typing && focusMicAfterModeSwitch.current) {
       focusMicAfterModeSwitch.current = false;
@@ -894,6 +915,11 @@ export function TalkScreen({
     spaceAction.current = () => {
       if (typing || interactionLocked) return;
       pressMic();
+    };
+    pauseForHidden.current = () => {
+      stopPlayback();
+      if (!sending) setState("resting");
+      void dropCapture();
     };
   });
 
