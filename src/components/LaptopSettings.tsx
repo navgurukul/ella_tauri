@@ -74,19 +74,11 @@ export function LaptopSettings() {
           onChange={(on) => void save({ ...settings, reminder: on ? DEFAULT_REMINDER : null })}
         />
         {settings.reminder !== null && (
-          <label className="settings__row">
-            Remind me at
-            <input
-              className="settings__time"
-              type="time"
-              value={settings.reminder}
-              disabled={saving}
-              onChange={(event) => {
-                // Empty while a part of the time is being retyped.
-                if (event.target.value) void save({ ...settings, reminder: event.target.value });
-              }}
-            />
-          </label>
+          <ReminderTime
+            value={settings.reminder}
+            disabled={saving}
+            onChosen={(reminder) => void save({ ...settings, reminder })}
+          />
         )}
         <Toggle
           label="Free memory when Ella is hidden"
@@ -102,6 +94,50 @@ export function LaptopSettings() {
         </p>
       )}
     </section>
+  );
+}
+
+/**
+ * The reminder's time, kept only once it is chosen: when the field is left or
+ * Enter is pressed. Typing a time passes through others on the way (06:00
+ * before PM makes it 18:00), and each of those, kept, is a reminder that
+ * could go off.
+ */
+function ReminderTime({
+  value,
+  disabled,
+  onChosen,
+}: {
+  value: string;
+  disabled: boolean;
+  onChosen: (time: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  // What the backend kept, after a save or a refusal, is what the field shows.
+  useEffect(() => setDraft(value), [value]);
+
+  const choose = () => {
+    // Empty while a part of the time is being retyped: nothing is chosen.
+    if (draft && draft !== value) onChosen(draft);
+    else setDraft(value);
+  };
+
+  return (
+    <label className="settings__row">
+      Remind me at
+      <input
+        className="settings__time"
+        type="time"
+        value={draft}
+        disabled={disabled}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={choose}
+        onKeyDown={(event) => {
+          // Leaving the field is what keeps it, so Enter only leaves.
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+      />
+    </label>
   );
 }
 

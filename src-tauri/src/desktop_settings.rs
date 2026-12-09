@@ -14,7 +14,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{Local, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{EllaError, EllaResult};
@@ -108,11 +108,29 @@ impl DesktopSettingsStore {
     }
 
     pub fn save(&self, settings: DesktopSettings) -> EllaResult<DesktopSettings> {
+        self.save_at(settings, Local::now().naive_local())
+    }
+
+    /// `save`, at `now`. A reminder moved to another time is decided afresh
+    /// for today: still to come, it can go today even if an earlier time
+    /// already settled the day; already past, it starts tomorrow rather than
+    /// going off the moment it is chosen.
+    fn save_at(
+        &self,
+        settings: DesktopSettings,
+        now: NaiveDateTime,
+    ) -> EllaResult<DesktopSettings> {
         let settings = settings.checked()?;
         let mut stored = self.lock();
+        let reminded_on = match settings.reminder.as_deref().and_then(reminder_time) {
+            Some(at) if settings.reminder != stored.settings.reminder => {
+                (now.time() >= at).then(|| now.date())
+            }
+            _ => stored.reminded_on,
+        };
         let next = Stored {
             settings: settings.clone(),
-            ..stored.clone()
+            reminded_on,
         };
         self.write(&next)?;
         *stored = next;
@@ -275,10 +293,13 @@ mod tests {
         );
 
         store
-            .save(DesktopSettings {
-                reminder: Some("18:30".into()),
-                ..DesktopSettings::default()
-            })
+            .save_at(
+                DesktopSettings {
+                    reminder: Some("18:30".into()),
+                    ..DesktopSettings::default()
+                },
+                at("2026-12-09", "12:00"),
+            )
             .unwrap();
         assert!(
             !store.take_reminder(at("2026-12-09", "18:29"), || false),
@@ -303,6 +324,41 @@ mod tests {
             "and that settled the day"
         );
         assert!(store.take_reminder(at("2026-12-11", "18:30"), || false));
+    }
+
+    #[test]
+    fn a_reminder_moved_to_later_today_still_comes_today() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = DesktopSettingsStore::open(dir.path());
+        let chosen = |time: &str| DesktopSettings {
+            reminder: Some(time.into()),
+            ..DesktopSettings::default()
+        };
+        // On the way to 18:00 the field passed through 06:00, which had
+        // already gone by: kept as chosen, it starts tomorrow, and does not
+        // go off now.
+        store
+            .save_at(chosen("06:00"), at("2026-12-09", "15:10"))
+            .unwrap();
+        assert!(!store.take_reminder(at("2026-12-09", "15:11"), || false));
+
+        store
+            .save_at(chosen("18:00"), at("2026-12-09", "15:12"))
+            .unwrap();
+        assert!(!store.take_reminder(at("2026-12-09", "17:59"), || false));
+        assert!(
+            store.take_reminder(at("2026-12-09", "18:00"), || false),
+            "18:00 still comes today"
+        );
+
+        // Saving the same time again, or another setting, settles nothing anew.
+        let mut same = chosen("18:00");
+        same.free_memory_when_hidden = true;
+        store.save_at(same, at("2026-12-09", "18:05")).unwrap();
+        assert!(
+            !store.take_reminder(at("2026-12-09", "18:06"), || false),
+            "once a day"
+        );
     }
 
     #[test]
