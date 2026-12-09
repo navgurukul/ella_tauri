@@ -70,11 +70,28 @@ describe("On this laptop", () => {
       expect(save).toHaveBeenLastCalledWith({ ...DEFAULTS, start_with_laptop: true, reminder: "19:30" }),
     );
     expect(save).toHaveBeenCalledTimes(saves + 1);
+    // Once kept it says so, until the time is changed again.
+    expect(await screen.findByRole("status")).toHaveTextContent("Saved");
 
     fireEvent.change(time, { target: { value: "20:15" } });
+    expect(screen.queryByRole("status")).toBeNull();
     time.focus();
     fireEvent.keyDown(time, { key: "Enter" });
     await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ reminder: "20:15" })));
+    expect(await screen.findByRole("status")).toHaveTextContent("Saved");
+  });
+
+  it("does not say a refused time was saved", async () => {
+    const save = withTray({ ...DEFAULTS, reminder: DEFAULT_REMINDER });
+    render(<LaptopSettings />);
+    const time = await screen.findByLabelText(/Remind me at/);
+    save.mockRejectedValueOnce(new Error("Ella could not keep that reminder"));
+
+    fireEvent.change(time, { target: { value: "19:30" } });
+    fireEvent.blur(time);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not keep/);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(time).toHaveValue(DEFAULT_REMINDER);
   });
 
   it("puts a refused change back and says why", async () => {

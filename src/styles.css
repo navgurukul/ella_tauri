@@ -1517,6 +1517,8 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
   color: var(--ink);
   background: transparent;
 }
+.settings__when { display: flex; align-items: center; gap: 10px; }
+.settings__saved { font-size: 13px; font-weight: 700; color: #3f7a00; }
 .settings__error { margin: 8px 0 12px; font-size: 13px; color: var(--pink); }
 .switch {
   flex: none;
