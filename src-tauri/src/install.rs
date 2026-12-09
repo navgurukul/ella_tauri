@@ -76,6 +76,7 @@ fn bundle() -> Option<&'static str> {
         BundleType::Deb => "deb",
         BundleType::Rpm => "rpm",
         BundleType::AppImage => "appimage",
+        BundleType::Pacman => "pacman",
     })
 }
 
