@@ -60,10 +60,21 @@ describe("On this laptop", () => {
     const time = await screen.findByLabelText(/Remind me at/);
     expect(time).toHaveValue(DEFAULT_REMINDER);
     await waitFor(() => expect(time).not.toBeDisabled());
+    const saves = save.mock.calls.length;
+    // On the way to 19:30 the field shows 07:30; only the time chosen is kept.
+    fireEvent.change(time, { target: { value: "07:30" } });
     fireEvent.change(time, { target: { value: "19:30" } });
+    expect(save).toHaveBeenCalledTimes(saves);
+    fireEvent.blur(time);
     await waitFor(() =>
       expect(save).toHaveBeenLastCalledWith({ ...DEFAULTS, start_with_laptop: true, reminder: "19:30" }),
     );
+    expect(save).toHaveBeenCalledTimes(saves + 1);
+
+    fireEvent.change(time, { target: { value: "20:15" } });
+    time.focus();
+    fireEvent.keyDown(time, { key: "Enter" });
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ reminder: "20:15" })));
   });
 
   it("puts a refused change back and says why", async () => {
