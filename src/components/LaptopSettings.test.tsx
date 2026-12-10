@@ -91,7 +91,8 @@ describe("On this laptop", () => {
     fireEvent.blur(time);
     expect(await screen.findByRole("alert")).toHaveTextContent(/could not keep/);
     expect(screen.queryByRole("status")).toBeNull();
-    expect(time).toHaveValue(DEFAULT_REMINDER);
+    // The field takes the kept time back in an effect after the alert renders.
+    await waitFor(() => expect(time).toHaveValue(DEFAULT_REMINDER));
   });
 
   it("puts a refused change back and says why", async () => {
