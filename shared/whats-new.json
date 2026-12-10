@@ -1,4 +1,11 @@
 {
+  "0.1.30": [
+    "More than one learner can now use Ella on the same laptop. Each learner has their own name, picture and talks.",
+    "Each learner has a 4-number PIN, so only they can open their talks.",
+    "When you close the window, Ella waits in the tray, ready to talk. She can also start when the laptop starts.",
+    "You can set a daily practice reminder in Profile.",
+    "Your Profile now shows the words you say most and how you speak. Open My words to see them all."
+  ],
   "0.1.29": [
     "Small improvements to make Ella faster and more reliable."
   ],

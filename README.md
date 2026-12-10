@@ -1394,17 +1394,20 @@ Windows installers are built by [`.github/workflows/release.yml`](.github/workfl
 on a `windows-latest` runner, because the MSVC target cannot be
 cross-compiled from the development Mac. Pushing a `v*` tag builds the
 installer, signs the update bundle, and attaches both — plus `latest.json` —
-to a **draft** GitHub release.
+to a GitHub release, **published at once** (`releaseDraft: false` in the
+workflow).
 
 ```bash
-# keep the three version numbers in step: package.json, src-tauri/Cargo.toml,
-# src-tauri/tauri.conf.json
-git tag v0.1.1 && git push origin main --tags
+# keep the version numbers in step: package.json, package-lock.json,
+# src-tauri/Cargo.toml, src-tauri/Cargo.lock, src-tauri/tauri.conf.json
+git tag v0.1.1 && git push origin v0.1.1
 ```
 
-Publishing that draft is what ships the update: installed copies poll
-`releases/latest/download/latest.json`, and a draft release is not "latest".
-That is the release switch — build first, decide later.
+Pushing the tag is what ships the update: installed copies poll
+`releases/latest/download/latest.json`, and the new release is "latest" as
+soon as its Windows build is up. So test a release build before tagging.
+To build first and decide later, set `releaseDraft: true`: a draft is not
+"latest", and publishing it is then the release switch.
 
 Every installed copy checks once at launch, before there is a conversation to
 interrupt, and applies what it finds
