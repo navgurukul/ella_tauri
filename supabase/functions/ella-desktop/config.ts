@@ -22,10 +22,18 @@
  *   ELLA_DESKTOP_PRICES  Dollars per million tokens, as `hit=0.006,miss=0.3,out=1.2`
  *                        (DeepSeek's peak prices for deepseek-flash, so the
  *                        cap errs on the safe side). Only the cap reads them.
+ *   GA_MEASUREMENT_ID    The `G-…` id of the Ella Desktop web data stream in
+ *                        the Google Analytics property Ella Mobile reports
+ *                        to (Firebase project ella-navgurukul).
+ *   GA_API_SECRET        That stream's Measurement Protocol API secret. With
+ *                        either empty, `POST /v1/analytics` is refused with
+ *                        `not_configured` and laptops keep their events.
  *   ELLA_PORT            Only for `deno task serve`: the local port.
  *
  * A value is trimmed, and an empty one counts as unset.
  */
+
+import { type AnalyticsConfig, GA_ENDPOINT } from "./analytics.ts";
 
 export interface Config {
   databaseUrl: string;
@@ -33,6 +41,7 @@ export interface Config {
   databaseUrlFrom: "ELLA_DB_URL" | "SUPABASE_DB_URL" | null;
   chat: ChatConfig;
   limits: Limits;
+  analytics: AnalyticsConfig;
 }
 
 export interface ChatConfig {
@@ -96,6 +105,11 @@ export function configFromEnv(env: Env = (key) => Deno.env.get(key)): Config {
       prices: pricesFrom(read("ELLA_DESKTOP_PRICES", "")),
     },
     limits: limitsFrom(read("ELLA_DESKTOP_LIMITS", "")),
+    analytics: {
+      measurementId: read("GA_MEASUREMENT_ID", ""),
+      apiSecret: read("GA_API_SECRET", ""),
+      endpoint: GA_ENDPOINT,
+    },
   };
 }
 

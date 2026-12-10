@@ -74,6 +74,9 @@ const JUDGE_LOOK_GAP: Duration = Duration::from_secs(60);
 /// this much instead, an answer that needed more comes back cut, and its
 /// caller goes local as it does for any other cut.
 pub const CLOUD_MAX_TOKENS: u32 = 4096;
+/// How long a batch of analytics may take to go; it waits for the next round
+/// otherwise.
+const ANALYTICS_LIMIT: Duration = Duration::from_secs(15);
 
 /// What one request asks for, beyond its messages.
 #[derive(Debug, Clone, Copy)]
@@ -513,6 +516,28 @@ impl CloudLlm {
         match response.status().as_u16() {
             200 => Ok(true),
             429 => Ok(false),
+            status => Err(format!("the proxy answered {status}")),
+        }
+    }
+
+    /// Sends Google Analytics events (`POST /v1/analytics`), under this
+    /// install's token. `Ok(true)` when the proxy passed them on, `Ok(false)`
+    /// when it refused them as written, so they are dropped rather than sent
+    /// again; an error when they could not go now (offline, or no stream set
+    /// on the proxy yet), to try later.
+    pub fn send_analytics(&self, batch: &Value) -> Result<bool, String> {
+        let token = self.token()?;
+        let response = self
+            .client
+            .post(format!("{}/v1/analytics", self.base_url))
+            .timeout(ANALYTICS_LIMIT)
+            .bearer_auth(token)
+            .json(batch)
+            .send()
+            .map_err(|error| short(&error))?;
+        match response.status().as_u16() {
+            200 => Ok(true),
+            400 => Ok(false),
             status => Err(format!("the proxy answered {status}")),
         }
     }

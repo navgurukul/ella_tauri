@@ -2354,6 +2354,13 @@ pub trait TutorEngine: Send + Sync {
         Err("no cloud to send it to".into())
     }
 
+    /// Sends Google Analytics events (`CloudLlm::send_analytics`): `Ok(false)`
+    /// when the proxy refused them as written, an error when they cannot go
+    /// now. Without a cloud, never.
+    fn send_analytics(&self, _batch: &Value) -> Result<bool, String> {
+        Err("no cloud to send it to".into())
+    }
+
     /// Keeps the model for the assessment about to be worked out, from its
     /// first judge to its last, until the guard is dropped: nothing less
     /// urgent is let in between them, though a talk still goes first. Nothing
@@ -4236,6 +4243,13 @@ impl TutorEngine for LocalEngine {
     fn send_talk_for_review(&self, talk: &Value) -> Result<bool, String> {
         match self.cloud.as_ref().filter(|cloud| cloud.usable()) {
             Some(cloud) => cloud.send_talk(talk),
+            None => Err("the cloud is not up".into()),
+        }
+    }
+
+    fn send_analytics(&self, batch: &Value) -> Result<bool, String> {
+        match self.cloud.as_ref().filter(|cloud| cloud.usable()) {
+            Some(cloud) => cloud.send_analytics(batch),
             None => Err("the cloud is not up".into()),
         }
     }

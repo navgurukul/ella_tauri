@@ -4,6 +4,7 @@ use tauri::{ipc::Channel, AppHandle, State};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::{
+    analytics::{self, Sent},
     application::AppService,
     desktop_settings::{DesktopSettings, DesktopSettingsStore},
     domain::{
@@ -33,6 +34,24 @@ where
         .await
         .map_err(|error| format!("background task failed: {error}"))?
         .map_err(|error| error.to_string())
+}
+
+/// A batch of the window's Google Analytics events (`src/lib/analytics.ts`),
+/// sent through the proxy: `sent`, `dropped` (refused as written), `later`
+/// (keep it and try again) or `off` (this laptop sends none: keep nothing).
+#[tauri::command]
+pub async fn send_analytics(
+    state: State<'_, AppState>,
+    batch: serde_json::Value,
+) -> Result<&'static str, String> {
+    if !analytics::analytics_enabled() {
+        return Ok(Sent::Off.as_str());
+    }
+    let service = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || analytics::outcome(service.send_analytics(&batch)))
+        .await
+        .map(Sent::as_str)
+        .map_err(|error| format!("background task failed: {error}"))
 }
 
 /// One of the updater's steps, which run in the window, kept in

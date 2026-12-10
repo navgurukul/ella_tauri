@@ -1,5 +1,5 @@
 /**
- * The proxy's three routes:
+ * The proxy's routes:
  *
  *   GET  /healthz      `{"ok":true,"chat":<whether a key is set>}`: what a
  *                      laptop asks to tell whether it is online.
@@ -11,6 +11,9 @@
  *                      unchanged.
  *   POST /v1/talks     A finished talk, with the same token, kept for
  *                      reviewers to read (`talks.ts`): `{"kept":true}`.
+ *   POST /v1/analytics Google Analytics events, with the same token, passed
+ *                      to GA4 under the function's API secret
+ *                      (`analytics.ts`): `{"sent":<events passed on>}`.
  *
  * Deployed, Supabase hands the function its whole path, `/ella-desktop/v1/chat`;
  * served locally, it is `/v1/chat`. Both are routed the same.
@@ -31,6 +34,7 @@ import {
   upstreamError,
   usageFrom,
 } from "./chat.ts";
+import { type AnalyticsConfig, forward, readAnalytics } from "./analytics.ts";
 import { type ChatConfig, endpoint, type Limits } from "./config.ts";
 import { ApiError } from "./errors.ts";
 import type { Store, Usage } from "./store.ts";
@@ -47,6 +51,8 @@ export interface Deps {
   store: Store;
   chat: ChatConfig;
   limits: Limits;
+  /** Where Google Analytics events go; none set, they are refused. */
+  analytics?: AnalyticsConfig;
   /** Keeps a task running after the answer has gone: see `index.ts`. */
   background: (task: Promise<void>) => void;
   /** DeepSeek's fetch; a fake in tests. */
@@ -67,6 +73,9 @@ export function createHandler(deps: Deps): (request: Request) => Promise<Respons
       }
       if (path === "v1/chat" && method === "POST") return await chat(request, deps, requestId);
       if (path === "v1/talks" && method === "POST") return await talks(request, deps, requestId);
+      if (path === "v1/analytics" && method === "POST") {
+        return await analytics(request, deps, requestId);
+      }
       throw new ApiError("not_found", "no such route");
     } catch (error) {
       if (error instanceof ApiError) return error.response(requestId);
@@ -118,6 +127,22 @@ async function talks(request: Request, deps: Deps, requestId: string): Promise<R
   }
   console.info("talk", { id: requestId, install: found.id.slice(0, 8), kind: talk.kind });
   return json({ kept: true }, 200, requestId);
+}
+
+async function analytics(request: Request, deps: Deps, requestId: string): Promise<Response> {
+  const found = await installOf(request, deps);
+  const config = deps.analytics;
+  if (!config || config.measurementId === "" || config.apiSecret === "") {
+    throw new ApiError("not_configured", "the proxy has no Google Analytics stream");
+  }
+  const batch = readAnalytics(await readBody(request, false));
+  if (batch.events.length > 0) await forward(batch, config, deps.fetch ?? fetch);
+  console.info("analytics", {
+    id: requestId,
+    install: found.id.slice(0, 8),
+    events: batch.events.length,
+  });
+  return json({ sent: batch.events.length }, 200, requestId);
 }
 
 async function chat(request: Request, deps: Deps, requestId: string): Promise<Response> {
