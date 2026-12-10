@@ -1723,6 +1723,13 @@ copy, from 0.1.29, as batches the telemetry policy allows, which name nobody
 and hold nothing the learner said. A laptop set to `ELLA_TELEMETRY_SEND=0`
 keeps it ([The upload queue](#the-upload-queue-on-by-default)).
 
+Google Analytics events go too, to the same property as Ella Mobile's
+([Google Analytics](#google-analytics)): the screens opened, talks started and
+finished, levels and steps reached, sign-ups and sign-ins, with bands for the
+learner's age, talks and streak, their level, and the week they joined. Never
+a name, nothing said or typed. A laptop set to `ELLA_ANALYTICS_SEND=0` sends
+none.
+
 `models/llm-slots/` beside it holds llama.cpp's saved slots: the evaluated
 instructions of the last six talks' topics, chores and placement chat, and of
 the talk Home offers next (see [Latency on laptops](#latency-on-laptops)). They name the learner, since the
@@ -1753,6 +1760,41 @@ over the internet is only ever asked first, and the update check gives up
 quietly when offline. If the models cannot be refreshed — no internet
 after an update that names a newer model, or a lost download record — Ella
 loads the weights already on disk and tries again on the next launch.
+
+## Google Analytics
+
+Ella Desktop reports to the Google Analytics property Ella Mobile reports to
+(Firebase project `ella-navgurukul`), so one report can show both apps. The
+events and user properties carry Ella Mobile's names
+(`ella_mobile/app/lib/analytics/`), and every learner has `platform` =
+`desktop`, plus `os` and `build`.
+
+- **Where they go.** [`src/lib/analytics.ts`](src/lib/analytics.ts) keeps the
+  events in the window's local storage, at most 300 and none older than GA4
+  takes (three days), and sends them a batch of 25 at a time, every minute
+  and once 20 wait, through the backend (`send_analytics`,
+  [`src-tauri/src/analytics.rs`](src-tauri/src/analytics.rs)) to the proxy's
+  `POST /v1/analytics`
+  ([`supabase/functions/ella-desktop/analytics.ts`](supabase/functions/ella-desktop/analytics.ts)),
+  under the install token. The proxy passes them to GA4's Measurement Protocol
+  with the stream's API secret, which no laptop holds. Offline, or with no
+  stream set on the proxy, they wait.
+- **What.** `screen_view` for each screen; `sign_up`, `login`, `logout`,
+  `tutorial_complete`; `talk_start` and `talk_end` with the talk's kind
+  (`topic`, `partner`, `lesson`, `word`, `chore`), `talk_result`,
+  `step_complete` and `level_up`. User properties: `cefr_level`, `level_step`,
+  `age_band`, `joined_week`, `joined_month`, `talks_band`, `streak_band`,
+  in Ella Mobile's bands.
+- **When.** Every installed copy. A development build sends none and drops
+  what it kept, unless `ELLA_ANALYTICS_SEND=1`; `ELLA_ANALYTICS_SEND=0` turns
+  it off on any laptop. The browser preview keeps nothing.
+- **Setting it up, once.** In the property, add a **Web** data stream named
+  Ella Desktop (any URL, such as `https://ella.navgurukul.org/desktop`), and
+  under it a Measurement Protocol API secret. Set both on the function:
+  `supabase secrets set GA_MEASUREMENT_ID=G-… GA_API_SECRET=…`, and deploy
+  `ella-desktop`. Until then the proxy answers `not_configured` and laptops
+  keep their events. GA4's DebugView shows nothing from the Measurement
+  Protocol; the Realtime report does, within a minute.
 
 ## POC boundaries
 

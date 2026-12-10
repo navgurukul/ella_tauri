@@ -1,3 +1,4 @@
+mod analytics;
 pub mod application;
 mod background;
 pub use ella_prompts::curriculum;
@@ -250,6 +251,7 @@ pub fn run() {
             ipc::levels,
             ipc::fit_page_zoom,
             ipc::record_update,
+            ipc::send_analytics,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Ella")

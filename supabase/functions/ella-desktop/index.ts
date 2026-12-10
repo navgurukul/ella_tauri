@@ -63,6 +63,11 @@ if (config.chat.apiKey === "") {
   console.info("DeepSeek configured", { base_url: config.chat.baseUrl, model: config.chat.model });
 }
 console.info("limits", config.limits);
+if (config.analytics.measurementId === "" || config.analytics.apiSecret === "") {
+  console.warn(
+    "GA_MEASUREMENT_ID or GA_API_SECRET is not set — analytics are refused; laptops keep them.",
+  );
+}
 if (config.databaseUrlFrom === "SUPABASE_DB_URL") {
   console.warn("ELLA_DB_URL is not set — using SUPABASE_DB_URL, a direct connection.");
 }
@@ -74,6 +79,7 @@ Deno.serve(
     store: new PgStore(sql),
     chat: config.chat,
     limits: config.limits,
+    analytics: config.analytics,
     background,
   }),
 );

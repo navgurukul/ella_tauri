@@ -12,6 +12,7 @@ import { Sidebar, type NavKey } from "./components/Sidebar";
 import { SummaryScreen } from "./components/SummaryScreen";
 import { TalkScreen } from "./components/TalkScreen";
 import { TopicsScreen } from "./components/TopicsScreen";
+import { ageBand, analytics, learnerTraits, levelCode, osOf } from "./lib/analytics";
 import { avatarFor, forgetLegacyAvatarColor, legacyAvatarColor, randomAvatar } from "./lib/avatar";
 import { bridge } from "./lib/bridge";
 import { CAST, chorePartner, newlyEarned, nextTopicLabel, recommendedTopicId, streak } from "./lib/presentation";
@@ -188,6 +189,33 @@ export default function App() {
     </>
   );
 
+  // Google Analytics (`lib/analytics.ts`): the round that sends it, the
+  // learner's properties whenever the snapshot changes, and each screen.
+  const build = useRef<string | null>(null);
+  useEffect(() => {
+    analytics.start();
+    void import("@tauri-apps/api/app")
+      .then(({ getVersion }) => getVersion())
+      .then((version) => {
+        build.current = version;
+        analytics.setProperties({ build: version });
+      })
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    analytics.setProperties(learnerTraits(snapshot, build.current, osOf(navigator.userAgent)));
+  }, [snapshot]);
+  const shown = !gated && snapshot !== null;
+  useEffect(() => {
+    if (shown) analytics.screen(screen);
+  }, [screen, shown]);
+  /** The kind of the talk under way, for its end. */
+  const talkKind = useRef<string>("talk");
+  function talkStarted(kind: string, created: Session) {
+    talkKind.current = kind;
+    analytics.event("talk_start", { talk_type: kind, topic_id: created.topic_id });
+  }
+
   useEffect(() => {
     let active = true;
     bridge
@@ -283,10 +311,12 @@ export default function App() {
    * a learner of their own first, so nobody already saved is renamed. */
   async function handleSaveLearner(name: string, age: number | null, asNew = false): Promise<boolean> {
     let saved = false;
+    const joining = asNew || !snapshot?.learner;
     await run(async () => {
       learnerEdits.current += 1;
       if (asNew) await bridge.newProfile();
       await bridge.saveLearner(name, age);
+      if (joining) analytics.event("sign_up", { method: "device", age_band: ageBand(age) });
       // Re-read rather than patching: the backend orders topics by age, so the
       // learner's answer changes what Ella offers from here on.
       adopt(await bridge.bootstrap());
@@ -304,6 +334,7 @@ export default function App() {
     await run(async () => {
       learnerEdits.current += 1;
       await bridge.logIn(pin);
+      analytics.event("login", { method: pin ? "pin" : "device" });
       adopt(await bridge.bootstrap());
       signedIn = true;
     });
@@ -318,6 +349,7 @@ export default function App() {
     await run(async () => {
       learnerEdits.current += 1;
       await bridge.switchProfile(id, pin);
+      analytics.event("login", { method: pin ? "pin" : "device", switched: true });
       adopt(await bridge.bootstrap());
       switched = true;
     });
@@ -343,6 +375,7 @@ export default function App() {
    * level, and the streak and totals with the chat in them if it counted.
    */
   function handlePlacementDone() {
+    analytics.event("tutorial_complete");
     setScreen("home");
     void refreshSnapshot();
   }
@@ -354,6 +387,7 @@ export default function App() {
     if (checkFirst()) return;
     await run(async () => {
       const created = await bridge.startLesson();
+      talkStarted("lesson", created);
       setSession(created);
       setTopicPartner(null);
       setFinished(null);
@@ -368,6 +402,7 @@ export default function App() {
     if (checkFirst()) return;
     await run(async () => {
       const created = await bridge.startWord();
+      talkStarted("word", created);
       setSession(created);
       setTopicPartner(null);
       setFinished(null);
@@ -400,6 +435,7 @@ export default function App() {
     if (checkFirst()) return;
     await run(async () => {
       const created = await bridge.startSession(topic.id);
+      talkStarted(partner ? "partner" : "topic", created);
       setSession(created);
       setTopicPartner(partner ? { sessionId: created.id, partner } : null);
       setFinished(null);
@@ -433,6 +469,7 @@ export default function App() {
     if (checkFirst()) return;
     await run(async () => {
       const created = await bridge.startChore(choreId);
+      talkStarted("chore", created);
       setSession(created);
       setFinished(null);
       setScreen("talk");
@@ -495,6 +532,13 @@ export default function App() {
 
   function handleComplete(result: SessionSummary) {
     if (!snapshot) return;
+    analytics.event("talk_end", {
+      talk_type: talkKind.current,
+      how: "done",
+      turns: result.turns,
+      short: result.short,
+      seconds: session ? Math.round((Date.now() - Date.parse(session.started_at)) / 1000) : null,
+    });
     // Taken before the re-read below, which already counts this talk.
     setFinished({
       result,
@@ -550,6 +594,26 @@ export default function App() {
       );
       // Kept until something shows it: the summary, if it is still up, or
       // else the toast wherever the learner has gone.
+      if (settled) {
+        analytics.event("talk_result", {
+          talk_type: result.kind,
+          level: levelCode(result.standing.level_number),
+          step: result.standing.step,
+          advanced: result.advanced ?? "none",
+          scored: result.scored,
+        });
+        if (result.advanced === "level") {
+          analytics.event("level_up", {
+            level: levelCode(result.standing.level_number),
+            character: "learner",
+          });
+        } else if (result.advanced === "step") {
+          analytics.event("step_complete", {
+            level: levelCode(result.standing.level_number),
+            step: result.standing.step,
+          });
+        }
+      }
       if (result.advanced && announced.current !== sessionId) {
         announced.current = sessionId;
         setMovedOn(result);
@@ -577,6 +641,7 @@ export default function App() {
     await run(async () => {
       learnerEdits.current += 1;
       signIns.current += 1;
+      analytics.event("logout");
       adopt(await bridge.logOut());
       setSession(null);
       setFinished(null);

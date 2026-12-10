@@ -2440,6 +2440,14 @@ impl AppService {
         }
     }
 
+    /// Sends a batch of the window's Google Analytics events through the
+    /// proxy (`src/lib/analytics.ts`). `Ok(true)` when they went, `Ok(false)`
+    /// when the proxy refused them as written; an error when they cannot go
+    /// now, for the window to keep them and try again.
+    pub fn send_analytics(&self, batch: &serde_json::Value) -> Result<bool, String> {
+        self.engine.send_analytics(batch)
+    }
+
     /// Sends finished talks for reviewers to read, oldest first, a few at a
     /// time: those never sent, and those whose recap changed since. Stops at
     /// the first that cannot go now, to try again on the next round. Says how
