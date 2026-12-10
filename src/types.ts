@@ -226,7 +226,7 @@ export interface AppSnapshot {
   engine_status: EngineStatus;
 }
 
-/** A learner's words, as Profile's "My words" card shows them (`vocab.rs`). */
+/** A learner's words, as My words and Profile's card show them (`vocab.rs`). */
 export interface LearnerWords {
   /** Talks done, the placement aside. */
   talks: number;
@@ -235,8 +235,37 @@ export interface LearnerWords {
   /** Words said in two talks on two topics, and words said once so far. */
   yours: number;
   almost: number;
-  /** The words they say most, in the form they say most, at most three. */
-  most_said: string[];
+  /** The words they say most, the most said first, at most 40, each in the
+   * form they say most. Profile's card shows the first three. */
+  most_said: CloudWord[];
+  /** How they speak; null until unlocked, and while they have said nothing.
+   * Left out by an older backend. */
+  voice?: LearnerVoice | null;
+}
+
+/** One of the words said most, and the talks it came up in. */
+export interface CloudWord {
+  word: string;
+  talks: number;
+}
+
+/** Which kind of speaker a learner's talks show (`vocab::VoiceKind`). */
+export type VoiceKind = "storyteller" | "explainer" | "collector" | "quick" | "steady";
+
+/** When in the day, on the laptop's clock, a learner talks most. */
+export type DayPart = "mornings" | "afternoons" | "evenings" | "nights";
+
+/** How fast a learner talks. */
+export type Pace = "calm" | "steady" | "quick";
+
+/** My words' "How you speak" card (`vocab::Voice`). A fact that cannot be
+ * told is null, and the card leaves it out. */
+export interface LearnerVoice {
+  kind: VoiceKind;
+  active: DayPart | null;
+  /** Their word said in the most talks, when said in two at least. */
+  word: string | null;
+  pace: Pace | null;
 }
 
 /** What a talk did to the learner's words, for the recap's "New words" tile. */

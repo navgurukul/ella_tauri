@@ -5,6 +5,7 @@ import { AVATARS } from "./lib/avatar";
 import { bridge, previewPinHash } from "./lib/bridge";
 import { levelsAt } from "./lib/curriculum";
 import { dayKey } from "./lib/days";
+import { learnerKey, wordsSeenKey } from "./lib/myWords";
 import { dayNumber, offeredTopics } from "./lib/topics";
 import type { AppSnapshot, Assessment, EllaBridge, PhonemeSpan, SpeechSegment, TurnResult } from "./types";
 
@@ -2128,22 +2129,108 @@ describe("My words", () => {
     return spy;
   }
 
-  it("says how many talks are still to go before the learner's words show", async () => {
-    const spy = await profileWith({ talks: 1, unlocked: false, yours: 0, almost: 0, most_said: [] });
+  /** Ten words, "market" said in the most talks, as the backend ranks them. */
+  const SAID = ["market", "train", "busy", "teacher", "river", "garden", "kitchen", "window", "pencil", "flower"].map(
+    (word, at) => ({ word, talks: Math.max(1, 5 - at) }),
+  );
+  const WORDS = {
+    talks: 6,
+    unlocked: true,
+    yours: 2,
+    almost: 8,
+    most_said: SAID,
+    voice: { kind: "explainer" as const, active: "evenings" as const, word: "market", pace: "calm" as const },
+  };
+
+  it("says how many talks are still to go before the learner's words show, and opens nothing yet", async () => {
+    const spy = await profileWith({ talks: 1, unlocked: false, yours: 0, almost: 0, most_said: [], voice: null });
     try {
       const card = screen.getByRole("region", { name: "My words" });
       expect(card).toHaveTextContent("Your words show up after 3 talks. 2 to go.");
+      expect(within(card).queryByRole("button")).toBeNull();
+      expect(screen.getByRole("button", { name: /view profile/i })).not.toHaveTextContent(/new/i);
     } finally {
       spy.mockRestore();
     }
   });
 
-  it("shows the words theirs and almost theirs, and the ones they say most", async () => {
-    const spy = await profileWith({ talks: 4, unlocked: true, yours: 2, almost: 5, most_said: ["market", "train", "busy"] });
+  it("shows how they speak and the three words they say most, new until opened", async () => {
+    const spy = await profileWith(WORDS);
     try {
       const card = screen.getByRole("region", { name: "My words" });
-      expect(card).toHaveTextContent("2 yours · 5 almost");
-      expect(within(card).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["market", "train", "busy"]);
+      expect(card).toHaveTextContent("HOW I SPEAK");
+      expect(card).toHaveTextContent("The Explainer");
+      expect(card).toHaveTextContent("I SAY MOST");
+      expect(card).toHaveTextContent("market");
+      expect(card).toHaveTextContent("train · busy");
+      expect(card).not.toHaveTextContent("teacher");
+      expect(card).toHaveTextContent("2 yours · 8 almost");
+      expect(within(card).getByRole("button", { name: "Open My words, new" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /view profile/i })).toHaveTextContent("My words is new");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("leaves out how they speak for a backend that does not send it", async () => {
+    const spy = await profileWith({ ...WORDS, voice: undefined });
+    try {
+      const card = screen.getByRole("region", { name: "My words" });
+      expect(card).not.toHaveTextContent("HOW I SPEAK");
+      expect(card).toHaveTextContent("I SAY MOST");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("opens My words: the words said most, ranked, then all of them, and how they speak", async () => {
+    const spy = await profileWith(WORDS);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Open My words, new" }));
+      expect(await screen.findByRole("heading", { level: 1, name: "My words" })).toBeInTheDocument();
+
+      const said = screen.getByRole("region", { name: "Words you say most" });
+      expect(said).toHaveTextContent("From 6 talks");
+      const rows = within(said).getAllByRole("listitem");
+      expect(rows).toHaveLength(8);
+      expect(rows[0]).toHaveAccessibleName("1. market, 5 talks");
+      expect(rows[7]).toHaveAccessibleName("8. window, 1 talk");
+
+      const all = within(said).getByRole("button", { name: "Show all" });
+      expect(all).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(all);
+      expect(within(said).getAllByRole("listitem")).toHaveLength(10);
+      fireEvent.click(within(said).getByRole("button", { name: "Show less" }));
+      expect(within(said).getAllByRole("listitem")).toHaveLength(8);
+
+      const voice = screen.getByRole("region", { name: "The Explainer" });
+      expect(voice).toHaveTextContent("HOW YOU SPEAK");
+      expect(voice).toHaveTextContent("You often say why.");
+      expect(voice).toHaveTextContent("You talk most in the evenings");
+      expect(voice).toHaveTextContent("You speak at a calm pace");
+
+      // Seen: back on the profile, nothing says it is new any more, and
+      // this laptop keeps that for this learner.
+      fireEvent.click(screen.getByRole("button", { name: "Back to profile" }));
+      const card = await screen.findByRole("region", { name: "My words" });
+      expect(within(card).getByRole("button", { name: "Open My words" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /view profile/i })).not.toHaveTextContent("My words is new");
+      const learner = learnerKey(await bridge.bootstrap());
+      expect(window.localStorage.getItem(wordsSeenKey(learner))).toBe("1");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("says a learner with nothing said yet will see their words as they talk", async () => {
+    const spy = await profileWith({ ...WORDS, most_said: [], voice: null });
+    try {
+      const card = screen.getByRole("region", { name: "My words" });
+      expect(card).toHaveTextContent("Your words show up here as you talk.");
+      expect(screen.getByRole("button", { name: /view profile/i })).not.toHaveTextContent("My words is new");
+      fireEvent.click(within(card).getByRole("button", { name: "Open My words" }));
+      expect(await screen.findByText("Your words show up here as you talk.")).toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "Words you say most" })).toBeNull();
     } finally {
       spy.mockRestore();
     }

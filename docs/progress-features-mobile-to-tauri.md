@@ -15,7 +15,7 @@ Investigation only; no code was changed. Mobile paths are relative to the
 | Rollout | Per-learner server flags (`ELLA_XP`, `ELLA_ISLAND_MAP`) and a server-set placement-recheck cutoff (`supabase/functions/ella/config.ts`) | No flags. A release ships to everyone |
 | How answer time is measured | `turns.listening_ms`: how long the mic was open, as the app measured it | `messages.spoken_ms` (`telemetry.rs` `spoken_ms()` → `audio_after_vad_ms`). For a streamed answer (the native speech engine, the main route) this is the whole recording, which is mic-open time as on Mobile. For a buffered answer it is the recording with leading and trailing silence trimmed. `None` for typed answers. *(Corrected in review: the investigation first said "the speech the VAD kept" for every answer.)* |
 
-Desktop already says it ports Mobile's rules: the header of `src-tauri/src/progress.rs` reads "The same rules as Ella Mobile". So the core engine is shared, and the gaps are features built on top of it.
+Desktop already says it ports Mobile's rules: the header of `src-tauri/crates/ella-prompts/src/progress.rs` reads "The same rules as Ella Mobile". So the core engine is shared, and the gaps are features built on top of it.
 
 ---
 
@@ -49,7 +49,7 @@ Status: ✅ at parity · 🟡 partial · ❌ absent.
 
 | Mobile feature | Desktop equivalent | Status | Gap | Recommended approach |
 |---|---|---|---|---|
-| 1. Mastery and targets | `src-tauri/src/progress.rs` (`bucket`, `passed`, `level_percent`, `candidates`, `priority`, `choose_target`, `stuck_skill`, `apply_scores`, `grown_skills`); `skill_mastery` table (`database.rs` ~1367) | ✅ | None: the constants and formulas match | Keep in sync. Add a shared fixture test if the rules drift |
+| 1. Mastery and targets | `src-tauri/crates/ella-prompts/src/progress.rs` (`bucket`, `passed`, `level_percent`, `candidates`, `priority`, `choose_target`, `stuck_skill`, `apply_scores`, `grown_skills`); `skill_mastery` table (`database.rs` ~1367) | ✅ | None: the constants and formulas match | Keep in sync. Add a shared fixture test if the rules drift |
 | 2. Step and level advancement | `application.rs` `assess_talk` (~2488–2510) sets `Assessment.advanced` | ✅ | — | — |
 | 3. Level card and track | `src/components/LevelCard.tsx` (`LevelCard`, `LevelTrackCard`), `ProfileScreen.tsx` | ✅ | Desktop has no `earned_from_level` "hollow levels" distinction. Its placement only moves up, so this matters little | Optional. Only needed if placement recheck (row 14) is added |
 | 4. Level map and page | `src/components/LevelsScreen.tsx`; `domain.rs` `LevelSkillView{label,text,passed,standing,topics}`; `progress::standing` | 🟡 | (a) No **`towardsPassing`** fraction, so there are no partial bars. (b) No **"Almost there"** standing. (c) No per-skill **`focus`**, so there is no "Ella is teaching this" card on the level page | **Direct port, small.** Add `towards_passing(skill, p)` and `NOT_YET` to `progress.rs`. Add `progress: f64` and `focus: bool` to `LevelSkillView` (filled where `standing` is filled, `application.rs` ~2597–2637; the focus comes from `lesson::plan(..).target` or `choose_target`). Mirror the fields in `src/types.ts` and render them in `LevelsScreen.tsx` |
@@ -158,7 +158,9 @@ Branch `feature/progress-features-mobile-to-tauri`. P0 and P1 are implemented; P
 - **My Words swear filter.** Swear words are those `safety` (rustrict) already refuses, rather than Mobile's dsojevic list.
 - **My Words ordering.** A word's "first said" is its answer's place in the history, ordered by when each talk started, where Mobile uses the answer's timestamp. They differ only when an older talk is resumed after a newer one, and then only in tie-breaks.
 - **My Words false positives from rustrict.** Its "inappropriate" set is broader than Mobile's list: words like "breast" (chicken breast), "bloody", "hell", "naked" never count on Desktop.
-- **My Words scope.** Desktop shows counts plus the three words said most. Mobile's word cloud, "How you speak" card (`voiceOf`) and the "new words" glow are not ported.
+- **My Words scope.** Ported from Mobile (`ella_mobile` `f508356`): Profile's card (8a: "How I speak" beside "I say most"), the My words page (the words said most, up to `CLOUD_WORDS` = 40 with the talks each came up in, eight then "Show all"), the "How you speak" card (`vocab::voice_of`, Mobile's `voiceOf`), and the "new" marks on the card and the sidebar's learner row until My words is opened, kept per learner in `localStorage` under Mobile's key `ella_words_page_opened_<id>`. Not ported: Word builder's level ring and learned words (Desktop has no Word builder), the one-time tours, and tap-to-hear (off on Mobile too, `wordsTapToHear`).
+- **"How you speak" time of day.** Desktop uses the laptop's clock (`strftime('%H', created_at, 'localtime')`), as its streak does; Mobile uses India time.
+- **Profile's card keeps the counts.** Desktop's card still says "N yours · N almost", which Mobile's card dropped, and My words explains them ("Say a word in two talks, on two topics, to make it yours").
 - **My Words in the recap.** The tile appears only when the talk made something new; Mobile sends an empty card in that case.
 - **The level map's "Done" for unplaced learners.** Desktop's level map marks levels under an unplaced learner's start level as done. The badges follow Mobile's stricter rule (not earned without a placement). The map was left unchanged; see follow-ups.
 

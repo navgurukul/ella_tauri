@@ -4612,8 +4612,15 @@ mod tests {
         let words = service.bootstrap().unwrap().words.unwrap();
         assert!(words.unlocked);
         assert_eq!((words.yours, words.almost), (1, 3), "market; busy, train and teacher (take is a little word)");
-        assert_eq!(words.most_said[0], "market");
-        assert!(!words.most_said.iter().any(|word| word.contains("elephant")), "typed words never count");
+        assert_eq!(words.most_said[0], vocab::CloudWord { word: "market".into(), talks: 2 });
+        assert!(!words.most_said.iter().any(|said| said.word.contains("elephant")), "typed words never count");
+
+        // How they speak, from the answers' times on the laptop's clock.
+        let voice = words.voice.expect("they have spoken");
+        let hour = u8::try_from(chrono::Timelike::hour(&chrono::Local::now())).unwrap();
+        assert_eq!(voice.active, Some(vocab::day_part(hour)));
+        assert_eq!(voice.word.as_deref(), Some("market"), "said in two talks");
+        assert_eq!(voice.pace, None, "three short answers say nothing of pace");
     }
 
     /// A talk on `topic` with one answer said aloud, ended.
@@ -4634,8 +4641,8 @@ mod tests {
         let third = spoken_talk(&service, "doctor-clinic", "A sunny morning");
         let words = service.bootstrap().unwrap().words.unwrap();
         assert!(words.unlocked);
-        assert!(words.most_said.contains(&"market".to_string()), "{:?}", words.most_said);
-        assert!(!words.most_said.iter().any(|word| word == "sunny"), "{:?}", words.most_said);
+        assert!(words.most_said.iter().any(|said| said.word == "market"), "{:?}", words.most_said);
+        assert!(!words.most_said.iter().any(|said| said.word == "sunny"), "{:?}", words.most_said);
         assert!(third.new_words.is_some_and(|new| !new.almost_now.iter().any(|word| word == "sunny")));
     }
 

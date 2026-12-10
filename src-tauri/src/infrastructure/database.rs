@@ -904,7 +904,9 @@ impl Database {
     /// their words needs (`crate::vocab`): the talk and its topic, Ella's
     /// line just before it, and a Word of the day talk's word. Every Word of
     /// the day talk counts under one topic, `vocab::WORD_TOPIC`. Typed answers
-    /// have no spoken time, and are left out.
+    /// have no spoken time, and are left out. For "How you speak", each also
+    /// has the hour it was said in on the laptop's clock (timestamps are kept
+    /// in UTC), and how long the mic listened for it.
     pub fn spoken_turns(&self) -> EllaResult<Vec<SpokenTurn>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
@@ -912,7 +914,9 @@ impl Database {
                     (SELECT e.content FROM messages e
                      WHERE e.session_id = m.session_id AND e.speaker = 'ella'
                        AND e.turn_number < m.turn_number
-                     ORDER BY e.turn_number DESC, e.created_at DESC LIMIT 1)
+                     ORDER BY e.turn_number DESC, e.created_at DESC LIMIT 1),
+                    CAST(strftime('%H', m.created_at, 'localtime') AS INTEGER),
+                    m.spoken_ms
              FROM messages m JOIN sessions s ON s.id = m.session_id
              WHERE m.speaker = 'learner' AND m.spoken_ms IS NOT NULL
              ORDER BY julianday(s.started_at), s.rowid, m.turn_number, m.created_at",
@@ -926,11 +930,13 @@ impl Database {
                     row.get::<_, Option<String>>(3)?,
                     row.get::<_, String>(4)?,
                     row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<i64>>(6)?,
+                    row.get::<_, Option<i64>>(7)?,
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?
             .into_iter()
-            .map(|(session, topic, kind, word_talk, text, before)| {
+            .map(|(session, topic, kind, word_talk, text, before, hour, ms)| {
                 let word = (kind.as_deref() == Some("word"))
                     .then(|| word_talk.as_deref().and_then(crate::words::read_word_talk))
                     .flatten();
@@ -938,6 +944,8 @@ impl Database {
                     session,
                     topic: if kind.as_deref() == Some("word") { vocab::WORD_TOPIC.into() } else { topic },
                     text,
+                    hour: hour.and_then(|hour| u8::try_from(hour).ok()).filter(|hour| *hour < 24),
+                    ms: ms.and_then(|ms| u64::try_from(ms).ok()),
                     before,
                     target: word.map(|talk| talk.word),
                 }
