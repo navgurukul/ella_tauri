@@ -47,11 +47,16 @@ export function Sidebar({
   avatar,
   onNavigate,
   onProfile,
+  wordsNew = false,
 }: {
   /** Null on screens that are not in the nav, like the profile. */
   active: NavKey | null;
-  /** The profile, and the level map behind it, light up the learner's row. */
+  /** The profile, and the level map and My words behind it, light up the
+   * learner's row. */
   profileActive?: boolean;
+  /** My words has words the learner has not opened it to see: the row says
+   * so in Ella's pink, as Mobile's Home arrow to Profile does. */
+  wordsNew?: boolean;
   learnerName: string;
   streakDays: number;
   /** The learner's XP; left out by an older backend, and then not shown. */
@@ -101,6 +106,11 @@ export function Sidebar({
               <strong>{learnerName}</strong>
               <small>View profile</small>
             </span>
+            {wordsNew && (
+              <span className="profile__new">
+                <span className="sr-only">, My words is new</span>
+              </span>
+            )}
           </button>
         </div>
       </div>

@@ -20,8 +20,10 @@
 //! Nothing is kept: every view is worked out from the talks, so past talks
 //! count from the day this ships, and a word's state never goes stale.
 //!
-//! What the laptop leaves out of Mobile's: the word cloud and the "How you
-//! speak" card (`voiceOf`), which only My words' own screen shows. Swear
+//! My words' own page has the words said most, up to [`CLOUD_WORDS`] with the
+//! talks each came up in, and the "How you speak" card ([`voice_of`], Mobile's
+//! `voiceOf`). Where the laptop differs from Mobile: the part of the day is
+//! the laptop's own clock, as the streak's days are, not India time; and swear
 //! words are the ones `safety` already refuses (rustrict), rather than
 //! Mobile's own list.
 
@@ -44,8 +46,9 @@ pub const YOURS_TALKS: usize = 2;
 pub const RECAP_YOURS: usize = 4;
 pub const RECAP_ALMOST: usize = 3;
 
-/// Words Profile's card names: the ones said most.
-pub const PROFILE_WORDS: usize = 3;
+/// The words said most that My words lists, the most said first. Profile's
+/// card shows the first three.
+pub const CLOUD_WORDS: usize = 40;
 
 /// The shortest word that counts: shorter ones are little words or letters.
 const SHORTEST: usize = 3;
@@ -455,6 +458,11 @@ pub struct SpokenTurn {
     pub topic: String,
     /// What the learner said.
     pub text: String,
+    /// The hour it was said in, 0 to 23 on the laptop's clock; `None` when its
+    /// time could not be read.
+    pub hour: Option<u8>,
+    /// How long the mic listened for it, in milliseconds.
+    pub ms: Option<u64>,
     /// Ella's line just before it, if any.
     pub before: Option<String>,
     /// The word of a Word of the day talk, which is not an echo in its own talk.
@@ -552,7 +560,179 @@ pub fn most_said<'a>(states: &'a HashMap<&'static str, WordState>) -> Vec<&'a Wo
     all
 }
 
-/// Profile's "My words" card, as the window is sent it.
+/// One of the words said most: the form they say most, and the talks it came
+/// up in.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CloudWord {
+    pub word: String,
+    pub talks: u32,
+}
+
+/// Which kind of speaker a learner's talks show: see [`voice_of`].
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceKind {
+    Storyteller,
+    Explainer,
+    Collector,
+    Quick,
+    Steady,
+}
+
+/// When in the day, on the laptop's clock, a learner talks most.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum DayPart {
+    Mornings,
+    Afternoons,
+    Evenings,
+    Nights,
+}
+
+/// How fast a learner talks, from words a minute of mic time.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Pace {
+    Calm,
+    Steady,
+    Quick,
+}
+
+/// My words' "How you speak" card: what kind of speaker the learner's talks
+/// show, when they talk most, the word they say most, and their pace. Never a
+/// number and never what they said. A fact that cannot be told is `None`, and
+/// the card leaves it out.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Voice {
+    pub kind: VoiceKind,
+    pub active: Option<DayPart>,
+    /// Their word said in the most talks, when it was said in two at least.
+    pub word: Option<String>,
+    pub pace: Option<Pace>,
+}
+
+// The bars below are Mobile's first guesses, to be tuned from real talks.
+
+/// Words in a spoken answer, on average, that make a storyteller.
+const LONG_ANSWER_WORDS: f64 = 18.0;
+
+/// Talks with a reason in them that make an explainer: this many, and this share.
+const REASON_TALKS: usize = 3;
+const REASON_SHARE: f64 = 0.4;
+
+/// Different words of theirs that make a word collector: this many a talk,
+/// counted over this many talks at most, so the bar stops at 100.
+const COLLECTOR_WORDS: usize = 10;
+const COLLECTOR_TALKS: usize = 10;
+
+/// Words a minute of mic time: under the first is calm, from the second quick.
+const CALM_WPM: f64 = 70.0;
+const QUICK_WPM: f64 = 110.0;
+
+/// What pace needs: answers of a few words at least ("Yes" says nothing of
+/// pace), with their mic time measured, this many, over this long.
+const PACE_WORDS: usize = 3;
+const PACE_ANSWERS: usize = 5;
+const PACE_MS: u64 = 60_000;
+
+/// The part of the day an hour on the laptop's clock falls in.
+pub fn day_part(hour: u8) -> DayPart {
+    match hour {
+        5..=11 => DayPart::Mornings,
+        12..=16 => DayPart::Afternoons,
+        17..=20 => DayPart::Evenings,
+        _ => DayPart::Nights,
+    }
+}
+
+/// Whether an answer gives a reason: "because", "that's why" or "that is why",
+/// as whole words.
+fn gives_reason(text: &str) -> bool {
+    let words: String = text
+        .to_lowercase()
+        .replace(['\u{2019}', '\u{2018}'], "'")
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '\'' { c } else { ' ' })
+        .collect();
+    let spaced = format!(" {} ", words.split_whitespace().collect::<Vec<_>>().join(" "));
+    [" because ", " that's why ", " thats why ", " that is why "].iter().any(|reason| spaced.contains(reason))
+}
+
+/// The "How you speak" card from a learner's spoken answers, or `None` when
+/// they have none. Its kind is the first that fits: a storyteller gives long
+/// answers; an explainer often says why; a word collector uses many different
+/// words; a quick talker talks at a quick pace; and everyone else is a steady
+/// speaker.
+pub fn voice_of(turns: &[SpokenTurn], states: &HashMap<&'static str, WordState>) -> Option<Voice> {
+    // Each talk spoken in, in the order first spoken in, with the hour of its
+    // first answer.
+    let mut talks: Vec<(&str, Option<u8>)> = Vec::new();
+    let mut spoken_in: HashSet<&str> = HashSet::new();
+    let mut reasons: HashSet<&str> = HashSet::new();
+    let (mut words, mut answers) = (0usize, 0usize);
+    let (mut timed_words, mut timed_ms, mut timed) = (0usize, 0u64, 0usize);
+    for turn in turns {
+        let count = turn.text.split_whitespace().count();
+        if count == 0 {
+            continue;
+        }
+        if spoken_in.insert(&turn.session) {
+            talks.push((&turn.session, turn.hour));
+        }
+        words += count;
+        answers += 1;
+        if gives_reason(&turn.text) {
+            reasons.insert(&turn.session);
+        }
+        if let Some(ms) = turn.ms.filter(|ms| *ms > 0) {
+            if count >= PACE_WORDS {
+                timed_words += count;
+                timed_ms += ms;
+                timed += 1;
+            }
+        }
+    }
+    if answers == 0 {
+        return None;
+    }
+
+    let pace = (timed >= PACE_ANSWERS && timed_ms >= PACE_MS).then(|| {
+        let per_minute = timed_words as f64 / (timed_ms as f64 / 60_000.0);
+        if per_minute < CALM_WPM {
+            Pace::Calm
+        } else if per_minute < QUICK_WPM {
+            Pace::Steady
+        } else {
+            Pace::Quick
+        }
+    });
+
+    // The part of the day most talks were in; on a tie, the latest talk's.
+    let mut parts: HashMap<DayPart, (usize, usize)> = HashMap::new();
+    for (latest, hour) in talks.iter().enumerate().filter_map(|(at, (_, hour))| hour.map(|hour| (at, hour))) {
+        let part = parts.entry(day_part(hour)).or_insert((0, 0));
+        part.0 += 1;
+        part.1 = latest;
+    }
+    let active = parts.into_iter().max_by(|(_, a), (_, b)| a.0.cmp(&b.0).then(a.1.cmp(&b.1))).map(|(part, _)| part);
+
+    let word = most_said(states).first().filter(|top| top.talks.len() >= 2).map(|top| top.shown());
+
+    let kind = if words as f64 / answers as f64 >= LONG_ANSWER_WORDS {
+        VoiceKind::Storyteller
+    } else if reasons.len() >= REASON_TALKS && reasons.len() as f64 >= talks.len() as f64 * REASON_SHARE {
+        VoiceKind::Explainer
+    } else if states.len() >= COLLECTOR_WORDS * talks.len().min(COLLECTOR_TALKS) {
+        VoiceKind::Collector
+    } else if pace == Some(Pace::Quick) {
+        VoiceKind::Quick
+    } else {
+        VoiceKind::Steady
+    };
+    Some(Voice { kind, active, word, pace })
+}
+
+/// My words, and Profile's card, as the window is sent them.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LearnerWords {
     /// Talks done, as the badges count them.
@@ -562,12 +742,15 @@ pub struct LearnerWords {
     /// How many words are theirs, and how many almost: nothing until unlocked.
     pub yours: u32,
     pub almost: u32,
-    /// The words they say most, at most [`PROFILE_WORDS`], in the form they
-    /// say most.
-    pub most_said: Vec<String>,
+    /// The words they say most, the most said first, at most [`CLOUD_WORDS`],
+    /// each in the form they say most. Profile's card shows the first three.
+    pub most_said: Vec<CloudWord>,
+    /// How they speak; `None` until unlocked, and while they have said nothing.
+    pub voice: Option<Voice>,
 }
 
-/// The learner's words for Profile's card. `talks` is their talks done.
+/// The learner's words for My words and Profile's card. `talks` is their
+/// talks done.
 pub fn words_view(turns: &[SpokenTurn], talks: u32, name: &str) -> LearnerWords {
     if talks < FIRST_LOOK_TALKS {
         return LearnerWords { talks, ..LearnerWords::default() };
@@ -579,7 +762,12 @@ pub fn words_view(turns: &[SpokenTurn], talks: u32, name: &str) -> LearnerWords 
         unlocked: true,
         yours,
         almost: states.len() as u32 - yours,
-        most_said: most_said(&states).into_iter().take(PROFILE_WORDS).map(WordState::shown).collect(),
+        most_said: most_said(&states)
+            .into_iter()
+            .take(CLOUD_WORDS)
+            .map(|state| CloudWord { word: state.shown(), talks: state.talks.len() as u32 })
+            .collect(),
+        voice: voice_of(turns, &states),
     }
 }
 
@@ -700,8 +888,134 @@ mod tests {
         let view = words_view(&turns, 3, "");
         assert!(view.unlocked);
         // Busy and loud tie on everything but the order they were said in.
-        assert_eq!(view.most_said, ["market", "train", "busy"]);
+        let said: Vec<(&str, u32)> = view.most_said.iter().map(|word| (word.word.as_str(), word.talks)).collect();
+        assert_eq!(said[..3], [("market", 2), ("train", 2), ("busy", 1)]);
+        assert_eq!(said.len(), 5, "every word they said, not only the three Profile shows");
         assert_eq!((view.yours, view.almost), (2, 3), "market and train are theirs");
+        assert!(view.voice.is_some(), "how they speak comes with their words");
+    }
+
+    #[test]
+    fn my_words_lists_at_most_forty_of_the_words_said_most() {
+        let text = known_words()
+            .values()
+            .map(|known| known.word)
+            .filter(|word| words_in(word, "").first().is_some_and(|said| said.form == *word))
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .take(CLOUD_WORDS + 5)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let turns = [turn("a", "food", &text)];
+        let view = words_view(&turns, 3, "");
+        assert_eq!(view.most_said.len(), CLOUD_WORDS);
+        assert_eq!(view.almost as usize, CLOUD_WORDS + 5, "the counts are of every word, not only those listed");
+    }
+
+    /// An answer said at `hour` on the laptop's clock, over `ms` of mic time.
+    fn timed(session: &str, topic: &str, text: &str, hour: u8, ms: u64) -> SpokenTurn {
+        SpokenTurn { hour: Some(hour), ms: Some(ms), ..turn(session, topic, text) }
+    }
+
+    fn voice(turns: &[SpokenTurn]) -> Voice {
+        voice_of(turns, &word_states(turns, "")).expect("they said something")
+    }
+
+    #[test]
+    fn nobody_who_has_said_nothing_has_a_voice() {
+        assert_eq!(voice_of(&[], &HashMap::new()), None);
+        assert_eq!(words_view(&[turn("a", "food", "market")], 2, "").voice, None, "not before three talks");
+    }
+
+    #[test]
+    fn the_part_of_the_day_is_on_the_laptops_clock() {
+        assert_eq!(day_part(5), DayPart::Mornings);
+        assert_eq!(day_part(11), DayPart::Mornings);
+        assert_eq!(day_part(12), DayPart::Afternoons);
+        assert_eq!(day_part(17), DayPart::Evenings);
+        assert_eq!(day_part(21), DayPart::Nights);
+        assert_eq!(day_part(4), DayPart::Nights);
+    }
+
+    #[test]
+    fn they_talk_most_in_the_part_of_the_day_most_talks_began_in() {
+        let turns = [
+            timed("a", "food", "The market was busy", 9, 4_000),
+            // A later answer in the same talk does not move the talk.
+            timed("a", "food", "The market was loud", 22, 4_000),
+            timed("b", "travel", "A train at night", 22, 4_000),
+            timed("c", "school", "My teacher", 10, 4_000),
+        ];
+        assert_eq!(voice(&turns).active, Some(DayPart::Mornings));
+
+        // A tie goes to the latest talk's part of the day.
+        assert_eq!(voice(&turns[..3]).active, Some(DayPart::Nights));
+
+        let unread = [SpokenTurn { hour: None, ..turn("a", "food", "market") }];
+        assert_eq!(voice(&unread).active, None, "a time that could not be read says nothing");
+    }
+
+    #[test]
+    fn pace_needs_enough_timed_answers_of_a_few_words() {
+        // Six answers of six words over 15 seconds each: 24 words a minute.
+        let slow: Vec<SpokenTurn> =
+            (0..6).map(|at| timed(&format!("t{at}"), "food", "I like the busy market today", 9, 15_000)).collect();
+        assert_eq!(voice(&slow).pace, Some(Pace::Calm));
+
+        // The same at 3 seconds each is 120 a minute, but only 18 seconds in
+        // all: not enough to tell.
+        let short: Vec<SpokenTurn> =
+            (0..6).map(|at| timed(&format!("t{at}"), "food", "I like the busy market today", 9, 3_000)).collect();
+        assert_eq!(voice(&short).pace, None);
+
+        // Answers of one or two words say nothing of pace.
+        let yes: Vec<SpokenTurn> = (0..10).map(|at| timed(&format!("t{at}"), "food", "Yes market", 9, 15_000)).collect();
+        assert_eq!(voice(&yes).pace, None);
+
+        // 25 answers of six words at 3 seconds each: 120 a minute, over 75
+        // seconds.
+        let quick: Vec<SpokenTurn> = (0..25)
+            .map(|at| timed(&format!("t{at}"), "food", "I like the busy market today", 9, 3_000))
+            .collect();
+        let quick = voice(&quick);
+        assert_eq!(quick.pace, Some(Pace::Quick));
+        assert_eq!(quick.kind, VoiceKind::Quick);
+    }
+
+    #[test]
+    fn the_kind_of_speaker_is_the_first_that_fits() {
+        let long = "I went to the market with my brother and we bought apples and bananas and a big bag of rice";
+        assert_eq!(voice(&[turn("a", "food", long)]).kind, VoiceKind::Storyteller);
+
+        let why = [
+            turn("a", "food", "I like rice because it is warm"),
+            turn("b", "travel", "Trains are fun, that's why"),
+            turn("c", "school", "My teacher is kind, that is why I like her"),
+        ];
+        assert_eq!(voice(&why).kind, VoiceKind::Explainer);
+
+        // Short of a storyteller's answer, but ten different words in one talk.
+        let many = "market train teacher apple banana river mountain garden kitchen window pencil flower";
+        let turns = [turn("a", "food", many)];
+        assert!(word_states(&turns, "").len() >= COLLECTOR_WORDS, "the example's words are all listed");
+        assert_eq!(voice(&turns).kind, VoiceKind::Collector);
+
+        assert_eq!(voice(&[turn("a", "food", "Yes")]).kind, VoiceKind::Steady);
+    }
+
+    #[test]
+    fn their_word_is_one_said_in_two_talks_at_least() {
+        let once = [turn("a", "food", "The market"), turn("b", "travel", "A train")];
+        assert_eq!(voice(&once).word, None);
+        let twice = [turn("a", "food", "The market"), turn("b", "travel", "Markets at night")];
+        assert_eq!(voice(&twice).word.as_deref(), Some("market"));
+    }
+
+    #[test]
+    fn a_reason_is_a_whole_word() {
+        assert!(gives_reason("Because it rains"));
+        assert!(gives_reason("That\u{2019}s why!"));
+        assert!(!gives_reason("Thats whyever"));
     }
 
     #[test]

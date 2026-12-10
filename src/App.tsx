@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleCheck, LoaderCircle, X } from "lucide-react";
 import { CastScreen } from "./components/CastScreen";
 import { HomeScreen } from "./components/HomeScreen";
@@ -24,6 +24,8 @@ import {
   type UpdateProgress,
 } from "./lib/updates";
 import { markWhatsNewSeen, whatsNewAfterUpdate, type WhatsNew } from "./lib/whatsNew";
+import { hasWords, learnerKey, markWordsSeen, wordsSeen } from "./lib/myWords";
+import { WordsScreen } from "./components/MyWords";
 import { levelTone } from "./lib/curriculum";
 import type {
   AppSnapshot,
@@ -60,7 +62,8 @@ interface Assessing {
 
 /** `miccheck` is the mic check opened again from the profile's settings, and
  * `pin` is Change PIN from there; `placement` is the placement chat opened
- * from the level map by a learner who never had one. */
+ * from the level map by a learner who never had one; `words` is My words,
+ * opened from the profile's card. */
 type Screen =
   | "onboarding"
   | "home"
@@ -68,6 +71,7 @@ type Screen =
   | "cast"
   | "profile"
   | "levels"
+  | "words"
   | "miccheck"
   | "pin"
   | "placement"
@@ -81,6 +85,7 @@ const NAV_FOR: Partial<Record<Screen, NavKey | null>> = {
   cast: "cast",
   profile: null,
   levels: null,
+  words: null,
 };
 
 export default function App() {
@@ -120,6 +125,16 @@ export default function App() {
   const [applyUpdate, setApplyUpdate] = useState<ApplyUpdate | null>(null);
   // This version's notes, once, after an update: see `whatsNewAfterUpdate`.
   const [whatsNew, setWhatsNew] = useState<WhatsNew | null>(null);
+  // Bumped when My words is opened with the learner's words in it, which this
+  // laptop keeps for each learner: Profile's card and the sidebar stop saying
+  // it is new.
+  const [, setWordsOpened] = useState(0);
+  const wordsLearner = snapshot ? learnerKey(snapshot) : null;
+  const handleWordsSeen = useCallback(() => {
+    if (wordsLearner === null || wordsSeen(wordsLearner)) return;
+    markWordsSeen(wordsLearner);
+    setWordsOpened((times) => times + 1);
+  }, [wordsLearner]);
   const setup = useSetup();
   // Set once the setup screen lets the learner in, and never unset: the gate
   // is for the start of a launch, and must never close again over a talk.
@@ -721,13 +736,18 @@ export default function App() {
   const nav = NAV_FOR[screen];
   const immersive = screen === "talk" || screen === "placement" || screen === "summary";
   const openLevels = () => setScreen("levels");
+  // My words has the learner's words and they have not opened it to see
+  // them, on this laptop: Profile's card and the sidebar's row say so, as
+  // Mobile's Home arrow and Profile card do.
+  const wordsNew = hasWords(snapshot.words) && !wordsSeen(learnerKey(snapshot));
 
   return (
     <div className={`shell ${immersive ? "shell--immersive" : ""}`.trim()}>
       {nav !== undefined && (
         <Sidebar
           active={nav}
-          profileActive={screen === "profile" || screen === "levels"}
+          profileActive={screen === "profile" || screen === "levels" || screen === "words"}
+          wordsNew={wordsNew}
           learnerName={snapshot.learner?.name ?? "friend"}
           streakDays={streak(snapshot.progress).days}
           xp={snapshot.progress.xp}
@@ -787,6 +807,15 @@ export default function App() {
               setScreen("pin");
             }}
             onBadgeStart={handleBadgeStart}
+            wordsNew={wordsNew}
+            onWords={() => setScreen("words")}
+          />
+        )}
+        {screen === "words" && (
+          <WordsScreen
+            words={snapshot.words ?? null}
+            onBack={() => setScreen("profile")}
+            onSeen={handleWordsSeen}
           />
         )}
         {screen === "levels" && (
