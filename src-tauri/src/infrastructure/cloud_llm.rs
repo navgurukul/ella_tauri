@@ -227,6 +227,9 @@ impl CloudLlm {
             .unwrap_or_else(|| models_root.join("cloud").join("install-token"));
         let cloud = Arc::new(Self::new(url, Some(token_file)));
         cloud.probe_now();
+        // Asked for now, while the model loads, so the story is here by the
+        // time the window re-reads Home as Ella is ready.
+        cloud.day_news();
         Some(cloud)
     }
 

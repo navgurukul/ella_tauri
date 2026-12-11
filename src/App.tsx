@@ -183,6 +183,13 @@ export default function App() {
   // of her model while hidden in the tray and is loading it again: the page
   // stays as it was, under a veil, rather than the setup screen taking it.
   const waking = !gated && setup.state !== null && setup.state.stage !== "ready";
+  // Home is read as the window opens, before Ella has her engine. What only
+  // the engine knows, such as the day's news, comes with a re-read once she
+  // is ready: as the setup screen lets the learner in, and after she wakes.
+  const ready = setup.state?.stage === "ready";
+  useEffect(() => {
+    if (opened && ready) void refreshSnapshot();
+  }, [opened, ready]);
   // Every screen shows this, so the veil rides along with it.
   const updateToast = (
     <>

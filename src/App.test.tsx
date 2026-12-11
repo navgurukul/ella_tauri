@@ -2585,6 +2585,27 @@ describe("News talk", () => {
     }));
   }
 
+  it("comes with Home's re-read as Ella is ready, when the first read had no story yet", async () => {
+    await saveLearner("Asha", 14);
+    // The first read is before the engine, which knows the day's news.
+    let reads = 0;
+    const read = bridge.bootstrap.bind(bridge);
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      reads += 1;
+      return snapshot.learner ? { ...snapshot, news: reads > 1 ? METRO : null } : snapshot;
+    });
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      expect(
+        await screen.findByRole("button", { name: "India news, 4 min: Pune opens a new metro line" }),
+      ).toBeInTheDocument();
+    } finally {
+      home.mockRestore();
+    }
+  });
+
   it("waits under Today's talk with what the news is about and its headline, and opens its talk", async () => {
     await saveLearner("Asha", 14);
     const home = withNews();
