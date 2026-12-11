@@ -1,0 +1,149 @@
+# Deploys Ella Desktop's backend on Supabase whenever it changes on main, so
+# a merge is all it takes to ship it and nobody needs a Supabase login:
+#
+#   1. Applies new database migrations (supabase/migrations/).
+#   2. Copies the Google Analytics stream's ID and secret into the proxy's
+#      secrets, when both are set here.
+#   3. Deploys the proxy (`ella-desktop`) and the telemetry relay
+#      (`ella-telemetry`), and checks each answers /healthz.
+#
+# The playground has its own workflow (playground.yml).
+#
+# Repository secrets (Settings → Secrets and variables → Actions):
+#
+#   SUPABASE_ACCESS_TOKEN  Already used by playground.yml: a Supabase access
+#                          token of someone allowed to deploy to the desktop
+#                          project. A personal token expires; renew it here
+#                          when it does.
+#   SUPABASE_DB_PASSWORD   The desktop project's database password
+#                          (Project Settings → Database). Needed to apply
+#                          migrations.
+#   GA_MEASUREMENT_ID      Optional. The Ella Desktop web data stream's `G-…`
+#   GA_API_SECRET          id and its Measurement Protocol API secret. With
+#                          both set, every run copies them into the proxy's
+#                          GA_MEASUREMENT_ID and GA_API_SECRET; with either
+#                          missing, the proxy's own are left as they are.
+#
+# The proxy's other secrets (the DeepSeek key, limits) stay on Supabase and
+# are never read or written here.
+#
+# Run it by hand from the Actions tab to redeploy, or to copy new Analytics
+# secrets, without a change.
+name: Supabase
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - supabase/functions/ella-desktop/**
+      - supabase/functions/ella-telemetry/**
+      - supabase/migrations/**
+      - supabase/config.toml
+      - .github/workflows/supabase.yml
+  workflow_dispatch:
+
+# One deploy at a time, the newest last; none is cut off halfway. Shares
+# nothing with the playground's deploy, which touches only its own function.
+concurrency:
+  group: supabase-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PROJECT_REF: xoeydvvslyvslvpaajmi
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check the deploy secrets are set
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          missing=0
+          for name in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Add the $name repository secret (see the top of this workflow)."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      # The Postgres tests skip themselves without ELLA_TEST_DB_URL; the rest
+      # run, so a broken function never reaches the laptops.
+      - name: Test the proxy
+        working-directory: supabase/functions/ella-desktop
+        run: deno task test
+
+      - name: Test the telemetry relay
+        working-directory: supabase/functions/ella-telemetry
+        run: deno task test
+
+      # Pinned, as in playground.yml: CLI 3 changed `functions deploy`'s
+      # flags, and `latest` took a deploy down with it.
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.5.0
+
+      # Before the functions, so new code never meets old tables. Only
+      # migrations missing from the project's history run; a migration that
+      # fails stops the run here, before anything is deployed. Vault secrets
+      # in config.toml are not touched.
+      - name: Apply new migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          supabase db push --remote="$PROJECT_REF" --password="$SUPABASE_DB_PASSWORD" --skip-vault --yes
+
+      # Through a file only this job can read, deleted straight after, so
+      # neither value is ever on a command line or in the log.
+      - name: Copy the Analytics secrets into the proxy
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          GA_MEASUREMENT_ID: ${{ secrets.GA_MEASUREMENT_ID }}
+          GA_API_SECRET: ${{ secrets.GA_API_SECRET }}
+        run: |
+          if [ -z "$GA_MEASUREMENT_ID" ] || [ -z "$GA_API_SECRET" ]; then
+            echo "GA_MEASUREMENT_ID or GA_API_SECRET is not set here: the proxy keeps its own."
+            exit 0
+          fi
+          umask 077
+          file="$RUNNER_TEMP/ga.env"
+          trap 'rm -f "$file"' EXIT
+          printf 'GA_MEASUREMENT_ID=%s\nGA_API_SECRET=%s\n' "$GA_MEASUREMENT_ID" "$GA_API_SECRET" > "$file"
+          supabase secrets set --remote="$PROJECT_REF" --env-file "$file" --yes
+
+      - name: Deploy the proxy and the telemetry relay
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          supabase functions deploy ella-desktop ella-telemetry --remote="$PROJECT_REF" --no-verify-jwt --use-api --yes
+
+      - name: Check both answer
+        run: |
+          for fn in ella-desktop ella-telemetry; do
+            ok=0
+            for attempt in 1 2 3 4 5 6; do
+              if curl -fsS "https://$PROJECT_REF.supabase.co/functions/v1/$fn/healthz"; then
+                echo
+                ok=1
+                break
+              fi
+              sleep 10
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "::error::The deployed $fn does not answer /healthz."
+              exit 1
+            fi
+          done
