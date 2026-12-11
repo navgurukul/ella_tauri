@@ -14,6 +14,9 @@
  *   POST /v1/analytics Google Analytics events, with the same token, passed
  *                      to GA4 under the function's API secret
  *                      (`analytics.ts`): `{"sent":<events passed on>}`.
+ *   GET  /v1/news      News talk's story of the day, with the same token:
+ *                      `{"news":<DayNews>,"day":"YYYY-MM-DD","fresh":true}`,
+ *                      the same for every laptop that day (`daily_news.ts`).
  *
  * Deployed, Supabase hands the function its whole path, `/ella-desktop/v1/chat`;
  * served locally, it is `/v1/chat`. Both are routed the same.
@@ -35,6 +38,7 @@ import {
   usageFrom,
 } from "./chat.ts";
 import { type AnalyticsConfig, forward, readAnalytics } from "./analytics.ts";
+import { newsNow } from "./daily_news.ts";
 import { type ChatConfig, endpoint, type Limits } from "./config.ts";
 import { ApiError } from "./errors.ts";
 import type { Store, Usage } from "./store.ts";
@@ -57,6 +61,12 @@ export interface Deps {
   background: (task: Promise<void>) => void;
   /** DeepSeek's fetch; a fake in tests. */
   fetch?: typeof fetch;
+  /** The news feeds' fetch; a fake in tests. */
+  newsFetch?: typeof fetch;
+  /** The time now, for the day's news; a test moves it. */
+  now?: () => Date;
+  /** How long a request waits for a story being made; a test shortens it. */
+  newsWaitMs?: number;
 }
 
 export function createHandler(deps: Deps): (request: Request) => Promise<Response> {
@@ -76,6 +86,7 @@ export function createHandler(deps: Deps): (request: Request) => Promise<Respons
       if (path === "v1/analytics" && method === "POST") {
         return await analytics(request, deps, requestId);
       }
+      if (path === "v1/news" && method === "GET") return await news(request, deps, requestId);
       throw new ApiError("not_found", "no such route");
     } catch (error) {
       if (error instanceof ApiError) return error.response(requestId);
@@ -143,6 +154,26 @@ async function analytics(request: Request, deps: Deps, requestId: string): Promi
     events: batch.events.length,
   });
   return json({ sent: batch.events.length }, 200, requestId);
+}
+
+async function news(request: Request, deps: Deps, requestId: string): Promise<Response> {
+  const found = await installOf(request, deps);
+  const told = await newsNow({
+    store: deps.store,
+    chat: deps.chat,
+    fetch: deps.fetch,
+    newsFetch: deps.newsFetch,
+    background: deps.background,
+    now: deps.now,
+    waitMs: deps.newsWaitMs,
+  });
+  console.info("news", {
+    id: requestId,
+    install: found.id.slice(0, 8),
+    day: told.day,
+    fresh: told.fresh,
+  });
+  return json(told, 200, requestId);
 }
 
 async function chat(request: Request, deps: Deps, requestId: string): Promise<Response> {
