@@ -425,6 +425,20 @@ export default function App() {
     });
   }
 
+  /** News talk, from Home's news card: like Word of the day, practice of
+   * another kind, which Ella's lesson does not ask first. */
+  async function handleNews() {
+    if (checkFirst()) return;
+    await run(async () => {
+      const created = await bridge.startNews();
+      talkStarted("news", created);
+      setSession(created);
+      setTopicPartner(null);
+      setFinished(null);
+      setScreen("talk");
+    });
+  }
+
   /**
    * Opens a talk the learner picked, unless they have gone past Ella's
    * lesson: then she asks for a chat first, as on Ella Mobile, and the talk
@@ -830,6 +844,7 @@ export default function App() {
             onStart={(topic) => throughEllaFirst(topic.label, () => void handleStart(topic))}
             onLesson={() => void handleLesson()}
             onWord={() => void handleWord()}
+            onNews={() => void handleNews()}
             onResume={(sessionId) => void handleResume(sessionId)}
             onLevels={openLevels}
             onAllTopics={() => setScreen("topics")}

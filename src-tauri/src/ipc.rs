@@ -238,6 +238,13 @@ pub async fn start_word(state: State<'_, AppState>) -> Result<Session, String> {
     off_main_thread(move || service.start_word()).await
 }
 
+/// News talk: the talk on the day's story, from Home's news card.
+#[tauri::command]
+pub async fn start_news(state: State<'_, AppState>) -> Result<Session, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.start_news()).await
+}
+
 /// The placement chat: onboarding's first talk, or the one the level map
 /// offers a learner who never had it.
 #[tauri::command]

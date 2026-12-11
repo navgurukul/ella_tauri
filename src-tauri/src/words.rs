@@ -513,7 +513,7 @@ pub fn stuck_on(said: &str) -> bool {
 
 /// Whether `said` says only that the learner does not know, or nothing at
 /// all: Ella Mobile's `pictures.isStuck`.
-fn is_stuck(said: &str) -> bool {
+pub fn is_stuck(said: &str) -> bool {
     let words = comparable(said);
     if words.is_empty() || STUCK_ALONE.contains(&words.as_str()) {
         return true;

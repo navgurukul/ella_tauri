@@ -2479,6 +2479,13 @@ pub trait TutorEngine: Send + Sync {
         None
     }
 
+    /// The day's News talk story as the proxy last told it, as JSON
+    /// (`CloudLlm::day_news`), at once; `None` without the cloud, or before
+    /// it has told one. Asking again when it is old happens out of sight.
+    fn day_news(&self) -> Option<Value> {
+        None
+    }
+
     /// Generate one reply.
     ///
     /// Its sentences are synthesized while the rest is still being written, so
@@ -4397,6 +4404,10 @@ impl TutorEngine for LocalEngine {
             ..JudgeTiming::default()
         });
         judged.ok().map(|(lines, _)| Corrections { lines, cloud: true })
+    }
+
+    fn day_news(&self) -> Option<Value> {
+        self.cloud.as_ref().and_then(CloudLlm::day_news)
     }
 
     fn cloud_json(&self, messages: &[Value], why: &'static str) -> Option<CloudJson> {

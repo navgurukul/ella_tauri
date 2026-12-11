@@ -2497,7 +2497,7 @@ describe("Word of the day", () => {
       const card = screen.getByRole("button", { name: "Today’s word: brave, 2 min" });
       expect(card).toHaveTextContent("brave");
       expect(screen.queryByText(/Brave means/)).not.toBeInTheDocument();
-      expect(document.querySelector(".today")?.nextElementSibling).toBe(card);
+      expect(document.querySelector(".today")?.nextElementSibling).toContainElement(card);
 
       fireEvent.click(card);
       await screen.findByText("End talk");
@@ -2537,5 +2537,114 @@ describe("Word of the day", () => {
     render(<App />);
     await screen.findByText("Namaste, Asha!");
     expect(screen.queryByRole("button", { name: /today’s word/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("News talk", () => {
+  beforeEach(() => window.localStorage.clear());
+
+  const METRO = {
+    headline: "Pune opens a new metro line",
+    category: "India news",
+    fresh: true,
+    headline_help: {
+      simple: "Pune starts a new train line in the city.",
+      words: [{ word: "metro line", meaning: "a fast city train and its route" }],
+      hindi: "पुणे में नई मेट्रो लाइन शुरू हुई",
+    },
+  };
+
+  /** Home as the backend draws it once the proxy has told the day's story. */
+  function withNews(news: typeof METRO | null = METRO) {
+    const read = bridge.bootstrap.bind(bridge);
+    return vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      if (!snapshot.learner) return snapshot;
+      return { ...snapshot, news };
+    });
+  }
+
+  /** The talk the backend opens on it. */
+  function newsTalk(news: typeof METRO = METRO) {
+    return vi.spyOn(bridge, "startNews").mockImplementation(async () => ({
+      id: "news-1",
+      topic_id: "news-talk",
+      topic_label: "News talk",
+      status: "active",
+      started_at: new Date().toISOString(),
+      messages: [
+        {
+          id: "opening",
+          speaker: "ella",
+          content: "Pune opened a new metro line this week. Where does the metro go?",
+          turn: 0,
+          created_at: new Date().toISOString(),
+        },
+      ],
+      news,
+    }));
+  }
+
+  it("waits under Today's talk with what the news is about and its headline, and opens its talk", async () => {
+    await saveLearner("Asha", 14);
+    const home = withNews();
+    const start = newsTalk();
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      const card = screen.getByRole("button", { name: "India news, 4 min: Pune opens a new metro line" });
+      expect(card).toHaveTextContent("India news · 4 min");
+      expect(document.querySelector(".today")?.nextElementSibling).toContainElement(card);
+
+      fireEvent.click(card);
+      await screen.findByText("End talk");
+      expect(start).toHaveBeenCalledTimes(1);
+      const onCard = screen.getByRole("region", { name: "In the news today: Pune opens a new metro line" });
+
+      // Meaning: the headline said simply and its hard words; Translate, its Hindi.
+      fireEvent.click(within(onCard).getByRole("button", { name: "Meaning" }));
+      const sheet = await screen.findByRole("dialog");
+      expect(sheet).toHaveTextContent("Pune starts a new train line in the city.");
+      expect(within(sheet).getByText("metro line")).toBeInTheDocument();
+      expect(within(sheet).getByText("a fast city train and its route")).toBeInTheDocument();
+      expect(within(sheet).queryByText(METRO.headline_help.hindi)).not.toBeInTheDocument();
+      fireEvent.click(within(sheet).getByRole("button", { name: "Translate" }));
+      expect(within(sheet).getByText(METRO.headline_help.hindi)).toBeInTheDocument();
+      fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    } finally {
+      home.mockRestore();
+      start.mockRestore();
+    }
+  });
+
+  it("names a story from another day plainly, and has no Meaning without help", async () => {
+    await saveLearner("Asha", 14);
+    const older = { ...METRO, fresh: false, headline_help: null };
+    const home = withNews(older as unknown as typeof METRO);
+    const start = newsTalk(older as unknown as typeof METRO);
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      fireEvent.click(screen.getByRole("button", { name: /India news, 4 min/ }));
+      await screen.findByText("End talk");
+      const onCard = screen.getByRole("region", { name: "In the news: Pune opens a new metro line" });
+      expect(within(onCard).queryByRole("button", { name: "Meaning" })).not.toBeInTheDocument();
+    } finally {
+      home.mockRestore();
+      start.mockRestore();
+    }
+  });
+
+  it("is not on Home without a story", async () => {
+    await saveLearner("Asha", 14);
+    const home = withNews(null);
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      expect(screen.queryByRole("button", { name: /news, 4 min/i })).not.toBeInTheDocument();
+    } finally {
+      home.mockRestore();
+    }
   });
 });

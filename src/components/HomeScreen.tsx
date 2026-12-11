@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { EllaMascot } from "./EllaMascot";
 import { LevelCard } from "./LevelCard";
 import { FlameGlyph } from "./Sidebar";
+import { DailyNewsCard } from "./NewsTalk";
 import { DailyWordCard } from "./WordOfTheDay";
 import {
   moreTalks,
@@ -35,6 +36,7 @@ export function HomeScreen({
   onStart,
   onLesson,
   onWord,
+  onNews = () => {},
   onResume,
   onLevels,
   onAllTopics,
@@ -50,6 +52,8 @@ export function HomeScreen({
   onLesson: (lesson: MentorLesson) => void;
   /** Word of the day, from its card under Today's talk. */
   onWord: () => void;
+  /** News talk, from its card beside Today's word. */
+  onNews?: () => void;
   onResume: (sessionId: string) => void;
   onLevels: () => void;
   /** "View all": every topic at the learner's level, on a page of its own. */
@@ -131,9 +135,15 @@ export function HomeScreen({
             </section>
           )}
 
-          {/* Today's word, under Today's talk as on Ella Mobile, until it has
-              been played today. */}
-          {snapshot.word && <DailyWordCard word={snapshot.word} disabled={busy} onStart={onWord} />}
+          {/* Today's word, and the day's news beside it, under Today's talk
+              as on Ella Mobile, each until it has been played today. The news
+              card needs a story from the proxy: offline, there is none. */}
+          {(snapshot.word || snapshot.news) && (
+            <div className="daily-row">
+              {snapshot.word && <DailyWordCard word={snapshot.word} disabled={busy} onStart={onWord} />}
+              {snapshot.news && <DailyNewsCard news={snapshot.news} disabled={busy} onStart={onNews} />}
+            </div>
+          )}
 
           <div className="section-head">
             <h3>More topics</h3>

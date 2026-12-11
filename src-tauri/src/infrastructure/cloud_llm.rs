@@ -77,6 +77,17 @@ pub const CLOUD_MAX_TOKENS: u32 = 4096;
 /// How long a batch of analytics may take to go; it waits for the next round
 /// otherwise.
 const ANALYTICS_LIMIT: Duration = Duration::from_secs(15);
+/// How long asking for the day's news story may take: the proxy waits up to
+/// six seconds for one being made.
+const NEWS_LIMIT: Duration = Duration::from_secs(15);
+/// The day's own story is asked for again after this long, so a new day's
+/// comes in soon after the old one's day is over...
+const NEWS_KEPT_FRESH: Duration = Duration::from_secs(60 * 60);
+/// ...and one that is not the day's own (made for an earlier day, or one of
+/// Ella's own while the day's is made) after this long.
+const NEWS_KEPT_STALE: Duration = Duration::from_secs(10 * 60);
+/// No sooner than this after asking, whatever came of it.
+const NEWS_ASK_GAP: Duration = Duration::from_secs(2 * 60);
 
 /// What one request asks for, beyond its messages.
 #[derive(Debug, Clone, Copy)]
@@ -175,6 +186,18 @@ pub struct CloudLlm {
     token: Mutex<Option<String>>,
     health: Mutex<Health>,
     probing: AtomicBool,
+    /// The day's news story as the proxy last told it, and when it was asked
+    /// for (`day_news`).
+    news: Mutex<NewsKept>,
+    asking_news: AtomicBool,
+}
+
+/// The news story kept between asks.
+#[derive(Debug, Default)]
+struct NewsKept {
+    told: Option<Value>,
+    told_at: Option<Instant>,
+    asked_at: Option<Instant>,
 }
 
 impl CloudLlm {
@@ -229,7 +252,54 @@ impl CloudLlm {
                 looked_in_vain: None,
             }),
             probing: AtomicBool::new(false),
+            news: Mutex::new(NewsKept::default()),
+            asking_news: AtomicBool::new(false),
         }
+    }
+
+    /// The day's News talk story as the proxy last told it (`GET /v1/news`),
+    /// at once: Home never waits on the network for it. When it is missing
+    /// or old, it is asked for again on a thread of its own, for the next
+    /// look; `None` until a first answer comes.
+    pub fn day_news(self: &Arc<Self>) -> Option<Value> {
+        let kept = self.news.lock().unwrap_or_else(PoisonError::into_inner);
+        let told = kept.told.clone();
+        let fresh = told.as_ref().and_then(|told| told["fresh"].as_bool()) == Some(true);
+        let keep_for = if fresh { NEWS_KEPT_FRESH } else { NEWS_KEPT_STALE };
+        let old = kept.told_at.is_none_or(|at| at.elapsed() >= keep_for);
+        let asked_lately = kept.asked_at.is_some_and(|at| at.elapsed() < NEWS_ASK_GAP);
+        drop(kept);
+        if old && !asked_lately && !self.asking_news.swap(true, Ordering::AcqRel) {
+            let cloud = Arc::clone(self);
+            thread::spawn(move || {
+                let asked = cloud.ask_news();
+                let mut kept = cloud.news.lock().unwrap_or_else(PoisonError::into_inner);
+                kept.asked_at = Some(Instant::now());
+                match asked {
+                    Ok(told) => {
+                        kept.told = Some(told);
+                        kept.told_at = Some(Instant::now());
+                    }
+                    Err(why) => eprintln!("[news] could not ask for the day's story: {why}"),
+                }
+                drop(kept);
+                cloud.asking_news.store(false, Ordering::Release);
+            });
+        }
+        told
+    }
+
+    /// Asks the proxy for the day's story, under this install's token.
+    fn ask_news(&self) -> Result<Value, String> {
+        let token = self.token()?;
+        self.client
+            .get(format!("{}/v1/news", self.base_url))
+            .timeout(NEWS_LIMIT)
+            .bearer_auth(token)
+            .send()
+            .and_then(|response| response.error_for_status())
+            .and_then(|response| response.json())
+            .map_err(|error| short(&error))
     }
 
     /// The proxy's host, for the launch's telemetry.

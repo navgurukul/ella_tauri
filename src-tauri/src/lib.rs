@@ -10,6 +10,7 @@ mod install;
 pub mod lesson;
 mod ipc;
 mod machine;
+pub mod news;
 pub mod pin;
 pub mod placement_recheck;
 pub mod profiles;
@@ -233,6 +234,7 @@ pub fn run() {
             ipc::start_session,
             ipc::start_lesson,
             ipc::start_word,
+            ipc::start_news,
             ipc::start_placement,
             ipc::start_chore,
             ipc::speak_opening,

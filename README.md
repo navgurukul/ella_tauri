@@ -481,6 +481,46 @@ and its recaps with `kind: "word"`, and both reports keep them apart from the
 talks' latency (`telemetry:report` shows them as their own `word` rows, and the
 weekly report counts them outside its KPIs).
 
+## News talk
+
+Home's second daily card, beside Today's word, as on Ella Mobile ("SPACE NEWS ·
+4 MIN" over the day's headline): Ella reads one short story from the day's news,
+told for the learner's level, and asks three questions about it, one about the
+story, one for what they think and one about their own life. Ella Mobile's
+`news.ts` rule for rule in [`news.rs`](src-tauri/src/news.rs).
+
+- **The story is the proxy's.** `GET /v1/news` on Ella Desktop's proxy
+  ([`daily_news.ts`](supabase/functions/ella-desktop/daily_news.ts)) makes it
+  once a day, India's news and the world's by turns, from the feeds Ella Mobile
+  reads: the model picks one calm item and writes a headline, help with it, and
+  four tellings, for A2, B1, B2 and C1, each with its three questions. It is kept
+  in `ella_desktop.daily_news`. The first laptop of a day has it made in the
+  background and hears the newest story of the last three days meanwhile, or
+  one of Ella's own.
+- **The laptop checks every line.** The laptop asks for it without making Home
+  wait (`CloudLlm::day_news`), keeps it, and asks again after an hour (ten
+  minutes for a story that is not the day's own). Before Home offers it, every
+  line is held to the laptop's own content filter, a sentence at a time, and to
+  the proxy's off-limits words (`news::checked`); a story that fails is not
+  offered. Offline, before the first story comes, below A2, and once the learner
+  has talked about the news today, Home has no news card.
+- **The talk.** Ella reads the story and asks her first question. Each answer
+  gets her few words, then the next question; after the third, she thanks them
+  and the talk closes. A learner who does not know gets an example to follow,
+  an answer she could not make out is asked again, and either a second time she
+  moves on. One who did not follow the story hears it put more simply, once. One
+  who asks what a word means hears it explained ("What is the meaning of
+  inaugurated?", "Metro ka matlab kya hai?"), and the question again. The talk's
+  card shows the headline, and Meaning opens it said simply, its hard words and,
+  with Translate, its Hindi.
+- **Only the cloud's model, never the laptop's**, as for Word of the day: its
+  three prompts are the phone's word for word
+  ([`news_prompt.rs`](src-tauri/src/infrastructure/news_prompt.rs)), and without
+  an answer in time Ella says her own lines ("Thank you!", the headline put
+  simply, the headline's own help with a word).
+- **It counts for the streak alone**, as Word of the day does. Its talks are
+  kept with `kind = 'news'` and where they are in `news_talk`.
+
 ## Run the complete local voice POC
 
 macOS development host:
@@ -1520,7 +1560,8 @@ reply, placement check, judges ──► cloud up? ──yes──► Ella Deskt
   Each change is an `ella_cloud` line in the telemetry.
 - **Word of the day** asks only the cloud: with no answer in time, Ella says her
   own fixed line rather than ask the laptop's model ([Word of the
-  day](#word-of-the-day)).
+  day](#word-of-the-day)). So does **News talk**, whose story also comes from
+  the proxy ([News talk](#news-talk)).
 - **A reply** goes to the cloud while it is up, and its sentences go to Piper as
   they arrive, as the local model's do. With no first word in 5 s, or a refusal,
   the same turn goes to the laptop's model, and the time lost is counted in the
@@ -1745,7 +1786,8 @@ and one table, so v0.1.6 can still open it afterwards. The learner gains the
 avatar colour, whether they are signed out, their level and step, and whether a
 placement has read a level for them. Each session gains whether it was the
 placement chat, the skill it aimed at, the level it was pitched at and its kept
-assessment, and a Word of the day talk where it is (`word_talk`). Each answer gains how long it lasted when it was spoken
+assessment, a Word of the day talk where it is (`word_talk`), and a News talk
+where it is (`news_talk`). Each answer gains how long it lasted when it was spoken
 (`spoken_ms`), empty for a typed one. The new table is `skill_mastery`, one row
 per skill a talk has been scored on. It is a new name on purpose, because the first releases' garden
 left a `skill_progress` table of its own on some laptops. `level_name` keeps
