@@ -879,6 +879,7 @@ export default function App() {
         {screen === "words" && (
           <WordsScreen
             words={snapshot.words ?? null}
+            builder={snapshot.word_builder ?? null}
             onBack={() => setScreen("profile")}
             onSeen={handleWordsSeen}
           />

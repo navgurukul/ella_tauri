@@ -133,7 +133,9 @@ export function HomeScreen({
 
           {/* Today's word, under Today's talk as on Ella Mobile, until it has
               been played today. */}
-          {snapshot.word && <DailyWordCard word={snapshot.word} disabled={busy} onStart={onWord} />}
+          {snapshot.word && (
+            <DailyWordCard word={snapshot.word} builder={snapshot.word_builder} disabled={busy} onStart={onWord} />
+          )}
 
           <div className="section-head">
             <h3>More topics</h3>

@@ -805,6 +805,8 @@ export function TalkScreen({
     onSessionChange({
       ...session,
       messages: [...session.messages, result.learner_message, result.ella_message],
+      // A word talk's card moves on with it: to the next word revised.
+      ...(result.word ? { word: result.word } : {}),
     });
     setRetryPrompt(null);
     setLastTurn(result);

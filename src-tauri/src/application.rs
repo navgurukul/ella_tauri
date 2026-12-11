@@ -42,6 +42,7 @@ use crate::{
     notes,
     progress::{self, ProgressMap, SkillProgress},
     telemetry::{AssessmentTrace, LatencyTrace, SttPiece},
+    word_cards,
     words::{self, Knew, Meaning, WordAnswer, WordTalk},
 };
 
@@ -459,6 +460,13 @@ impl AppService {
             }),
             None => None,
         };
+        let word_builder = match &learner {
+            Some(_) => self.word_builder().map(Some).unwrap_or_else(|error| {
+                eprintln!("[word] could not count the learner's level words: {error}");
+                None
+            }),
+            None => None,
+        };
         let mut lesson = None;
         let mut talks_to_lesson = None;
         let mut words = None;
@@ -513,6 +521,7 @@ impl AppService {
             lesson,
             talks_to_lesson,
             word,
+            word_builder,
             words,
             placement_recheck_due,
             engine_status: self.engine.status(),
@@ -531,10 +540,38 @@ impl AppService {
     }
 
     /// The word talk the learner would start on `today`, at their level: the
-    /// same word all day, and a new one on each day they play (`words::plan_word`).
+    /// same word all day, and a new one on each day they play (`words::plan_word`),
+    /// with the earlier words due again after it (`word_cards::revise_words`).
     fn word_on(&self, today: &str) -> EllaResult<WordTalk> {
         let (position, _) = self.placement()?;
-        Ok(words::plan_word(&position.level, &self.database.words_before(today)?))
+        let talk = words::plan_word(&position.level, &self.database.words_before(today)?);
+        let history = word_cards::word_days(self.database.word_history()?);
+        let revise = word_cards::revise_words(&history, today, &talk.word);
+        Ok(WordTalk { revise, ..talk })
+    }
+
+    /// How far the learner is through their level's words today, for Home's
+    /// Word builder card and My words (`word_cards::word_builder`).
+    fn word_builder(&self) -> EllaResult<word_cards::WordBuilder> {
+        let (position, _) = self.placement()?;
+        let history = word_cards::word_days(self.database.word_history()?);
+        Ok(word_cards::word_builder(&history, &today(), &position.level))
+    }
+
+    /// The recap's card of today's words for a word talk that revised earlier
+    /// ones (`word_cards::words_recap`), counted at the learner's level on the
+    /// day the talk began.
+    fn words_recap(&self, session_id: &str, talk: &WordTalk) -> EllaResult<Option<word_cards::WordsRecap>> {
+        if talk.revise.is_empty() {
+            return Ok(None);
+        }
+        let (position, _) = self.placement()?;
+        let history = word_cards::word_days(self.database.word_history()?);
+        let day = history
+            .iter()
+            .find(|past| past.id == session_id)
+            .map_or_else(today, |past| past.day.clone());
+        Ok(word_cards::words_recap(talk, &history, &day, &position.level, session_id))
     }
 
     /// Where a Word of the day talk is; `None` for any other talk.
@@ -1023,7 +1060,8 @@ impl AppService {
         let talk = self
             .word_talk_of(session_id)?
             .ok_or_else(|| EllaError::NotFound("There is no word to hear in this talk.".into()))?;
-        let synthesized = self.engine.speak(&format!("{}.", talk.entry().word), None)?;
+        // The word on the card: today's, or the one Ella is revising.
+        let synthesized = self.engine.speak(&format!("{}.", talk.shown().text), None)?;
         Ok(SpokenLine {
             streamed_segments: synthesized.segments,
             audio: synthesized.audio,
@@ -1148,7 +1186,7 @@ impl AppService {
         })?;
         self.check_first()?;
         let (position, _) = self.placement()?;
-        let talk = words::plan_word(&position.level, &self.database.words_before(&today())?);
+        let talk = self.word_on(&today())?;
         let started_at = now();
         let opening = Message {
             id: Uuid::new_v4().to_string(),
@@ -2103,6 +2141,7 @@ impl AppService {
             speech_words,
             speech_phonemes,
             streamed_segments,
+            word: None,
         })
     }
 
@@ -2157,7 +2196,30 @@ impl AppService {
             // dodged comes again.
             trace.stage("llm:skipped", "learner turn flagged by the content filter");
             trace.note("flagged");
-            (talk.clone(), safety::redirect_reply(Some(talk.current_ask())))
+            (talk.clone(), safety::redirect_reply(Some(&talk.current_ask())))
+        } else if let Some(revised) = talk.revising_now().and_then(|revised| words::day_word(&revised.word)) {
+            // Revising an earlier word: whether they still know what it means
+            // is judged as today's word's is, with no clues, and Ella's line
+            // on it is her own fixed one (Ella Mobile's `afterRevising`).
+            let scripted = words::scripted_knowing(clean);
+            let judged = (scripted != Knew::No)
+                .then(|| {
+                    let messages = word_prompt::knowing_messages(revised, talk.revise_explain, &[], clean);
+                    ask_cloud(messages, "word_revising")
+                })
+                .flatten()
+                .and_then(|value| word_prompt::read_knowing(&value));
+            match judged {
+                Some(Knowing::Concern) => (talk.clone(), concern()),
+                Some(Knowing::Knew(knew)) => {
+                    let (next, line, _) = words::after_revising(&talk, knew, name);
+                    (next, line)
+                }
+                None => {
+                    let (next, line, _) = words::after_revising(&talk, scripted, name);
+                    (next, line)
+                }
+            }
         } else if talk.meaning != Meaning::Told {
             // Whether they know the word comes first: her next line tells them
             // what it means and asks her first question, or after a bare yes
@@ -2167,7 +2229,7 @@ impl AppService {
             let judged = (scripted != Knew::No)
                 .then(|| {
                     let explaining = talk.meaning == Meaning::Explain;
-                    ask_cloud(word_prompt::knowing_messages(entry, explaining, clean), "word_knowing")
+                    ask_cloud(word_prompt::knowing_messages(entry, explaining, &talk.clues_given(), clean), "word_knowing")
                 })
                 .flatten()
                 .and_then(|value| word_prompt::read_knowing(&value));
@@ -2283,8 +2345,11 @@ impl AppService {
                 trace.record_speech(sent);
             }
         }
-        trace.record_talk_over(after.done);
-        let session_summary = if after.done {
+        // The talk closes once today's word is done and the earlier words
+        // after it have all been asked.
+        let over = after.finished();
+        trace.record_talk_over(over);
+        let session_summary = if over {
             Some(self.complete_session(&session.id)?)
         } else {
             None
@@ -2293,7 +2358,7 @@ impl AppService {
             learner_message,
             ella_message,
             correction: gentle_correction(clean),
-            suggested_complete: after.done,
+            suggested_complete: over,
             session_summary,
             audio,
             timings: None,
@@ -2302,6 +2367,7 @@ impl AppService {
             speech_words,
             speech_phonemes,
             streamed_segments,
+            word: Some(after.shown()),
         })
     }
 
@@ -2544,7 +2610,7 @@ impl AppService {
             "Say a few words next time and it counts. Come back and talk to Ella again.".into()
         } else if word.is_some() {
             // Not one of their conversations: it counts for the streak alone.
-            "Word of the day counts for your streak. Come back tomorrow for a new word.".into()
+            "Word builder counts for your streak. Come back tomorrow for a new word.".into()
         } else {
             // The same figure the profile shows: the learner's finished talks
             // over their whole history, this one included.
@@ -2575,6 +2641,13 @@ impl AppService {
             short,
             chore,
             went_well,
+            words_recap: match &word {
+                Some(talk) => self.words_recap(session_id, talk).unwrap_or_else(|error| {
+                    eprintln!("[word] could not count today's words: {error}");
+                    None
+                }),
+                None => None,
+            },
             word: word.map(|talk| talk.shown()),
             // As on Ella Mobile, a placement chat has no words card.
             new_words: if placement {
@@ -4424,6 +4497,7 @@ mod tests {
             "tomorrow_topic",
             "topics",
             "word",
+            "word_builder",
             "words",
         ];
         let service = service();
@@ -7951,22 +8025,24 @@ mod word_talk_tests {
         &result.ella_message.content
     }
 
-    const BRAVE_MEANS: &str = "Brave means you do something hard or scary, even when you feel afraid.";
+    const ALREADY_MEANS: &str = "Already means something happened before now, or sooner than you thought.";
+    const OPENING: &str =
+        "Hi Asha! Today's word is already. You reach the station. The train has gone. What do you think it means?";
 
     #[test]
     fn the_talk_opens_at_once_on_todays_word_and_says_it_on_its_card() {
         let (service, asked) = cloud(Vec::new(), None);
         let session = service.start_word().unwrap();
         assert_eq!(session.topic_id, "word-of-the-day");
-        assert_eq!(session.topic_label, "Word of the day");
+        assert_eq!(session.topic_label, "Word builder");
         assert_eq!(
-            session.messages[0].content,
-            "Hi Asha! Today's word is brave. Do you know what it means?",
-            "the learner's first name, and a new learner's level gets the middle list"
+            session.messages[0].content, OPENING,
+            "the learner's first name, a new learner's level gets the start level's list, and its first clue"
         );
         let word = session.word.clone().expect("a word talk carries its word");
-        assert_eq!((word.text.as_str(), word.meaning.as_str()), ("brave", BRAVE_MEANS));
-        assert!(word.forms.iter().any(|form| form == "bravely"));
+        assert_eq!((word.text.as_str(), word.meaning.as_str()), ("already", ALREADY_MEANS));
+        assert_eq!(word.forms, ["already"], "an exact word takes no endings");
+        assert!(word.revising.is_none() && word.today.is_empty(), "nothing to revise on a first day");
         assert_eq!(service.get_session(&session.id).unwrap().word, Some(word));
         assert!(asked.lock().unwrap().is_empty(), "no model to open it");
         assert!(service.speak_word(&session.id).is_ok());
@@ -7984,35 +8060,35 @@ mod word_talk_tests {
         let (service, asked) = cloud(
             vec![
                 Some(json!({"concern": false, "knew": "close"})),
-                Some(json!({"understood": true, "used": true, "reaction": "The dentist! You were really brave.", "question": "Were you scared at first?"})),
-                Some(json!({"understood": true, "used": false, "reaction": "Being a little scared is normal."})),
-                Some(json!({"understood": true, "used": true, "reaction": "Your grandmother sounds strong."})),
+                Some(json!({"understood": true, "used": true, "reaction": "Tea first, good idea.", "question": "Was it hot?"})),
+                Some(json!({"understood": true, "used": false, "reaction": "Hot tea is the best."})),
+                Some(json!({"understood": true, "used": true, "reaction": "She is quick."})),
                 Some(json!({"understood": true, "used": true, "reaction": "What a lovely sentence."})),
             ],
             Some(vec![
-                "It means not scared.",
-                "At the dentist I was brave.",
-                "Yes, a little.",
-                "My grandmother is brave.",
-                "My friend was brave on the stage.",
+                "It means before now.",
+                "I have already had my tea.",
+                "Yes, very hot.",
+                "She has already eaten.",
+                "The train has already left the station.",
             ]),
         );
         let session = service.start_word().unwrap();
-        let first = reply(&service, &session.id, "It means not scared");
+        let first = reply(&service, &session.id, "It means before now");
         assert_eq!(
             said(&first),
-            format!("Close! {BRAVE_MEANS} For example: My little brother was brave when he got his injection. When were you brave?")
+            format!("Close! {ALREADY_MEANS} For example: I have already eaten my lunch. What have you already done today?")
         );
-        assert_eq!(said(&reply(&service, &session.id, "At the dentist I was brave")), "The dentist! You were really brave. Were you scared at first?");
-        assert_eq!(said(&reply(&service, &session.id, "Yes a little")), "Being a little scared is normal. Who is the bravest person you know?");
-        assert_eq!(said(&reply(&service, &session.id, "My grandmother is brave")), "Your grandmother sounds strong. Say a sentence with brave.");
-        let last = reply(&service, &session.id, "My friend was brave on stage");
-        assert_eq!(said(&last), "What a lovely sentence. Well done, Asha! Try to use brave today.");
+        assert_eq!(said(&reply(&service, &session.id, "I already had my tea")), "Tea first, good idea. Was it hot?");
+        assert_eq!(said(&reply(&service, &session.id, "Yes very hot")), "Hot tea is the best. Has your friend already eaten today?");
+        assert_eq!(said(&reply(&service, &session.id, "She has already eaten")), "She is quick. Say a sentence with already.");
+        let last = reply(&service, &session.id, "The train already left the station");
+        assert_eq!(said(&last), "What a lovely sentence. Well done, Asha! Try to use already today.");
         assert!(last.suggested_complete);
         let summary = last.session_summary.expect("the last answer closes the talk");
-        assert_eq!(summary.word.as_ref().map(|word| word.text.as_str()), Some("brave"));
-        assert_eq!(summary.encouragement, "Word of the day counts for your streak. Come back tomorrow for a new word.");
-        assert_eq!(summary.went_well[0], "Used brave in your own sentence");
+        assert_eq!(summary.word.as_ref().map(|word| word.text.as_str()), Some("already"));
+        assert_eq!(summary.encouragement, "Word builder counts for your streak. Come back tomorrow for a new word.");
+        assert_eq!(summary.went_well[0], "Used already in your own sentence");
         assert!(service.send_text_turn(&session.id, "Bye").is_err(), "closed");
 
         let asked = asked.lock().unwrap();
@@ -8020,15 +8096,19 @@ mod word_talk_tests {
         assert_eq!(whys, ["word_knowing", "word", "word", "word", "word"]);
         let system = |index: usize| asked[index].1[0]["content"].as_str().unwrap().to_owned();
         let user = |index: usize| asked[index].1[1]["content"].as_str().unwrap().to_owned();
-        assert!(system(0).contains("You asked: Do you know what it means?"));
-        assert_eq!(user(0), "Their answer: It means not scared");
-        assert!(system(1).contains("Never ask \"Who is the bravest person you know?\": you ask that next."));
+        assert!(
+            system(0).contains("You gave a clue: \"You reach the station. The train has gone.\" You asked: What do you think it means?"),
+            "{}",
+            system(0)
+        );
+        assert_eq!(user(0), "Their answer: It means before now");
+        assert!(system(1).contains("Never ask \"Has your friend already eaten today?\": you ask that next."));
         assert!(system(1).contains("- question: your one question."), "her own question, after the first");
-        assert!(user(1).starts_with("The talk so far:\nElla: Hi Asha! Today's word is brave. Do you know what it means?\nLearner: It means not scared\nElla: Close!"));
-        assert!(user(1).ends_with("\n\nTheir answer: At the dentist I was brave"));
-        assert!(system(2).contains("your next question \"Who is the bravest person you know?\" comes after your words"));
+        assert!(user(1).starts_with(&format!("The talk so far:\nElla: {OPENING}\nLearner: It means before now\nElla: Close!")));
+        assert!(user(1).ends_with("\n\nTheir answer: I already had my tea"));
+        assert!(system(2).contains("your next question \"Has your friend already eaten today?\" comes after your words"));
         assert!(!system(2).contains("- question: your one question."), "only one of her own");
-        assert!(system(4).contains("They have just said a sentence of their own with brave"));
+        assert!(system(4).contains("They have just said a sentence of their own with already"));
         assert!(
             asked.iter().skip(1).all(|(_, messages)| messages[0]["content"].as_str().unwrap().contains("CEFR A2")),
             "her words keep to the level the talk began at"
@@ -8040,9 +8120,9 @@ mod word_talk_tests {
         assert!(!assessment.scored);
         assert!(assessment.skills.is_empty() && assessment.advanced.is_none() && assessment.aim.is_none());
         let notes = assessment.notes.expect("long enough for notes");
-        assert_eq!(notes.went_well[0], "Used brave in your own sentence");
+        assert_eq!(notes.went_well[0], "Used already in your own sentence");
         assert!(notes.checked, "the cloud looked for a fix");
-        assert_eq!(notes.fix, Some(Fix { said: "Brave on stage".into(), better: "Brave on the stage".into() }));
+        assert_eq!(notes.fix, Some(Fix { said: "I already had".into(), better: "I have already had".into() }));
     }
 
     #[test]
@@ -8050,13 +8130,13 @@ mod word_talk_tests {
         let service = demo();
         let session = service.start_word().unwrap();
         assert_eq!(
-            said(&reply(&service, &session.id, "It means not afraid")),
-            format!("Thank you! {BRAVE_MEANS} For example: My little brother was brave when he got his injection. When were you brave?")
+            said(&reply(&service, &session.id, "It means before now")),
+            format!("Thank you! {ALREADY_MEANS} For example: I have already eaten my lunch. What have you already done today?")
         );
-        assert_eq!(said(&reply(&service, &session.id, "I was brave at the dentist")), "You used brave! Who is the bravest person you know?");
-        assert_eq!(said(&reply(&service, &session.id, "My mother")), "Thank you! Say a sentence with brave.");
-        let last = reply(&service, &session.id, "My friend is brave");
-        assert_eq!(said(&last), "You used brave! Well done, Asha! Try to use brave today.");
+        assert_eq!(said(&reply(&service, &session.id, "I have already had my tea")), "You used already! Has your friend already eaten today?");
+        assert_eq!(said(&reply(&service, &session.id, "My mother")), "Thank you! Say a sentence with already.");
+        let last = reply(&service, &session.id, "The bus has already gone");
+        assert_eq!(said(&last), "You used already! Well done, Asha! Try to use already today.");
         assert!(last.session_summary.is_some());
         let assessment = service.assess_session(&session.id).unwrap();
         let notes = assessment.notes.unwrap();
@@ -8065,12 +8145,16 @@ mod word_talk_tests {
     }
 
     #[test]
-    fn a_learner_who_does_not_know_hears_it_explained_gets_an_example_and_then_ella_moves_on() {
+    fn a_learner_who_does_not_know_hears_another_clue_then_the_meaning_an_example_and_ella_moves_on() {
         let service = demo();
         let session = service.start_word().unwrap();
-        assert!(said(&reply(&service, &session.id, "I don't know")).starts_with("No problem! Brave means"));
-        assert_eq!(said(&reply(&service, &session.id, "I don't know")), "For example: I was brave at the dentist. Now you try!");
-        assert_eq!(said(&reply(&service, &session.id, "dunno")), "That's okay. Who is the bravest person you know?");
+        assert_eq!(
+            said(&reply(&service, &session.id, "I don't know")),
+            "No problem! Here is another clue: Its opposite is not yet. What do you think it means?"
+        );
+        assert!(said(&reply(&service, &session.id, "I don't know")).starts_with("No problem! Already means"));
+        assert_eq!(said(&reply(&service, &session.id, "I don't know")), "For example: I have already had my tea. Now you try!");
+        assert_eq!(said(&reply(&service, &session.id, "dunno")), "That's okay. Has your friend already eaten today?");
     }
 
     #[test]
@@ -8082,16 +8166,19 @@ mod word_talk_tests {
         let session = service.start_word().unwrap();
         assert_eq!(said(&reply(&service, &session.id, "Yes")), "Great! Tell me what it means.");
         assert_eq!(
-            said(&reply(&service, &session.id, "Not scared of hard things")),
-            format!("Yes, exactly! {BRAVE_MEANS} When were you brave?")
+            said(&reply(&service, &session.id, "It happened before")),
+            format!("Yes, exactly! {ALREADY_MEANS} What have you already done today?")
         );
         let asked = asked.lock().unwrap();
-        assert!(asked[1].1[0]["content"].as_str().unwrap().contains("They said yes, and you asked: Tell me what it means."));
+        assert!(asked[1].1[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("You asked what they think already means. They said they know, and you asked: Tell me what it means."));
     }
 
     #[test]
     fn a_concern_gets_ellas_fixed_line_on_help_and_the_talk_waits_where_it_was() {
-        let (service, _) = cloud(
+        let (service, asked) = cloud(
             vec![
                 Some(json!({"concern": true, "knew": "unclear"})),
                 Some(json!({"knew": "wrong"})),
@@ -8101,10 +8188,12 @@ mod word_talk_tests {
         );
         let session = service.start_word().unwrap();
         assert_eq!(said(&reply(&service, &session.id, "I want to hurt myself")), safety::CONCERN_LINE);
-        assert!(said(&reply(&service, &session.id, "It means happy")).starts_with("Not quite! Brave means"));
+        assert!(said(&reply(&service, &session.id, "It means happy")).starts_with("Not quite! Here is another clue:"));
         let again = reply(&service, &session.id, "Nobody listens to me");
         assert!(said(&again).starts_with("Thank you for telling me more."), "help once, then she listens");
         assert!(again.session_summary.is_none());
+        let asked = asked.lock().unwrap();
+        assert!(asked[2].1[0]["content"].as_str().unwrap().contains("You gave two clues: \"You reach the station. The train has gone.\" Then: \"Its opposite is not yet.\""));
     }
 
     #[test]
@@ -8112,7 +8201,7 @@ mod word_talk_tests {
         let (service, asked) = cloud(Vec::new(), None);
         let session = service.start_word().unwrap();
         let flagged = reply(&service, &session.id, "f u c k you");
-        assert_eq!(said(&flagged), "That's not something I talk about. Do you know what it means?");
+        assert_eq!(said(&flagged), "That's not something I talk about. What do you think it means?");
         assert_ne!(flagged.learner_message.content, "f u c k you", "kept censored");
         assert!(asked.lock().unwrap().is_empty());
     }
@@ -8129,12 +8218,12 @@ mod word_talk_tests {
             None,
         );
         let session = service.start_word().unwrap();
-        reply(&service, &session.id, "Not afraid");
-        assert_eq!(said(&reply(&service, &session.id, "fish table go")), "Sorry, I didn't catch that. When were you brave?");
-        assert_eq!(said(&reply(&service, &session.id, "At school")), "Thank you! Who is the bravest person you know?");
+        reply(&service, &session.id, "Before now");
+        assert_eq!(said(&reply(&service, &session.id, "fish table go")), "Sorry, I didn't catch that. What have you already done today?");
+        assert_eq!(said(&reply(&service, &session.id, "My homework")), "Thank you! Has your friend already eaten today?");
         assert_eq!(
-            said(&reply(&service, &session.id, "My grandmother is brave")),
-            "You used brave! Say a sentence with brave.",
+            said(&reply(&service, &session.id, "She has already eaten")),
+            "You used already! Say a sentence with already.",
             "no answer from the cloud in time: her own line"
         );
     }
@@ -8143,21 +8232,21 @@ mod word_talk_tests {
     fn home_offers_todays_word_until_it_is_played_and_a_new_one_the_next_day() {
         let service = demo();
         let word = |service: &AppService| service.bootstrap().unwrap().word.map(|word| word.text);
-        assert_eq!(word(&service).as_deref(), Some("brave"));
+        assert_eq!(word(&service).as_deref(), Some("already"));
         // Opened and left without a word: not played.
         let unanswered = service.start_word().unwrap();
-        assert_eq!(word(&service).as_deref(), Some("brave"));
+        assert_eq!(word(&service).as_deref(), Some("already"));
         let played = service.start_word().unwrap();
-        reply(&service, &played.id, "Not afraid");
+        reply(&service, &played.id, "Before now");
         assert_eq!(word(&service), None, "the card leaves Home once it is played");
         let again = service.start_word().unwrap();
-        assert_eq!(again.word.unwrap().text, "brave", "the same word all day");
+        assert_eq!(again.word.unwrap().text, "already", "the same word all day");
 
         for session in [&unanswered.id, &played.id, &again.id] {
             service.database.backdate(session, 1).unwrap();
         }
-        assert_eq!(word(&service).as_deref(), Some("patient"), "the next day, the next word");
-        assert_eq!(service.start_word().unwrap().word.unwrap().text, "patient");
+        assert_eq!(word(&service).as_deref(), Some("ever"), "the next day, the next word");
+        assert_eq!(service.start_word().unwrap().word.unwrap().text, "ever");
     }
 
     #[test]
@@ -8166,7 +8255,7 @@ mod word_talk_tests {
         let before = service.bootstrap().unwrap();
         let cadence = service.database.lesson_cadence().unwrap();
         let session = service.start_word().unwrap();
-        for answer in ["It means not afraid", "I was brave at the dentist", "My mother", "My friend is brave"] {
+        for answer in ["It means before now", "I have already had my tea", "My mother", "The bus has already gone"] {
             reply(&service, &session.id, answer);
         }
         let assessment = service.assess_session(&session.id).unwrap();
@@ -8185,6 +8274,61 @@ mod word_talk_tests {
         assert_eq!(service.database.lesson_cadence().unwrap(), cadence, "not counted towards a lesson");
         assert!(service.database.recent_targets().unwrap().is_empty(), "it aimed at no skill");
         assert_eq!(after.word, None);
+    }
+
+    #[test]
+    fn the_next_day_the_talk_goes_on_to_revise_yesterdays_word_and_closes_after_it() {
+        let service = demo();
+        let first = service.start_word().unwrap();
+        for answer in ["It means before now", "I have already had my tea", "My mother", "The bus has already gone"] {
+            reply(&service, &first.id, answer);
+        }
+        service.database.backdate(&first.id, 1).unwrap();
+
+        let home = service.bootstrap().unwrap().word.expect("today's words on Home");
+        let row: Vec<(&str, bool, &str)> =
+            home.today.iter().map(|word| (word.text.as_str(), word.new, word.state.as_str())).collect();
+        assert_eq!(row, [("ever", true, "now"), ("already", false, "next")]);
+
+        let session = service.start_word().unwrap();
+        assert_eq!(session.word.as_ref().unwrap().text, "ever");
+        for answer in ["Any time", "No I have not been to Delhi", "Yes he has"] {
+            assert!(reply(&service, &session.id, answer).session_summary.is_none());
+        }
+        let last = reply(&service, &session.id, "Have you ever seen snow");
+        assert_eq!(
+            said(&last),
+            "You used ever! Well done, Asha! Now, one word from before. Do you remember already? What does it mean?"
+        );
+        assert!(!last.suggested_complete && last.session_summary.is_none(), "the talk goes on to revise");
+        let card = service.get_session(&session.id).unwrap().word.unwrap();
+        assert_eq!(last.word.as_ref(), Some(&card), "the turn brings the card as it now is");
+        assert_eq!(card.text, "already");
+        assert_eq!(card.revising.as_ref().map(|revising| (revising.at, revising.of)), Some((1, 1)));
+
+        let revised = reply(&service, &session.id, "I don't know");
+        assert_eq!(
+            said(&revised),
+            "That's okay. Already means something happened before now, or sooner than you thought. For example: I \
+             have already eaten my lunch. We'll try it again tomorrow. Great revising, Asha!"
+        );
+        assert!(revised.suggested_complete && revised.session_summary.is_some(), "closed after the last word");
+        let kept = service.word_talk_of(&session.id).unwrap().unwrap();
+        assert_eq!(kept.cards.get("already"), Some(&false));
+        let recap = revised.session_summary.unwrap().words_recap.expect("today's words in the recap");
+        assert_eq!((recap.word.as_str(), recap.knew.len(), recap.again.as_slice()), ("ever", 0, &["already".to_owned()][..]));
+        assert_eq!((recap.progress.learning, recap.progress.to_go, recap.new_learned), (2, 98, 0));
+        let builder = service.bootstrap().unwrap().word_builder.unwrap();
+        assert_eq!((builder.progress.learned, builder.progress.of), (0, 100));
+        assert!(builder.learned_words.is_empty());
+
+        // Not yet: it comes back the next day, with the day before's new word.
+        for id in [&first.id, &session.id] {
+            service.database.backdate(id, 1).unwrap();
+        }
+        let next = service.start_word().unwrap();
+        let row: Vec<String> = next.word.unwrap().today.into_iter().map(|word| word.text).collect();
+        assert_eq!(row, ["yet", "already", "ever"]);
     }
 
     /// Three word talks through the cloud's model, at three levels, printing

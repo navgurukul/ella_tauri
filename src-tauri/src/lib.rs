@@ -24,6 +24,7 @@ mod telemetry_switch;
 pub mod topics;
 mod tray;
 pub mod vocab;
+pub mod word_cards;
 pub mod words;
 pub mod xp;
 mod window_fit;

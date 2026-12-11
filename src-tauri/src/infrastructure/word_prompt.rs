@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use crate::{
     domain::{Message, Speaker},
-    words::{sentences_of, DayWord, Knew, WordQuestion, WordStep, EXPLAIN_ASK, KNOW_ASK},
+    words::{sentences_of, DayWord, Knew, WordQuestion, WordStep, EXPLAIN_ASK, GUESS_ASK, KNOW_ASK},
 };
 
 /// The block every prompt Ella speaks under on the phone ends its rules with.
@@ -189,14 +189,24 @@ pub fn word_messages(
 /// What the model is told to judge an answer to whether the learner knows
 /// today's word with; `explaining` after a bare yes, when Ella asked them to
 /// say what it means. It only judges: Ella's line is the app's own.
-pub fn knowing_prompt(word: &DayWord, explaining: bool) -> String {
-    let asked = if explaining {
-        format!(
+pub fn knowing_prompt(word: &DayWord, explaining: bool, clues: &[String]) -> String {
+    // The clues Ella gave before asking, as Ella Mobile's `knowingSlots` says them.
+    let gave = match clues {
+        [] => String::new(),
+        [one] => format!("You gave a clue: \"{one}\" "),
+        [first, second, ..] => format!("You gave two clues: \"{first}\" Then: \"{second}\" "),
+    };
+    let asked = match (explaining, clues.is_empty()) {
+        (true, true) => format!(
             "You asked whether they know what {} means. They said yes, and you asked: {EXPLAIN_ASK}",
             word.word
-        )
-    } else {
-        format!("You asked: {KNOW_ASK}")
+        ),
+        (true, false) => format!(
+            "{gave}You asked what they think {} means. They said they know, and you asked: {EXPLAIN_ASK}",
+            word.word
+        ),
+        (false, true) => format!("You asked: {KNOW_ASK}"),
+        (false, false) => format!("{gave}You asked: {GUESS_ASK}"),
     };
     let reply_format = format!(
         "{SAFETY_RULES}\n\nReply with JSON:\n{{\"concern\":false,\"knew\":\"right\"}}\n\
@@ -214,9 +224,9 @@ pub fn knowing_prompt(word: &DayWord, explaining: bool) -> String {
 }
 
 /// The messages for judging `said`, an answer to whether they know the word.
-pub fn knowing_messages(word: &DayWord, explaining: bool, said: &str) -> Vec<Value> {
+pub fn knowing_messages(word: &DayWord, explaining: bool, clues: &[String], said: &str) -> Vec<Value> {
     vec![
-        json!({"role": "system", "content": knowing_prompt(word, explaining)}),
+        json!({"role": "system", "content": knowing_prompt(word, explaining, clues)}),
         json!({"role": "user", "content": format!("Their answer: {said}")}),
     ]
 }
@@ -386,17 +396,36 @@ mod tests {
     #[test]
     fn the_judge_of_a_known_word_hears_what_ella_asked() {
         let brave = day_word("brave").unwrap();
-        let asked = knowing_prompt(brave, false);
+        let asked = knowing_prompt(brave, false, &[]);
         assert!(asked.contains(
             "Today's word: brave. What it means: Brave means you do something hard or scary, even when you \
              feel afraid.\nYou asked: Do you know what it means?\n\nJudge their answer"
         ));
         assert!(asked.ends_with("Reply with JSON:\n{\"concern\":false,\"knew\":\"right\"}\n- knew: one of right, close, wrong, yes, no, unclear."));
-        let explaining = knowing_prompt(brave, true);
+        let explaining = knowing_prompt(brave, true, &[]);
         assert!(explaining.contains(
             "You asked whether they know what brave means. They said yes, and you asked: Tell me what it means.\n"
         ));
         assert!(!explaining.contains("{{"));
+    }
+
+    #[test]
+    fn the_judge_of_a_guess_hears_the_clues_ella_gave() {
+        let brave = day_word("brave").unwrap();
+        let clues = brave.clues.clone().unwrap();
+        let one = knowing_prompt(brave, false, &clues[..1]);
+        assert!(one.contains(
+            "You gave a clue: \"You are scared, but you jump in to help.\" You asked: What do you think it means?\n"
+        ));
+        let two = knowing_prompt(brave, false, &clues);
+        assert!(two.contains(
+            "You gave two clues: \"You are scared, but you jump in to help.\" Then: \"Firefighters need to be this \
+             every day.\" You asked: What do you think it means?\n"
+        ));
+        let explaining = knowing_prompt(brave, true, &clues[..1]);
+        assert!(explaining.contains(
+            "You asked what they think brave means. They said they know, and you asked: Tell me what it means.\n"
+        ));
     }
 
     #[test]
@@ -421,7 +450,7 @@ mod tests {
             messages[1]["content"],
             "The talk so far:\nElla: Hi! Today's word is brave.\nLearner: yes not afraid\n\nTheir answer: At the dentist"
         );
-        assert_eq!(knowing_messages(brave, false, "not afraid")[1]["content"], "Their answer: not afraid");
+        assert_eq!(knowing_messages(brave, false, &[], "not afraid")[1]["content"], "Their answer: not afraid");
     }
 
     #[test]
