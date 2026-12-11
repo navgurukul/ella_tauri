@@ -99,12 +99,30 @@ jobs:
       # migrations missing from the project's history run; a migration that
       # fails stops the run here, before anything is deployed. Vault secrets
       # in config.toml are not touched.
+      #
+      # Through the project's connection pooler in session mode (port 5432):
+      # the database's own address is IPv6 only, and GitHub's runners have no
+      # IPv6. The pooler's host and user come from the Management API with
+      # the access token, so they need no secret of their own; the password
+      # goes into the URL encoded, and masked in the log.
       - name: Apply new migrations
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
-          supabase db push --remote="$PROJECT_REF" --password="$SUPABASE_DB_PASSWORD" --skip-vault --yes
+          pooler="$(curl -fsS -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            "https://api.supabase.com/v1/projects/$PROJECT_REF/config/database/pooler")"
+          read -r host user name < <(jq -r '
+            (map(select(.database_type == "PRIMARY")) + .)[0]
+            | "\(.db_host) \(.db_user) \(.db_name)"' <<<"$pooler")
+          if [ -z "$host" ] || [ "$host" = "null" ]; then
+            echo "::error::The Management API named no connection pooler for $PROJECT_REF."
+            exit 1
+          fi
+          password="$(python3 -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["SUPABASE_DB_PASSWORD"], safe=""))')"
+          echo "::add-mask::$password"
+          echo "Migrating through $host:5432 as $user"
+          supabase db push --remote="postgresql://$user:$password@$host:5432/$name" --skip-vault --yes
 
       # Through a file only this job can read, deleted straight after, so
       # neither value is ever on a command line or in the log.
