@@ -1069,6 +1069,25 @@ impl Database {
         Ok(kept)
     }
 
+    /// Every word talk the learner spoke in, `(id, day, kept)`, oldest first,
+    /// today's too: what `word_cards` reads which words come back, and when,
+    /// from. A talk is dated by the laptop's own day it began on.
+    pub fn word_history(&self) -> EllaResult<Vec<(String, String, String)>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT id, date(started_at, 'localtime'), word_talk FROM sessions s
+             WHERE kind = 'word' AND word_talk IS NOT NULL
+               AND EXISTS (
+                 SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner'
+               )
+             ORDER BY julianday(started_at), rowid",
+        )?;
+        let kept = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<Vec<(String, String, String)>, _>>()?;
+        Ok(kept)
+    }
+
     /// Whether the learner has played Word of the day on `today`: a word talk
     /// begun that day that they spoke in.
     pub fn word_played_on(&self, today: &str) -> EllaResult<bool> {

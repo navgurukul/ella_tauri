@@ -10,14 +10,16 @@ import {
   voiceLine,
   voiceName,
 } from "../lib/myWords";
-import type { CloudWord, LearnerVoice, LearnerWords } from "../types";
+import type { CloudWord, LearnerVoice, LearnerWords, WordBuilder } from "../types";
+
+/** How many learned words show before "Show all": about two rows, as on the phone. */
+export const LEARNED_SHOWN = 6;
 
 /**
  * My words, as on Ella Mobile (#201): Profile's card, which shows in small
  * what opening it shows (how the learner speaks, and the three words they say
- * most), and the page it opens. Mobile's page also has Word builder's level
- * and learned words; the laptop has no Word builder, so its page is the words
- * said most and how they speak.
+ * most), and the page it opens: Word builder's level and the words learned
+ * there, the words said most, and how they speak.
  */
 
 /**
@@ -99,17 +101,21 @@ export function MyWordsCard({
 }
 
 /**
- * My words' own page, opened from Profile's card: the words the learner says
+ * My words' own page, opened from Profile's card: Word builder's level, as a
+ * ring of the words learned and being learned, and the words learned there;
+ * then the words the learner says
  * most, ranked, with how many talks each came up in, the first eight and then
  * all of them with "Show all"; and at the foot, how they speak. Opening it
  * with words in it ends the "new" on Profile's card (`onSeen`).
  */
 export function WordsScreen({
   words,
+  builder,
   onBack,
   onSeen,
 }: {
   words: LearnerWords | null;
+  builder?: WordBuilder | null;
   onBack: () => void;
   onSeen: () => void;
 }) {
@@ -132,6 +138,8 @@ export function WordsScreen({
       </header>
 
       <div className="words-page">
+        {builder && <LevelCard builder={builder} />}
+        {builder && <LearnedCard words={builder.learned_words} />}
         {!words ? (
           <p className="words-page__note">Ella could not find your words just now.</p>
         ) : !words.unlocked ? (
@@ -144,6 +152,115 @@ export function WordsScreen({
         {words?.unlocked && voice && <VoiceCard voice={voice} />}
       </div>
     </div>
+  );
+}
+
+/**
+ * Their level's words: a ring of those learned in Ella's purple and those
+ * met but not learned yet in a lighter one, and beside it the level's name,
+ * never its code, and the counts. While nothing is learned, the ring counts
+ * what is to go, so a learner's first days never read "0 learned".
+ */
+export function LevelCard({ builder }: { builder: WordBuilder }) {
+  const { learned, learning, to_go: toGo, of } = builder;
+  const [count, label] = learned > 0 ? [learned, "learned"] : [toGo, "to go"];
+  const title = learned > 0 ? `${learned} of ${of} words` : `${of} words to learn`;
+  const line = [learning > 0 ? `${learning} learning` : null, learned > 0 ? `${toGo} to go` : null]
+    .filter(Boolean)
+    .join(" · ");
+  const whole = Math.max(1, of);
+  const radius = 34;
+  const around = 2 * Math.PI * radius;
+  const learnedPart = learned / whole;
+  const learningPart = Math.min(1 - learnedPart, learning / whole);
+  return (
+    <section
+      className="words-card words-level"
+      aria-label={`${builder.level_name}: ${title}${line ? `, ${line}` : ""}`}
+    >
+      <svg className="words-level__ring" viewBox="0 0 80 80" width="80" height="80" aria-hidden="true">
+        <circle className="words-level__track" cx="40" cy="40" r={radius} />
+        <circle
+          className="words-level__learning"
+          cx="40"
+          cy="40"
+          r={radius}
+          transform="rotate(-90 40 40)"
+          strokeDasharray={`${around * learningPart} ${around}`}
+          strokeDashoffset={-around * learnedPart}
+        />
+        <circle
+          className="words-level__learned"
+          cx="40"
+          cy="40"
+          r={radius}
+          transform="rotate(-90 40 40)"
+          strokeDasharray={`${around * learnedPart} ${around}`}
+        />
+        <text className="display words-level__count" x="40" y="42">
+          {count}
+        </text>
+        <text className="words-level__unit" x="40" y="56">
+          {label}
+        </text>
+      </svg>
+      <div className="words-level__text" aria-hidden="true">
+        <p className="mono words-level__name">{builder.level_name.toUpperCase()}</p>
+        <p className="display words-level__title">{title}</p>
+        {line && <p className="words-level__line">{line}</p>}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The words learned in Word builder, the latest first, each with a tick:
+ * about two rows of them, and the rest with "Show all". They are the words
+ * known on two different days of Word builder, which the words said most in
+ * talks never are.
+ */
+export function LearnedCard({ words }: { words: string[] }) {
+  const [all, setAll] = useState(false);
+  const more = words.length > LEARNED_SHOWN;
+  const shown = all || !more ? words : words.slice(0, LEARNED_SHOWN);
+  return (
+    <section className="words-card" aria-labelledby="words-learned-title">
+      <div className="words-card__head">
+        <h2 id="words-learned-title" className="display words-card__title">
+          Learned words
+        </h2>
+      </div>
+      {words.length === 0 ? (
+        <p className="words-learned__note">Words you learn show up here.</p>
+      ) : (
+        <ul className="words-learned" id="words-learned-list">
+          {shown.map((word) => (
+            <li key={word} className="words-learned__word">
+              <span className="words-learned__tick" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="12" height="12">
+                  <path d="M5 12.5l4.5 4.5L19 7.5" />
+                </svg>
+              </span>
+              {word}
+            </li>
+          ))}
+        </ul>
+      )}
+      {more && (
+        <button
+          type="button"
+          className={`words-card__all ${all ? "is-all" : ""}`.trim()}
+          aria-expanded={all}
+          aria-controls="words-learned-list"
+          onClick={() => setAll((open) => !open)}
+        >
+          {all ? "Show less" : "Show all"}
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path d="M5 9l7 7 7-7" />
+          </svg>
+        </button>
+      )}
+    </section>
   );
 }
 

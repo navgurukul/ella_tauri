@@ -1,15 +1,25 @@
-//! Word of the day: Ella Mobile's `words.ts`, rule for rule.
+//! Word builder: Ella Mobile's `words.ts`, rule for rule. Word of the day's
+//! talk on a new word, and after it the earlier words due again
+//! (`crate::word_cards`), in one talk.
 //!
-//! Ella greets the learner, tells them today's word and asks whether they
-//! know what it means. They say what they think it means, or that they do not
-//! know; a bare yes gets "Tell me what it means." first. Her next line then
-//! tells them what it means, with an example of it in use unless they knew
-//! it, and asks the first of three questions that have them use it, the last
-//! one for a sentence of their own.
+//! Ella greets the learner and tells them today's word. A word with clues,
+//! as every word of the lists has, opens on its first clue and what they
+//! think it means; a wrong guess, or none, gets the second clue once. A word
+//! without clues, as one kept on a talk from before them, opens by asking
+//! whether they know what it means. A bare yes gets "Tell me what it means."
+//! first. Her next line then tells them what it means, with an example of it
+//! in use unless they knew it, and asks the first of three questions that
+//! have them use it, the last one for a sentence of their own.
 //!
 //! It is a short, warm talk rather than a quiz: after the answer to the first
 //! question Ella asks one question of her own about what they told her, then
 //! goes on to the next of the word's. About five answers in all.
+//!
+//! Then, when earlier words are due (`word_cards::revise_words`), the talk
+//! goes on to them, up to three: "Now, two words from before. Do you remember
+//! busy? What does it mean?" Each answer is judged as today's word's meaning
+//! is, and kept on the talk (`WordTalk::cards`): known or close as known,
+//! anything else as not yet, which brings it back tomorrow.
 //!
 //! Which word is on the card and which of its questions Ella asks is decided
 //! here, never by the model, so the two always agree. The cloud's model
@@ -18,38 +28,62 @@
 //! fixed ones here, as on the phone. The laptop's own model is never asked,
 //! so a word talk leaves everything it keeps ready for the next talk alone.
 //!
-//! The words come in three lists, by level (`shared/words.json`). Each
-//! learner goes through theirs in order, a new word on each day they play
-//! one: the word stays the same all day, however often they play it, and a
-//! word they missed is still waiting for them the next time. A learner who
-//! has had them all starts again with the one they had longest ago.
+//! The words come in six lists of a hundred, one for each level
+//! (`shared/words.json`, Ella Mobile's). Each learner goes through theirs in
+//! order, a new word on each day they play one: the word stays the same all
+//! day, however often they play it, and a word they missed is still waiting
+//! for them the next time. A learner who has had them all starts again with
+//! the one they had longest ago.
 //!
 //! A learner who does not know, or whose answer Ella could not make out, gets
 //! an example to follow, or the question again; the second time, Ella moves
 //! on. Her own questions get no second try, and none follows an answer that
-//! took one. The talk closes once the third of the word's questions is
-//! answered.
+//! took one.
 
-use std::{collections::HashSet, sync::OnceLock};
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::OnceLock,
+};
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::{Fix, Topic, WordShown};
+use crate::domain::{Fix, Topic, TodayWord, WordRevising, WordShown};
 
 /// The talk's topic, so it reads like any talk in the history: Ella Mobile's
-/// `WORD_TOPIC`. No topic in the catalogue has its id.
+/// `WORD_TOPIC`. No topic in the catalogue has its id, which stays Word of
+/// the day's, so every word talk from before is still found by it.
 pub const WORD_TOPIC_ID: &str = "word-of-the-day";
-pub const WORD_TOPIC_LABEL: &str = "Word of the day";
 
-/// What Ella asks as the talk opens, after the word.
+/// What the mode is called now that it is a new word, the earlier ones and
+/// how far the learner is through their level's: on Home's card, the talk
+/// and its recap, as on the phone for a learner shown the words to revise.
+pub const WORD_BUILDER: &str = "Word builder";
+
+/// What Ella asks as the talk opens, after a word with no clues.
 pub const KNOW_ASK: &str = "Do you know what it means?";
 
 /// What she asks a learner who says yes without saying what it means.
 pub const EXPLAIN_ASK: &str = "Tell me what it means.";
 
+/// What Ella asks after a clue to the word.
+pub const GUESS_ASK: &str = "What do you think it means?";
+
+/// What Ella asks of each word she revises, after its name.
+pub const REVISE_ASK: &str = "What does it mean?";
+
+/// What she says of a word revised and not known yet, after its example.
+pub const AGAIN_TOMORROW: &str = "We'll try it again tomorrow.";
+
+/// How Ella brings in the second clue.
+pub const ANOTHER_CLUE: &str = "Here is another clue:";
+
 /// The most a line of Ella's takes, in characters, as on the phone: her
 /// words on an answer are cut to the sentences that leave her next line room.
 pub const LINE_CHARS: usize = 110;
+
+/// The level every learner starts at, whose list a level no list names gets:
+/// Ella Mobile's `curriculum.START`.
+const START_LEVEL: &str = "A2";
 
 /// What Ella says before moving on from a question the learner could not answer.
 const MOVE_ON: &str = "That's okay.";
@@ -82,6 +116,15 @@ pub struct DayWord {
     /// Other ways the word is written or said, such as US spellings: "favorite".
     #[serde(default)]
     pub forms: Vec<String>,
+    /// Heard only as it is written and in `forms`, never with the usual
+    /// endings: for short words the endings make into others, as "I" into
+    /// "is" and "on" into "ones".
+    #[serde(default)]
+    pub exact: bool,
+    /// Two clues Ella gives before the meaning, so the learner can guess it:
+    /// a situation that shows the word, then one of another kind.
+    #[serde(default)]
+    pub clues: Option<[String; 2]>,
 }
 
 /// One list of words, and the levels it is for.
@@ -91,42 +134,76 @@ struct WordList {
     words: Vec<DayWord>,
 }
 
+/// Words that left a level's list, as `shared/words.json` keeps them.
+#[derive(Debug, Deserialize)]
+struct LeftWords {
+    levels: Vec<String>,
+    words: Vec<String>,
+}
+
 #[derive(Debug, Deserialize)]
 struct Lists {
     lists: Vec<WordList>,
+    /// Words no list gives any more, kept so that a talk begun on one can
+    /// still be read and finished, and a word revised still has its meaning.
+    #[serde(default)]
+    retired: Vec<DayWord>,
+    /// Words each level's list gave once and gives no more: a learner who
+    /// had one keeps it among their level's words (`word_cards::level_words`).
+    #[serde(default)]
+    left: Vec<LeftWords>,
+}
+
+fn all() -> &'static Lists {
+    static LISTS: OnceLock<Lists> = OnceLock::new();
+    LISTS.get_or_init(|| {
+        serde_json::from_str(include_str!("../../shared/words.json"))
+            .expect("shared/words.json is checked in, and a test reads it")
+    })
 }
 
 fn lists() -> &'static [WordList] {
-    static LISTS: OnceLock<Lists> = OnceLock::new();
-    &LISTS
-        .get_or_init(|| {
-            serde_json::from_str(include_str!("../../shared/words.json"))
-                .expect("shared/words.json is checked in, and a test reads it")
-        })
-        .lists
+    &all().lists
 }
 
-/// The topic a word talk is kept under.
+/// The topic a word talk is kept under: Word builder, as the mode now is.
+/// Its id stays, which every word talk is found by.
 pub fn topic() -> Topic {
     Topic {
         id: WORD_TOPIC_ID.into(),
-        label: WORD_TOPIC_LABEL.into(),
+        label: WORD_BUILDER.into(),
         kind: "vocab".into(),
         minutes: 2,
-        meta: "WORD OF THE DAY · ~2 MIN".into(),
-        blurb: "Learn a new word and use it.".into(),
+        meta: "WORD BUILDER · ~2 MIN".into(),
+        blurb: "Learn a new word and revise the ones from before.".into(),
         opener: "Here is today's word.".into(),
     }
 }
 
-/// Where a word talk is, as it is kept on the talk (`sessions.word_talk`), in
-/// the shape the phone keeps it.
+/// A word a talk revises, and the day the learner had it, `YYYY-MM-DD`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReviseWord {
+    pub word: String,
+    pub had: String,
+}
+
+/// Where a word talk is, as it is kept on the talk (`sessions.word_talk`), in
+/// the shape the phone keeps it: Ella Mobile's field names.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct WordTalk {
     /// The word on the card, which finds its entry in the lists.
     pub word: String,
     /// Where the talk is with the word's meaning.
     pub meaning: Meaning,
+    /// Whether Ella opened on the word's first clue: fixed as the talk is
+    /// planned, so a talk goes on as it began. Absent on a talk kept before
+    /// words had clues, which opened without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_clue: Option<bool>,
+    /// Ella gave the word's second clue before telling it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub clued: bool,
     /// Which of its questions Ella asked last, from 0.
     pub question: usize,
     /// Her last line ended on a question of her own about their answer to
@@ -139,16 +216,35 @@ pub struct WordTalk {
     /// The questions whose answers, or the answer to her own question after
     /// one, used the word well, as Ella judged it, by index.
     pub used: Vec<usize>,
+    /// The earlier words revised in this talk, each with its answer: true
+    /// when they knew what it means, false when they did not yet. One Ella
+    /// could not judge, as without the model, is left out, so it comes back.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub cards: BTreeMap<String, bool>,
+    /// The earlier words this talk revises after today's word, at most
+    /// three, fixed as the talk opens (`word_cards::revise_words`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub revise: Vec<ReviseWord>,
+    /// Which of `revise` Ella is asking about, from 0: absent until today's
+    /// word is done, and as many as there are once the last is answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revising: Option<usize>,
+    /// The learner said only that they know the word being revised: Ella has
+    /// asked them to say what it means.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub revise_explain: bool,
 }
 
 /// Where a talk is with the word's meaning: Ella has asked whether they know
-/// it (`Ask`), or after a bare yes to say what it means (`Explain`), or has
-/// told it and asked her first question (`Told`).
+/// it, or with its first clue what they think it means (`Ask`); after a bare
+/// yes to say what it means (`Explain`); has given its second clue (`Clue`);
+/// or has told it and asked her first question (`Told`).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Meaning {
     Ask,
     Explain,
+    Clue,
     Told,
 }
 
@@ -191,6 +287,27 @@ impl Knew {
             Self::Yes | Self::No | Self::Unclear => "No problem!",
         }
     }
+
+    /// How Ella starts the line with the second clue, by what they guessed:
+    /// none for a guess that needs no other clue.
+    fn clue_lead(self) -> Option<&'static str> {
+        match self {
+            Self::Wrong => Some("Not quite!"),
+            Self::No | Self::Unclear | Self::Yes => Some("No problem!"),
+            Self::Right | Self::Close | Self::Said => None,
+        }
+    }
+
+    /// How Ella begins her line on a revised word's answer.
+    fn revise_lead(self) -> &'static str {
+        match self {
+            Self::Right => "Yes!",
+            Self::Close => "Close!",
+            Self::Wrong => "Not quite.",
+            Self::No | Self::Unclear | Self::Yes => "That's okay.",
+            Self::Said => "Thank you!",
+        }
+    }
 }
 
 /// What Ella's words on an answer lead into: a question of her own about it
@@ -226,22 +343,52 @@ pub enum WordMove {
     Ask { question: WordQuestion, missed: bool },
     /// The last question is answered: with this answer (`now`), or before it.
     End { missed: bool, now: bool, used: Option<bool> },
+    /// The last question is answered with this answer, and the talk goes on
+    /// to revise earlier words: Ella asks about `word`, the first of `count`.
+    Revise { missed: bool, used: Option<bool>, word: String, count: usize },
 }
 
-/// The list of words for a learner at `level`; a level no list names gets the middle one.
-pub fn words_for(level: &str) -> &'static [DayWord] {
+/// The list for a learner at `level`: a level no list names gets the list
+/// of the level every learner starts at.
+fn list_for(level: &str) -> &'static WordList {
     let lists = lists();
-    &lists
+    lists
         .iter()
         .find(|list| list.levels.iter().any(|known| known == level))
-        .or_else(|| lists.get(1))
+        .or_else(|| lists.iter().find(|list| list.levels.iter().any(|known| known == START_LEVEL)))
         .unwrap_or(&lists[0])
-        .words
 }
 
-/// A word's entry, whichever list it is in.
+/// The list of words for a learner at `level`.
+pub fn words_for(level: &str) -> &'static [DayWord] {
+    &list_for(level).words
+}
+
+/// A word's entry, whichever list it is in, or one since retired.
 pub fn day_word(word: &str) -> Option<&'static DayWord> {
-    lists().iter().flat_map(|list| &list.words).find(|entry| entry.word == word)
+    lists()
+        .iter()
+        .flat_map(|list| &list.words)
+        .chain(&all().retired)
+        .find(|entry| entry.word == word)
+}
+
+/// The words that left the list for `level` and are not back in it.
+pub fn left_words(level: &str) -> Vec<&'static str> {
+    let list: HashSet<&str> = words_for(level).iter().map(|entry| entry.word.as_str()).collect();
+    all()
+        .left
+        .iter()
+        .filter(|left| left.levels.iter().any(|known| known == level))
+        .flat_map(|left| left.words.iter().map(String::as_str))
+        .filter(|word| !list.contains(word))
+        .collect()
+}
+
+/// Whether `word` is one no list gives any more.
+pub fn is_retired(word: &str) -> bool {
+    lists().iter().all(|list| list.words.iter().all(|entry| entry.word != word))
+        && all().retired.iter().any(|entry| entry.word == word)
 }
 
 /// Today's talk for a learner at `level`: the first word of their list they
@@ -261,14 +408,25 @@ pub fn plan_word(level: &str, before: &[String]) -> WordTalk {
         // Every one played: the one whose last talk is the oldest.
         .or_else(|| words.iter().min_by_key(|entry| last_played(&entry.word)))
         .expect("every list has words");
+    fresh_talk(next)
+}
+
+/// A talk on `entry` as it opens, before anything is said.
+pub fn fresh_talk(entry: &DayWord) -> WordTalk {
     WordTalk {
-        word: next.word.clone(),
+        word: entry.word.clone(),
         meaning: Meaning::Ask,
+        first_clue: Some(entry.clues.is_some()),
+        clued: false,
         question: 0,
         following: false,
         stuck: 0,
         done: false,
         used: Vec::new(),
+        cards: BTreeMap::new(),
+        revise: Vec::new(),
+        revising: None,
+        revise_explain: false,
     }
 }
 
@@ -278,14 +436,87 @@ impl WordTalk {
         day_word(&self.word).unwrap_or_else(|| &words_for("")[0])
     }
 
-    /// The word on the card, as the window shows it.
-    pub fn shown(&self) -> WordShown {
-        let entry = self.entry();
-        WordShown {
-            text: entry.word.clone(),
-            meaning: entry.meaning.clone(),
-            forms: forms_of(entry),
+    /// Whether Ella opened on the word's first clue, as she does for a word
+    /// with clues; a talk kept before words had clues opened without one.
+    pub fn opens_on_clue(&self) -> bool {
+        self.first_clue.unwrap_or(false)
+    }
+
+    /// The clues this talk plays its word with: none for a talk that opened
+    /// without one.
+    fn clues(&self) -> Option<&'static [String; 2]> {
+        self.opens_on_clue().then(|| self.entry().clues.as_ref()).flatten()
+    }
+
+    /// The clues Ella has given: the first as it opens, both once she has
+    /// given the second; none for a talk that opened without one. The model
+    /// that judges a guess reads them.
+    pub fn clues_given(&self) -> Vec<String> {
+        let Some(clues) = self.clues() else { return Vec::new() };
+        if self.meaning == Meaning::Clue || (self.meaning == Meaning::Told && self.clued) {
+            clues.to_vec()
+        } else {
+            vec![clues[0].clone()]
         }
+    }
+
+    /// The word on the card, as the window shows it: today's word, or while
+    /// Ella revises, the word she is asking about, with where she is in them
+    /// and the row of today's words under it.
+    pub fn shown(&self) -> WordShown {
+        let today = self.today_row();
+        let Some(at) = self.revising.filter(|_| !self.revise.is_empty()) else {
+            let entry = self.entry();
+            return WordShown {
+                text: entry.word.clone(),
+                meaning: entry.meaning.clone(),
+                forms: forms_of(entry),
+                revising: None,
+                today,
+            };
+        };
+        // Revising: the card shows the word asked about, and stays on the
+        // last once they are all answered.
+        let at = at.min(self.revise.len() - 1);
+        let shown = &self.revise[at];
+        let entry = day_word(&shown.word);
+        WordShown {
+            text: shown.word.clone(),
+            meaning: entry.map(|entry| entry.meaning.clone()).unwrap_or_default(),
+            forms: entry.map(forms_of).unwrap_or_else(|| vec![comparable(&shown.word)]),
+            revising: Some(WordRevising { at: at + 1, of: self.revise.len(), had: shown.had.clone() }),
+            today,
+        }
+    }
+
+    /// Where a talk with words to revise is with each of today's words: the
+    /// new word `now` until its last question is answered, then `done`; each
+    /// word to revise `next` until Ella asks it, `now` while she does, then
+    /// `knew`, `again` (not yet), or `done` when she could not judge it. None
+    /// for a talk with nothing to revise.
+    fn today_row(&self) -> Vec<TodayWord> {
+        if self.revise.is_empty() {
+            return Vec::new();
+        }
+        let mut row = vec![TodayWord {
+            text: self.word.clone(),
+            new: true,
+            state: if self.done { "done" } else { "now" }.into(),
+        }];
+        for (index, revised) in self.revise.iter().enumerate() {
+            let state = match self.revising {
+                None => "next",
+                Some(at) if index > at => "next",
+                Some(at) if index == at && at < self.revise.len() => "now",
+                Some(_) => match self.cards.get(&revised.word) {
+                    Some(true) => "knew",
+                    Some(false) => "again",
+                    None => "done",
+                },
+            };
+            row.push(TodayWord { text: revised.word.clone(), new: false, state: state.into() });
+        }
+        row
     }
 
     /// The word's question after the one Ella asked last; `None` after the last.
@@ -293,12 +524,22 @@ impl WordTalk {
         self.entry().questions.get(self.question + 1)
     }
 
-    /// What Ella asked last, to ask again: whether they know the word, or her question.
-    pub fn current_ask(&self) -> &'static str {
+    /// What Ella asked last, to ask again: about the word she is revising,
+    /// whether they know the word or what they guess it means, or her question.
+    pub fn current_ask(&self) -> String {
+        if let Some(revised) = self.revising_now() {
+            return if self.revise_explain {
+                EXPLAIN_ASK.into()
+            } else {
+                format!("What does {} mean?", revised.word)
+            };
+        }
         match self.meaning {
-            Meaning::Ask => KNOW_ASK,
-            Meaning::Explain => EXPLAIN_ASK,
-            Meaning::Told => &self.entry().questions[self.question].ask,
+            Meaning::Clue => GUESS_ASK.into(),
+            Meaning::Ask if self.clues().is_some() => GUESS_ASK.into(),
+            Meaning::Ask => KNOW_ASK.into(),
+            Meaning::Explain => EXPLAIN_ASK.into(),
+            Meaning::Told => self.entry().questions[self.question].ask.clone(),
         }
     }
 
@@ -318,25 +559,65 @@ impl WordTalk {
             WordStep::Follow
         }
     }
+
+    /// The word Ella is revising now; `None` before the revise part and once
+    /// it is over.
+    pub fn revising_now(&self) -> Option<&ReviseWord> {
+        self.revising.and_then(|at| self.revise.get(at))
+    }
+
+    /// Whether there is nothing left to say: the word's last question is
+    /// answered and every word to revise after it has been asked. The talk
+    /// closes then.
+    pub fn finished(&self) -> bool {
+        self.done && (self.revise.is_empty() || self.revising.is_some_and(|at| at >= self.revise.len()))
+    }
+}
+
+/// "one word", "two words", "three words": how many she revises, as she says it.
+fn count_of(count: usize) -> String {
+    match count {
+        0 => "no words".into(),
+        1 => "one word".into(),
+        2 => "two words".into(),
+        3 => "three words".into(),
+        _ => format!("{count} words"),
+    }
 }
 
 /// Ella's first line: hello, today's word, and whether they know what it
+/// means; or, for a word with clues, its first clue and what they think it
 /// means. `name` is the learner's first.
 pub fn opening_line(talk: &WordTalk, name: &str) -> String {
     let hello = if name.is_empty() { "Hi!".to_owned() } else { format!("Hi {name}!") };
-    sentences(&[&hello, &format!("Today's word is {}.", talk.entry().word), KNOW_ASK])
+    let word = format!("Today's word is {}.", talk.entry().word);
+    match talk.clues() {
+        Some(clues) => sentences(&[&hello, &word, &clues[0], GUESS_ASK]),
+        None => sentences(&[&hello, &word, KNOW_ASK]),
+    }
 }
 
 /// Moves a talk still on the word's meaning on by an answer Ella made `knew`
-/// of: a first bare yes gets `EXPLAIN_ASK`; anything else her line that tells
-/// them the meaning and asks her first question. A second yes with no meaning
-/// hears it told, so nobody is asked twice.
+/// of: a first bare yes gets `EXPLAIN_ASK`; for a word with clues, a wrong
+/// guess or none gets the second clue, once; anything else her line that
+/// tells them the meaning and asks her first question. A second yes with no
+/// meaning hears the next clue or the meaning, so nobody is asked twice.
 pub fn after_knowing(talk: &WordTalk, knew: Knew) -> (WordTalk, String) {
     if knew == Knew::Yes && talk.meaning == Meaning::Ask {
         let next = WordTalk { meaning: Meaning::Explain, ..talk.clone() };
         return (next, sentences(&["Great!", EXPLAIN_ASK]));
     }
-    let next = WordTalk { meaning: Meaning::Told, ..talk.clone() };
+    if let (Some(clues), Some(lead)) = (talk.clues(), knew.clue_lead()) {
+        if talk.meaning != Meaning::Clue {
+            let next = WordTalk { meaning: Meaning::Clue, ..talk.clone() };
+            return (next, sentences(&[lead, ANOTHER_CLUE, &clues[1], GUESS_ASK]));
+        }
+    }
+    let next = WordTalk {
+        clued: talk.clued || talk.meaning == Meaning::Clue,
+        meaning: Meaning::Told,
+        ..talk.clone()
+    };
     (next, told_line(talk.entry(), knew))
 }
 
@@ -383,9 +664,11 @@ pub fn after_answer(talk: &WordTalk, answer: &WordAnswer) -> (WordTalk, WordMove
     if talk.done {
         return (talk.clone(), WordMove::End { missed: false, now: false, used: None });
     }
-    // One that holds the word was made out, whatever the model said.
-    let stuck = stuck_on(&answer.said);
-    let unclear = answer.unclear && !stuck && !holds_word(&answer.said, entry);
+    // One that holds the word was made out, whatever the model said; and it
+    // is no "I don't know", though it says one: "No, I'm not sure." uses sure.
+    let holds = holds_word(&answer.said, entry);
+    let stuck = stuck_on(&answer.said) && !holds;
+    let unclear = answer.unclear && !stuck && !holds;
     let missed = stuck || unclear;
     // One of the word's questions gets a second try; one of her own does not.
     if missed && talk.stuck == 0 && !talk.following {
@@ -393,7 +676,7 @@ pub fn after_answer(talk: &WordTalk, answer: &WordAnswer) -> (WordTalk, WordMove
         return (next, WordMove::Again { question: asked.clone(), unclear });
     }
     // Without the model's word on it, an answer holding the word used it.
-    let used_it = !missed && answer.used.unwrap_or_else(|| holds_word(&answer.said, entry));
+    let used_it = !missed && answer.used.unwrap_or(holds);
     let mut used = talk.used.clone();
     if used_it && !used.contains(&talk.question) {
         used.push(talk.question);
@@ -417,43 +700,110 @@ pub fn after_answer(talk: &WordTalk, answer: &WordAnswer) -> (WordTalk, WordMove
         let question = entry.questions[next.question].clone();
         return (next, WordMove::Ask { question, missed });
     }
-    let next = WordTalk {
+    let done = WordTalk {
         following: false,
         stuck: 0,
         done: true,
         used,
         ..talk.clone()
     };
-    (next, WordMove::End { missed, now: true, used: Some(used_it) })
+    // Earlier words to revise: the talk goes on to them.
+    if let Some(first) = talk.revise.first() {
+        let count = talk.revise.len();
+        let word = first.word.clone();
+        let next = WordTalk { revising: Some(0), ..done };
+        return (next, WordMove::Revise { missed, used: Some(used_it), word, count });
+    }
+    (done, WordMove::End { missed, now: true, used: Some(used_it) })
 }
 
 /// Ella's line after `reaction`, her words on the learner's answer: an
 /// example to follow or the question again, her own question about it, the
-/// word's next question, or the end of the talk, where she praises the
-/// learner by `name` and leaves them the word to use today.
+/// word's next question, the first word to revise, or the end of the talk,
+/// where she praises the learner by `name` and leaves them the word to use today.
 pub fn move_line(step: &WordMove, reaction: &str, entry: &DayWord, name: &str) -> String {
+    // Only for a sentence that used the word: "I saw his patient" is not
+    // today's patient, and was praised as if it were.
+    let praise = |missed: bool, used: Option<bool>| match (missed, used) {
+        (false, Some(true) | None) if name.is_empty() => "Well done!".to_owned(),
+        (false, Some(true) | None) => format!("Well done, {name}!"),
+        _ => String::new(),
+    };
     match step {
         WordMove::Again { question, unclear: true } => format!("Sorry, I didn't catch that. {}", question.ask),
         WordMove::Again { question, unclear: false } => format!("For example: {} Now you try!", question.example),
         WordMove::Follow { ask } => fitted(reaction, ask),
         WordMove::Ask { question, missed } => fitted(if *missed { MOVE_ON } else { reaction }, &question.ask),
+        // As at the end, her praise for a sentence that used the word; then,
+        // in place of the word to use today, the revise begins.
+        WordMove::Revise { missed, used, word, count } => fitted(
+            if *missed { MOVE_ON } else { reaction },
+            &sentences(&[
+                &praise(*missed, *used),
+                &format!("Now, {} from before.", count_of(*count)),
+                &format!("Do you remember {word}?"),
+                REVISE_ASK,
+            ]),
+        ),
         // Once the talk is over, a word more from the learner gets a short
         // line, not her goodbye again.
         WordMove::End { now: false, .. } => AFTER_END.to_owned(),
-        WordMove::End { missed, used, .. } => {
-            // Only for a sentence that used the word: "I saw his patient" is
-            // not today's patient, and was praised as if it were.
-            let praise = match (*missed, *used) {
-                (false, Some(true) | None) if name.is_empty() => "Well done!".to_owned(),
-                (false, Some(true) | None) => format!("Well done, {name}!"),
-                _ => String::new(),
-            };
-            fitted(
-                if *missed { MOVE_ON } else { reaction },
-                &sentences(&[&praise, &format!("Try to use {} today.", entry.word)]),
-            )
-        }
+        WordMove::End { missed, used, .. } => fitted(
+            if *missed { MOVE_ON } else { reaction },
+            &sentences(&[&praise(*missed, *used), &format!("Try to use {} today.", entry.word)]),
+        ),
     }
+}
+
+/// Moves a talk that is revising earlier words on by an answer to "What does
+/// it mean?" Ella made `knew` of, scripted, with no model writing: her few
+/// words on it and the word's meaning; for one not known yet, an example and
+/// that it comes back tomorrow; then the next word, or after the last her
+/// praise, when the talk is finished (the third of what it returns).
+///
+/// Known or close is kept as known; wrong, not known or not made out, as not
+/// yet. A first bare yes is asked to say what it means; a second is taken for
+/// not knowing. An answer Ella could not judge, as without the model, is
+/// thanked and told, and kept as neither, so the word comes back.
+pub fn after_revising(talk: &WordTalk, knew: Knew, name: &str) -> (WordTalk, String, bool) {
+    let at = talk.revising.unwrap_or(0);
+    let current = talk.revise.get(at);
+    if knew == Knew::Yes && !talk.revise_explain {
+        let next = WordTalk { revise_explain: true, ..talk.clone() };
+        return (next, sentences(&["Great!", EXPLAIN_ASK]), false);
+    }
+    let verdict = if knew == Knew::Yes { Knew::No } else { knew };
+    let known = match verdict {
+        Knew::Right | Knew::Close => Some(true),
+        Knew::Said => None,
+        _ => Some(false),
+    };
+    let entry = current.and_then(|revised| day_word(&revised.word));
+    let told = match (entry, known) {
+        (None, _) => String::new(),
+        (Some(entry), Some(false)) => sentences(&[
+            verdict.revise_lead(),
+            &entry.meaning,
+            &format!("For example: {}", entry.example),
+            AGAIN_TOMORROW,
+        ]),
+        (Some(entry), _) => sentences(&[verdict.revise_lead(), &entry.meaning]),
+    };
+    let mut cards = talk.cards.clone();
+    if let (Some(known), Some(current)) = (known, current) {
+        cards.insert(current.word.clone(), known);
+    }
+    let moved = WordTalk { cards, revising: Some(at + 1), revise_explain: false, ..talk.clone() };
+    if let Some(next) = talk.revise.get(at + 1) {
+        let lead = if at + 1 == talk.revise.len() - 1 {
+            format!("Last one: {}.", next.word)
+        } else {
+            format!("Next, {}.", next.word)
+        };
+        return (moved, sentences(&[&told, &lead, REVISE_ASK]), false);
+    }
+    let praise = if name.is_empty() { "Great revising!".to_owned() } else { format!("Great revising, {name}!") };
+    (moved, sentences(&[&told, &praise]), true)
 }
 
 /// Her `words` and `then` as one line, her words cut to the sentences that
@@ -547,77 +897,169 @@ const STUCK_ALONE: &[&str] = &[
 
 /// Whether `said` holds the word in one of its everyday forms: brave, braver,
 /// bravely; happy, happier, happily; decide, decided, deciding; and any the
-/// entry lists of its own.
+/// entry lists of its own. A phrase, "thank you", is heard as its words in a row.
 pub fn holds_word(said: &str, entry: &DayWord) -> bool {
     let heard = comparable(said);
-    let heard: HashSet<&str> = heard.split(' ').collect();
-    forms_of(entry).iter().any(|form| heard.contains(form.as_str()))
+    let text = format!(" {heard} ");
+    let words: HashSet<&str> = heard.split(' ').collect();
+    forms_of(entry).iter().any(|form| {
+        if form.contains(' ') {
+            text.contains(&format!(" {form} "))
+        } else {
+            words.contains(form.as_str())
+        }
+    })
 }
 
 /// What the endings below make of a word that is another word, never it in
-/// use: "business" is not busy, nor "lately" late, "patients" patient (the
-/// learner's word is being calm, not the sick), or "cooker" cook.
-const NOT_FORMS: &[&str] = &["business", "lately", "patients", "cooker", "cookers"];
+/// use: "business" is not busy, nor "lately" late, "patients" patient, or
+/// "cooker" cook; and the rest Ella Mobile found by reading every word's forms
+/// against an English word list. A word that is one of them, as business is,
+/// is still heard as itself.
+const NOT_FORMS: &[&str] = &[
+    "business", "lately", "later", "patients", "cooker", "cookers", "friendly", "likely", "singly", "shortly",
+    "shorts", "goods", "goodly", "namely", "highly", "lowly", "housing", "homely", "homer", "worldly", "longing",
+    "finery", "gamely", "comely", "moneyed", "middling", "secreted", "secreting", "refinery", "severed",
+    "severing", "transformer", "adapter", "regarding", "examination", "reminder", "singed", "drawer", "lovely",
+    "likeness", "jumper", "sleeper", "closely", "closeness", "closer", "closest", "daily", "nightly",
+    "placation", "finely", "hotly", "wined", "wining", "highness", "practically", "essentially", "declination",
+    "vitals",
+];
 
-/// The word's forms, as `comparable` has them.
+/// The word's forms, as `comparable` has them: Ella Mobile's `formsOf`.
 pub fn forms_of(entry: &DayWord) -> Vec<String> {
     let word = comparable(&entry.word);
     let mut forms = vec![word.clone()];
     forms.extend(entry.forms.iter().map(|form| comparable(form)));
-    for ending in ["s", "es", "ed", "d", "er", "r", "est", "st", "ing", "ly", "ness"] {
-        forms.push(format!("{word}{ending}"));
-    }
-    // happy: happier, happiest, happily, happiness, happied.
-    if let Some(stem) = word.strip_suffix('y') {
-        for ending in ["ier", "iest", "ily", "iness", "ied", "ies"] {
-            forms.push(format!("{stem}{ending}"));
+    if !entry.exact && !word.contains(' ') {
+        for ending in ["s", "ed", "er", "est", "ing", "ly", "ness"] {
+            forms.push(format!("{word}{ending}"));
         }
-    }
-    // decide: deciding; brave: bravery.
-    if let Some(stem) = word.strip_suffix('e') {
-        for ending in ["ing", "ery", "ation"] {
-            forms.push(format!("{stem}{ending}"));
+        // Only where English adds them, so none makes another word: "es"
+        // after a hiss or an o (watches, goes), and "d", "r" and "st" after
+        // an e (lived, safer, safest).
+        if ["s", "x", "z", "ch", "sh", "o"].iter().any(|end| word.ends_with(end)) {
+            forms.push(format!("{word}es"));
+        }
+        if word.ends_with('e') {
+            for ending in ["d", "r", "st"] {
+                forms.push(format!("{word}{ending}"));
+            }
+        }
+        // happy: happier, happiest, happily, happiness, happied.
+        if let Some(stem) = word.strip_suffix('y') {
+            for ending in ["ier", "iest", "ily", "iness", "ied", "ies"] {
+                forms.push(format!("{stem}{ending}"));
+            }
+        }
+        // decide: deciding; brave: bravery.
+        if let Some(stem) = word.strip_suffix('e') {
+            for ending in ["ing", "ery", "ation"] {
+                forms.push(format!("{stem}{ending}"));
+            }
+        }
+        // realistic: realistically; gentle: gently; hypothesis: hypotheses.
+        if word.ends_with("ic") {
+            forms.push(format!("{word}ally"));
+        }
+        if let Some(stem) = word.strip_suffix("le") {
+            if stem.chars().last().is_some_and(|last| !"aeiou".contains(last)) {
+                forms.push(format!("{stem}ly"));
+            }
+        }
+        if let Some(stem) = word.strip_suffix("sis") {
+            forms.push(format!("{stem}ses"));
         }
     }
     let mut seen = HashSet::new();
     forms
         .into_iter()
-        .filter(|form| !NOT_FORMS.contains(&form.as_str()) && seen.insert(form.clone()))
+        .filter(|form| (*form == word || !NOT_FORMS.contains(&form.as_str())) && seen.insert(form.clone()))
         .collect()
 }
 
-/// A kept talk's state, or `None` if what is kept is not one.
+/// A kept talk's state, or `None` if what is kept is not one. Read leniently,
+/// field by field, so a talk kept by an older version reads as it was.
 pub fn read_word_talk(kept: &str) -> Option<WordTalk> {
-    let value: serde_json::Value = serde_json::from_str(kept).ok()?;
+    use serde_json::Value;
+    let value: Value = serde_json::from_str(kept).ok()?;
     let word = value.get("word")?.as_str()?.to_owned();
     let question = usize::try_from(value.get("question")?.as_u64()?).ok()?;
-    let meaning = match value.get("meaning").and_then(serde_json::Value::as_str) {
+    let meaning = match value.get("meaning").and_then(Value::as_str) {
         Some("ask") => Meaning::Ask,
         Some("explain") => Meaning::Explain,
+        Some("clue") => Meaning::Clue,
         _ => Meaning::Told,
     };
+    let flag = |key: &str| value.get(key).and_then(Value::as_bool) == Some(true);
+    let cards: BTreeMap<String, bool> = value
+        .get("cards")
+        .and_then(Value::as_object)
+        .map(|cards| {
+            cards
+                .iter()
+                .filter(|(word, _)| !word.is_empty())
+                .filter_map(|(word, knew)| knew.as_bool().map(|knew| (word.clone(), knew)))
+                .collect()
+        })
+        .unwrap_or_default();
+    let revise: Vec<ReviseWord> = value
+        .get("revise")
+        .and_then(Value::as_array)
+        .map(|revise| {
+            revise
+                .iter()
+                .filter_map(|item| {
+                    let word = item.get("word")?.as_str().filter(|word| !word.is_empty())?;
+                    let had = item.get("had")?.as_str().filter(|had| is_day(had))?;
+                    Some(ReviseWord { word: word.into(), had: had.into() })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let revising = (!revise.is_empty())
+        .then(|| value.get("revising").and_then(Value::as_u64))
+        .flatten()
+        .and_then(|at| usize::try_from(at).ok())
+        .filter(|at| *at <= revise.len());
     Some(WordTalk {
         word,
         meaning,
+        first_clue: value.get("firstClue").and_then(Value::as_bool),
+        clued: flag("clued"),
         question,
-        following: value.get("following").and_then(serde_json::Value::as_bool) == Some(true),
+        following: flag("following"),
         stuck: value
             .get("stuck")
-            .and_then(serde_json::Value::as_u64)
+            .and_then(Value::as_u64)
             .and_then(|stuck| u32::try_from(stuck).ok())
             .unwrap_or(0),
-        done: value.get("done").and_then(serde_json::Value::as_bool) == Some(true),
+        done: flag("done"),
         used: value
             .get("used")
-            .and_then(serde_json::Value::as_array)
+            .and_then(Value::as_array)
             .map(|used| {
                 used.iter()
-                    .filter_map(serde_json::Value::as_u64)
+                    .filter_map(Value::as_u64)
                     .filter_map(|index| usize::try_from(index).ok())
                     .collect()
             })
             .unwrap_or_default(),
+        cards,
+        revise_explain: revising.is_some() && flag("reviseExplain"),
+        revise,
+        revising,
     })
+}
+
+/// Whether `text` is a day as `YYYY-MM-DD`.
+fn is_day(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() == 10
+        && bytes.iter().enumerate().all(|(at, byte)| match at {
+            4 | 7 => *byte == b'-',
+            _ => byte.is_ascii_digit(),
+        })
 }
 
 /// A talk's state as it is kept.
@@ -678,308 +1120,4 @@ fn sentences(parts: &[&str]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn talk(word: &str) -> WordTalk {
-        WordTalk {
-            word: word.into(),
-            meaning: Meaning::Ask,
-            question: 0,
-            following: false,
-            stuck: 0,
-            done: false,
-            used: Vec::new(),
-        }
-    }
-
-    fn told(word: &str) -> WordTalk {
-        WordTalk { meaning: Meaning::Told, ..talk(word) }
-    }
-
-    fn answer(said: &str) -> WordAnswer {
-        WordAnswer { said: said.into(), ..WordAnswer::default() }
-    }
-
-    #[test]
-    fn three_lists_of_fifteen_each_word_with_three_questions_the_last_for_a_sentence() {
-        let lists = lists();
-        assert_eq!(lists.len(), 3);
-        let levels: Vec<&str> = lists.iter().flat_map(|list| list.levels.iter().map(String::as_str)).collect();
-        assert_eq!(levels, ["A0", "A1", "A2", "B1", "B2", "C1"]);
-        let mut seen = HashSet::new();
-        for list in lists {
-            assert_eq!(list.words.len(), 15);
-            for entry in &list.words {
-                assert!(seen.insert(entry.word.clone()), "{} is in two lists", entry.word);
-                assert_eq!(entry.questions.len(), 3, "{}", entry.word);
-                let last = &entry.questions[2].ask;
-                assert!(
-                    last.starts_with("Say a sentence with") || last.starts_with("Use ") || last.starts_with("Say how"),
-                    "{}: {last}",
-                    entry.word
-                );
-                assert!(entry.meaning.contains(&capitalised(&entry.word)) || entry.meaning.contains(&entry.word));
-            }
-        }
-    }
-
-    fn capitalised(word: &str) -> String {
-        let mut characters = word.chars();
-        characters.next().map(|first| first.to_uppercase().chain(characters).collect()).unwrap_or_default()
-    }
-
-    #[test]
-    fn each_level_gets_its_own_list_and_an_unknown_one_the_middle() {
-        assert_eq!(words_for("A0")[0].word, "happy");
-        assert_eq!(words_for("A1")[0].word, "happy");
-        assert_eq!(words_for("A2")[0].word, "brave");
-        assert_eq!(words_for("B1")[0].word, "brave");
-        assert_eq!(words_for("C1")[0].word, "resilient");
-        assert_eq!(words_for("Z9")[0].word, "brave");
-    }
-
-    #[test]
-    fn a_learner_goes_through_their_list_in_order_and_then_from_the_one_had_longest_ago() {
-        let kept = |word: &str| keep(&told(word));
-        assert_eq!(plan_word("A2", &[]).word, "brave");
-        assert_eq!(plan_word("A2", &[kept("brave")]).word, "patient");
-        // A word from another list, after a level up, takes nobody's place.
-        assert_eq!(plan_word("A2", &[kept("happy"), kept("brave")]).word, "patient");
-        let all: Vec<String> = words_for("A2").iter().map(|entry| kept(&entry.word)).collect();
-        assert_eq!(plan_word("A2", &all).word, "brave");
-        let mut again = all.clone();
-        again.push(kept("brave"));
-        assert_eq!(plan_word("A2", &again).word, "patient");
-        // Unreadable rows are no word at all.
-        assert_eq!(plan_word("A2", &["not json".into()]).word, "brave");
-        let planned = plan_word("B2", &[]);
-        assert_eq!(planned.meaning, Meaning::Ask);
-        assert_eq!((planned.question, planned.stuck, planned.done), (0, 0, false));
-    }
-
-    #[test]
-    fn the_talk_opens_on_hello_the_word_and_whether_they_know_it() {
-        assert_eq!(
-            opening_line(&talk("brave"), "Aarav"),
-            "Hi Aarav! Today's word is brave. Do you know what it means?"
-        );
-        assert_eq!(opening_line(&talk("brave"), ""), "Hi! Today's word is brave. Do you know what it means?");
-    }
-
-    #[test]
-    fn a_bare_yes_is_asked_for_the_meaning_once_and_anything_else_hears_it_told() {
-        let (asked, line) = after_knowing(&talk("brave"), Knew::Yes);
-        assert_eq!(asked.meaning, Meaning::Explain);
-        assert_eq!(line, "Great! Tell me what it means.");
-        let (told_now, line) = after_knowing(&asked, Knew::Yes);
-        assert_eq!(told_now.meaning, Meaning::Told);
-        assert!(line.starts_with("No problem! Brave means"), "{line}");
-
-        let (_, right) = after_knowing(&talk("brave"), Knew::Right);
-        assert_eq!(
-            right,
-            "Yes, exactly! Brave means you do something hard or scary, even when you feel afraid. When were you brave?"
-        );
-        let (_, close) = after_knowing(&talk("brave"), Knew::Close);
-        assert_eq!(
-            close,
-            "Close! Brave means you do something hard or scary, even when you feel afraid. For example: My little \
-             brother was brave when he got his injection. When were you brave?"
-        );
-    }
-
-    #[test]
-    fn without_the_model_a_bare_yes_or_no_is_read_and_anything_else_is_thanked() {
-        assert_eq!(scripted_knowing("Yes"), Knew::Yes);
-        assert_eq!(scripted_knowing("Haan, I know it."), Knew::Said);
-        assert_eq!(scripted_knowing("haan"), Knew::Yes);
-        assert_eq!(scripted_knowing("No."), Knew::No);
-        assert_eq!(scripted_knowing("I don't know"), Knew::No);
-        assert_eq!(scripted_knowing("pata nahi"), Knew::No);
-        assert_eq!(scripted_knowing("It means not afraid"), Knew::Said);
-    }
-
-    #[test]
-    fn only_a_short_answer_says_they_do_not_know() {
-        for said in ["I don't know", "dunno", "no idea", "Hmmm", "not sure", "mujhe pata hi nahin", "nahi pata", ""] {
-            assert!(stuck_on(said), "{said:?}");
-        }
-        for said in [
-            "I don't know, maybe because she loves us very much",
-            "I was brave at the dentist",
-            "I know my sister is brave",
-        ] {
-            assert!(!stuck_on(said), "{said:?}");
-        }
-    }
-
-    #[test]
-    fn the_word_is_heard_in_its_everyday_forms_but_never_in_another_word() {
-        let busy = day_word("busy").unwrap();
-        assert!(holds_word("I am busy today", busy));
-        assert!(holds_word("I was busier last week", busy));
-        assert!(!holds_word("My business is small", busy));
-        let brave = day_word("brave").unwrap();
-        assert!(holds_word("That was bravery!", brave));
-        assert!(holds_word("He bravely went", brave));
-        let favourite = day_word("favourite").unwrap();
-        assert!(holds_word("My favorite food", favourite));
-        let patient = day_word("patient").unwrap();
-        assert!(!holds_word("The patients waited", patient));
-        let happy = day_word("happy").unwrap();
-        assert!(holds_word("I was happier then", happy));
-        assert!(holds_word("Happiness is family", happy));
-    }
-
-    #[test]
-    fn a_first_answer_follows_with_her_question_and_the_rest_go_on_to_the_words() {
-        let start = told("brave");
-        assert_eq!(start.step(), WordStep::Follow);
-        let (followed, step) = after_answer(
-            &start,
-            &WordAnswer { ask: Some("Were you scared at first?".into()), used: Some(true), ..answer("At the dentist") },
-        );
-        assert_eq!(step, WordMove::Follow { ask: "Were you scared at first?".into() });
-        assert!(followed.following);
-        assert_eq!(followed.used, vec![0]);
-        assert_eq!(followed.step(), WordStep::Next);
-
-        let (second, step) = after_answer(&followed, &answer("Yes a little"));
-        assert_eq!(second.question, 1);
-        assert!(!second.following);
-        assert!(matches!(step, WordMove::Ask { missed: false, .. }));
-        // Her own question never comes again.
-        let (third, step) = after_answer(
-            &second,
-            &WordAnswer { ask: Some("Why?".into()), ..answer("My grandmother is brave") },
-        );
-        assert_eq!(third.question, 2);
-        assert!(matches!(step, WordMove::Ask { .. }));
-        assert_eq!(third.used, vec![0, 1]);
-        assert_eq!(third.step(), WordStep::End);
-
-        let (done, step) = after_answer(&third, &answer("My friend was brave on stage"));
-        assert!(done.done);
-        assert_eq!(step, WordMove::End { missed: false, now: true, used: Some(true) });
-        let (after, step) = after_answer(&done, &answer("Bye"));
-        assert_eq!(after, done);
-        assert_eq!(step, WordMove::End { missed: false, now: false, used: None });
-    }
-
-    #[test]
-    fn a_learner_who_does_not_know_gets_an_example_once_then_ella_moves_on() {
-        let start = told("brave");
-        let (again, step) = after_answer(&start, &answer("I don't know"));
-        assert_eq!(again.stuck, 1);
-        let line = move_line(&step, "", day_word("brave").unwrap(), "Aarav");
-        assert_eq!(line, "For example: I was brave at the dentist. Now you try!");
-        let (moved, step) = after_answer(&again, &answer("I don't know"));
-        assert_eq!(moved.question, 1);
-        assert_eq!(moved.stuck, 0);
-        assert_eq!(
-            move_line(&step, "Nice.", day_word("brave").unwrap(), "Aarav"),
-            "That's okay. Who is the bravest person you know?"
-        );
-    }
-
-    #[test]
-    fn an_answer_she_could_not_make_out_is_asked_again_unless_it_holds_the_word() {
-        let start = told("brave");
-        let unclear = WordAnswer { unclear: true, ..answer("fish table go") };
-        let (_, step) = after_answer(&start, &unclear);
-        assert_eq!(
-            move_line(&step, "", day_word("brave").unwrap(), ""),
-            "Sorry, I didn't catch that. When were you brave?"
-        );
-        let heard = WordAnswer { unclear: true, ..answer("brave dentist") };
-        let (next, step) = after_answer(&start, &heard);
-        assert_eq!(next.question, 1);
-        assert!(matches!(step, WordMove::Ask { missed: false, .. }));
-    }
-
-    #[test]
-    fn the_last_answer_ends_on_praise_only_for_a_sentence_that_used_the_word() {
-        let entry = day_word("patient").unwrap();
-        let last = WordTalk { question: 2, ..told("patient") };
-        let (_, step) = after_answer(&last, &WordAnswer { used: Some(true), ..answer("My teacher is patient") });
-        assert_eq!(
-            move_line(&step, "What a kind teacher.", entry, "Aarav"),
-            "What a kind teacher. Well done, Aarav! Try to use patient today."
-        );
-        let (_, step) = after_answer(&last, &WordAnswer { used: Some(false), ..answer("I saw his patient") });
-        assert_eq!(move_line(&step, "Patient here means calm.", entry, "Aarav"), "Patient here means calm. Try to use patient today.");
-        let (_, step) = after_answer(&last, &answer("My teacher is patient"));
-        assert_eq!(
-            move_line(&step, &scripted_reaction(entry, "My teacher is patient", WordStep::End), entry, ""),
-            "You used patient! Well done! Try to use patient today."
-        );
-    }
-
-    #[test]
-    fn her_words_are_cut_to_the_sentences_that_leave_her_question_room() {
-        let line = fitted(
-            "The dentist! You were really brave that day. I think that is wonderful and very grown up of you, truly.",
-            "Who is the bravest person you know?",
-        );
-        assert_eq!(line, "The dentist! You were really brave that day. Who is the bravest person you know?");
-        assert!(line.chars().count() <= LINE_CHARS);
-        // The first sentence always stays.
-        let long = "A".repeat(120);
-        assert!(fitted(&format!("{long}. More."), "Q?").starts_with(&long));
-    }
-
-    #[test]
-    fn without_the_model_she_says_they_used_it_or_thanks_them() {
-        let brave = day_word("brave").unwrap();
-        assert_eq!(scripted_reaction(brave, "I was brave", WordStep::Next), "You used brave!");
-        assert_eq!(scripted_reaction(brave, "At school", WordStep::Next), "Thank you!");
-        assert_eq!(scripted_reaction(brave, "At school", WordStep::End), "");
-    }
-
-    #[test]
-    fn a_kept_talk_reads_back_and_a_talk_kept_before_the_meaning_was_asked_is_told() {
-        let mut state = told("brave");
-        state.used = vec![0, 2];
-        state.following = true;
-        assert_eq!(read_word_talk(&keep(&state)), Some(state));
-        let old = read_word_talk(r#"{"word":"brave","question":1}"#).unwrap();
-        assert_eq!(old.meaning, Meaning::Told);
-        assert_eq!(old.question, 1);
-        assert_eq!(read_word_talk(r#"{"question":1}"#), None);
-        assert_eq!(read_word_talk("oops"), None);
-    }
-
-    #[test]
-    fn the_recap_says_they_used_the_word_and_never_fixes_the_word_misheard() {
-        let mut state = told("brave");
-        let answers = ["At the dentist", "Yes a little", "My grandmother is brave", "My friend was brave on stage"];
-        state.used = vec![1, 2];
-        assert_eq!(went_well(&state, &answers)[0], "Used brave in your own sentence");
-        assert_eq!(went_well(&state, &answers).len(), 2);
-        state.used = vec![0];
-        assert_eq!(went_well(&state, &answers)[0], "Used brave in your answers");
-        state.used = Vec::new();
-        assert!(!went_well(&state, &answers)[0].contains("brave"));
-
-        let brave = day_word("brave").unwrap();
-        let fix = |said: &str, better: &str| Fix { said: said.into(), better: better.into() };
-        assert!(misheard_word(&fix("I was brief", "I was brave"), brave));
-        assert!(!misheard_word(&fix("I is brave", "I am brave"), brave));
-        assert!(!misheard_word(&fix("I go to school", "I went to school"), brave));
-    }
-
-    #[test]
-    fn sentences_are_cut_after_their_stops() {
-        assert_eq!(sentences_of("Hi Aarav! Today's word is brave. Ok?"), ["Hi Aarav!", "Today's word is brave.", "Ok?"]);
-        assert_eq!(sentences_of("Wow!! Nice"), ["Wow!!", "Nice"]);
-        assert!(sentences_of("  ").is_empty());
-    }
-
-    #[test]
-    fn answers_compare_without_case_punctuation_or_a_long_hum() {
-        assert_eq!(comparable("Hmmmm... I DON'T know!"), "hmm i dont know");
-        assert_eq!(comparable("Ummmmm"), "umm");
-        assert_eq!(comparable("It’s brave"), "its brave");
-    }
-}
+mod tests;

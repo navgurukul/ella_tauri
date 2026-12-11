@@ -432,23 +432,46 @@ the laptop alone the app says the laptop's own opening at once
 where nothing grew) each opened in 1.3-1.7 s and replied in 0.9-2.0 s, and
 each closed on its goodbye at the seventh or eighth answer.
 
-## Word of the day
+## Word builder
 
-Home's daily card, under Today's talk, as on Ella Mobile ("TODAY'S WORD ·
-2 MIN" over the word): a short, warm talk on one new word, Ella Mobile's
-`words.ts` rule for rule in [`words.rs`](src-tauri/src/words.rs), with its 45
-words in [`shared/words.json`](shared/words.json), fifteen for each pair of
-levels (A0–A1, A2–B1, B2–C1).
+Home's daily card, under Today's talk, as on Ella Mobile ("WORD BUILDER · 2
+MIN" over the word, the words it revises, and how far the learner is through
+their level's words): a short, warm talk on one new word, then up to three
+earlier ones again. Ella Mobile's `words.ts` and `word_cards.ts` rule for rule
+in [`words.rs`](src-tauri/src/words.rs) and
+[`word_cards.rs`](src-tauri/src/word_cards.rs), with Mobile's six lists of a
+hundred words, one for each level (A0 to C1), in
+[`shared/words.json`](shared/words.json). It was Word of the day; its talks
+keep that topic id.
 
-- **The talk.** Ella says hello and today's word, and asks whether the learner
-  knows what it means. Her next line says what it means, with an example
-  unless they knew it, and asks the first of the word's three questions; after
-  its answer she asks one short question of her own, then the other two, the
-  last for a sentence of their own, and ends on "Well done, Aarav! Try to use
-  brave today." About five answers. A learner who does not know gets an example
-  to follow, an answer she could not make out is asked again, and either a
-  second time she moves on. The last answer closes the talk, as a free talk's
-  last turn does, and the recap shows the word and what it means.
+- **The talk.** Ella says hello and today's word, gives its first clue and
+  asks what they think it means; a wrong guess, or none, gets the second clue
+  once. Her next line says what it means, with an example unless they knew it,
+  and asks the first of the word's three questions; after its answer she asks
+  one short question of her own, then the other two, the last for a sentence
+  of their own. A learner who does not know gets an example to follow, an
+  answer she could not make out is asked again, and either a second time she
+  moves on. A talk kept before words had clues goes on as it began, asking
+  whether they know the word.
+- **Revising.** After the last answer, when earlier words are due, the talk
+  goes on to them: "Now, two words from before. Do you remember busy? What
+  does it mean?" Each answer is judged as the new word's meaning is, and Ella
+  says what the word means, with an example and "We'll try it again tomorrow."
+  for one not known yet. A word joins these the day after its talk; not known
+  brings it back the next day, known in three days, and once it has been known
+  on two different days it is learned and comes back in seven. At most three a
+  day, the ones due longest first. The talk closes after the last of them
+  ("Great revising, Aarav!"), or after the new word when none is due. The card
+  in the talk shows the word being revised ("REVISE · 1 OF 2") over the row of
+  today's words.
+- **Progress.** Home's card, My words (a ring of the level's words learned and
+  being learned, and the words learned) and the recap's Today's words (new,
+  known, back tomorrow, and the level's bar with what this talk made learned)
+  all count from the word talks alone: each keeps its word, the words it
+  revised and what the learner made of each, on `sessions.word_talk`. A word a
+  level's list has since dropped stays the learner's once had, so progress
+  never drops when a list changes. Mobile's more words a day is not on the
+  laptop.
 - **The word.** Each learner goes through their list in order, a new word on
   each day they play it: the same word all day, a word they never answered
   waits for them, and after the last they start again with the one they had

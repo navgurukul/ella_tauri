@@ -140,7 +140,9 @@ export function HomeScreen({
               card needs a story from the proxy: offline, there is none. */}
           {(snapshot.word || snapshot.news) && (
             <div className="daily-row">
-              {snapshot.word && <DailyWordCard word={snapshot.word} disabled={busy} onStart={onWord} />}
+              {snapshot.word && (
+                <DailyWordCard word={snapshot.word} builder={snapshot.word_builder} disabled={busy} onStart={onWord} />
+              )}
               {snapshot.news && <DailyNewsCard news={snapshot.news} disabled={busy} onStart={onNews} />}
             </div>
           )}

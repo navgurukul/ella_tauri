@@ -566,6 +566,41 @@ button { font-family: inherit; }
 }
 .words-card__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .words-card__title { margin: 0; font-size: 19px; line-height: 22px; }
+/* My words: Word builder's level as a ring, and the words learned there. */
+.words-level { display: flex; align-items: center; gap: 18px; padding: 18px 20px; }
+.words-level__ring { flex: none; }
+.words-level__ring circle { fill: none; stroke-width: 9; stroke-linecap: round; }
+.words-level__track { stroke: #f4eefc; }
+.words-level__learning { stroke: #c8a5eb; }
+.words-level__learned { stroke: var(--violet); }
+.words-level__ring text { text-anchor: middle; }
+.words-level__count { font-size: 22px; fill: var(--ink); }
+.words-level__unit { font-size: 10px; font-weight: 700; fill: var(--ink-60); }
+.words-level__name { margin: 0; font-size: 11px; color: var(--ink-60); letter-spacing: 0.06em; }
+.words-level__title { margin: 4px 0 0; font-size: 20px; line-height: 1.2; }
+.words-level__line { margin: 4px 0 0; font-size: 14px; font-weight: 600; color: var(--ink-62); }
+.words-learned { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; padding: 0; list-style: none; }
+.words-learned__word {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px 0 6px;
+  border-radius: 999px;
+  background: #f4eefc;
+  font-size: 15px;
+  font-weight: 700;
+}
+.words-learned__tick {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--violet);
+}
+.words-learned__tick svg { fill: none; stroke: var(--white); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.words-learned__note { margin: 10px 0 12px; font-size: 14px; font-weight: 600; color: var(--ink-62); }
 .words-card__aside { font-size: 13px; font-weight: 600; color: var(--ink-60); }
 .words-said { margin: 6px 0 0; padding: 0; list-style: none; }
 .words-said__row {
@@ -1064,9 +1099,9 @@ button { font-family: inherit; }
   align-items: center;
   flex: none;
   width: 100%;
-  height: 68px;
+  min-height: 68px;
   margin-top: 12px;
-  padding: 0 22px;
+  padding: 12px 22px;
   border: none;
   border-radius: var(--r-tile);
   background: #ffe3ee;
@@ -1102,6 +1137,22 @@ button { font-family: inherit; }
   height: 84px;
 }
 .wordbook { display: block; width: 100%; height: 100%; }
+/* Word builder on Home's card: the words it revises after today's, and how
+   far the learner is through their level's words. */
+.daily-word__revise { font-size: 13px; font-weight: 700; color: #b00050; }
+.daily-word__progress { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.daily-word__progress .word-bar { width: 120px; background: rgba(255, 255, 255, 0.8); }
+.daily-word__count { font-size: 12px; font-weight: 700; color: var(--ink-62); white-space: nowrap; }
+.word-bar {
+  display: flex;
+  flex: none;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #f4eefc;
+}
+.word-bar__learned { background: var(--violet); }
+.word-bar__learning { background: #c8a5eb; }
 
 /* The day's cards side by side when there are two: Today's word, and News
    talk's card, in Ella Mobile's light green for the news. */
@@ -1128,9 +1179,9 @@ button { font-family: inherit; }
   align-items: center;
   flex: none;
   width: 100%;
-  height: 68px;
+  min-height: 68px;
   margin-top: 12px;
-  padding: 0 22px;
+  padding: 12px 22px;
   border: none;
   border-radius: var(--r-tile);
   background: #e7f4d6;
@@ -2182,6 +2233,25 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
   margin: auto 0;
   pointer-events: auto;
 }
+
+/* Word builder: the card, and under it while the talk revises, the row of
+   today's words, each marked by where the talk is with it. */
+.word-card-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; flex: none; max-width: 100%; }
+.today-words { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.today-words__item {
+  padding: 4px 12px;
+  border: 1.5px solid var(--ink-10);
+  border-radius: 999px;
+  background: var(--white);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-60);
+}
+.today-words__item.is-new { border-color: #ffb3cf; }
+.today-words__item.is-now { border-color: var(--violet); background: var(--violet); color: var(--white); }
+.today-words__item.is-done { color: var(--ink); }
+.today-words__item.is-knew { border-color: var(--lilac); background: var(--lilac); color: var(--violet-deep); }
+.today-words__item.is-again { border-color: var(--orange); background: var(--orange-soft); color: #a34d00; }
 
 /* Word of the day's card in its talk: the word on white, and a pink disc that
    has Ella say it, her wave on it while she does. */
@@ -3272,6 +3342,23 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
   text-wrap: balance;
 }
 .recap-word__try { margin: 16px 0 0; font-size: 18px; color: #c4005a; }
+/* Word builder's Today's words in the recap: the new word, those known and
+   those back tomorrow, and the level's bar. */
+.recap-today__summary { margin: 6px 0 0; font-size: 15px; font-weight: 600; color: var(--ink-70); }
+.recap-today__section { margin-top: 14px; }
+.recap-today__label { margin: 0; font-size: 11.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+.recap-today__section.is-new .recap-today__label { color: #b00050; }
+.recap-today__section.is-knew .recap-today__label { color: #6a2fa6; }
+.recap-today__section.is-again .recap-today__label { color: #a34d00; }
+.recap-today__list { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.recap-today__word { padding: 4px 12px; border-radius: 999px; background: var(--lilac); font-size: 15px; font-weight: 700; color: var(--violet-deep); }
+.is-new .recap-today__word { background: #ffe3ee; color: #b00050; }
+.is-again .recap-today__word { background: var(--orange-soft); color: #a34d00; }
+.recap-today__progress { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 18px; }
+.recap-today__progress .word-bar { width: 200px; }
+.recap-today__level { margin: 0; font-size: 13px; font-weight: 800; color: var(--ink-70); }
+.recap-today__added { color: var(--violet-deep); }
+.recap-today__count { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-60); }
 
 .recap-check { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
 
