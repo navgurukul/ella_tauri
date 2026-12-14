@@ -243,15 +243,18 @@ function Stop({
       {mine && (
         <>
           <circle cx={x} cy={y} r={r + 4} className="island-stop__track" />
-          <circle
-            cx={x}
-            cy={y}
-            r={r + 4}
-            className="island-stop__ring"
-            stroke={MAP.ella}
-            strokeDasharray={`${around * ring} ${around}`}
-            transform={`rotate(-90 ${x} ${y})`}
-          />
+          {/* A ring of no length would still draw its round end as a dot. */}
+          {ring > 0 && (
+            <circle
+              cx={x}
+              cy={y}
+              r={r + 4}
+              className="island-stop__ring"
+              stroke={MAP.ella}
+              strokeDasharray={`${around * ring} ${around}`}
+              transform={`rotate(-90 ${x} ${y})`}
+            />
+          )}
         </>
       )}
       <circle
