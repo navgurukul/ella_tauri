@@ -1460,26 +1460,81 @@ describe("Ella levels", () => {
     expect((await bridge.bootstrap()).standing?.placed).toBe(true);
   });
 
-  it("counts the tutorial done once the placement chat is over, and not when a learner signs back in", async () => {
+  it("counts the tutorial done when a placement chat places the learner, not when it is skipped", async () => {
     const sent = vi.spyOn(analytics, "event");
+    const tutorials = () => sent.mock.calls.filter(([name]) => name === "tutorial_complete");
     try {
       await reachPlacement("Riya");
       fireEvent.click(screen.getByRole("button", { name: "Skip" }));
       await screen.findByText("Namaste, Riya!");
-      expect(sent.mock.calls.filter(([name]) => name === "tutorial_complete")).toHaveLength(1);
-      cleanup();
+      expect(tutorials()).toHaveLength(0);
 
-      await bridge.logOut();
-      sent.mockClear();
-      render(<App />);
-      fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
-      fireEvent.click(screen.getByRole("button", { name: "Take me in" }));
-      await typePin("Riya");
+      // The chat taken later from the level map places her, and counts then.
+      fireEvent.click(screen.getByRole("button", { name: /my level: finding my voice/i }));
+      fireEvent.click(await screen.findByRole("button", { name: "Not sure? Find my level" }));
+      await typeAnswers(5);
+      fireEvent.click(await screen.findByRole("button", { name: /let’s go/i }));
       await screen.findByText("Namaste, Riya!");
-      expect(sent).toHaveBeenCalledWith("login", expect.anything());
-      expect(sent).not.toHaveBeenCalledWith("tutorial_complete");
+      expect(tutorials()).toHaveLength(1);
     } finally {
       sent.mockRestore();
+    }
+  });
+
+  it("counts the tutorial done once a new learner's placement chat is over", async () => {
+    const sent = vi.spyOn(analytics, "event");
+    try {
+      await reachPlacement("Aarav");
+      await typeAnswers(5);
+      fireEvent.click(await screen.findByRole("button", { name: /let’s go/i }));
+      await screen.findByText("Namaste, Aarav!");
+      expect(sent.mock.calls.filter(([name]) => name === "tutorial_complete")).toHaveLength(1);
+    } finally {
+      sent.mockRestore();
+    }
+  });
+
+  it("does not count the tutorial when a learner signs back in or is picked", async () => {
+    await saveLearner("Riya", 14);
+    await bridge.newProfile();
+    await saveLearner("Kavya", 15);
+    await bridge.logOut();
+    const sent = vi.spyOn(analytics, "event");
+    try {
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "Riya" }));
+      await typePin("Riya");
+      await screen.findByText("Namaste, Riya!");
+      fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
+      await screen.findByText("My profile");
+      fireEvent.click(screen.getByRole("button", { name: /switch learner/i }));
+      fireEvent.click(await screen.findByRole("button", { name: "Kavya" }));
+      await typePin("Kavya");
+      await screen.findByText("Namaste, Kavya!");
+      expect(sent).toHaveBeenCalledWith("login", expect.anything());
+      expect(sent.mock.calls.filter(([name]) => name === "tutorial_complete")).toHaveLength(0);
+    } finally {
+      sent.mockRestore();
+    }
+  });
+
+  it("reports the PIN gate as its own screen, and Home once the PIN is chosen", async () => {
+    const shown = vi.spyOn(analytics, "screen");
+    try {
+      // Log in on a laptop nobody has used: a name, then the PIN to choose.
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
+      fireEvent.change(screen.getByLabelText("Welcome back! What is your name?"), { target: { value: "Meera" } });
+      fireEvent.click(screen.getByRole("button", { name: "Take me in" }));
+      await screen.findByRole("heading", { name: "Choose your PIN, Meera" });
+      await waitFor(() => expect(shown).toHaveBeenLastCalledWith("pin_gate"));
+      expect(shown).not.toHaveBeenCalledWith("home");
+
+      await choosePin("Choose your PIN, Meera");
+      await screen.findByText("Namaste, Meera!");
+      await waitFor(() => expect(shown).toHaveBeenLastCalledWith("home"));
+    } finally {
+      shown.mockRestore();
     }
   });
 

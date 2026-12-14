@@ -58,10 +58,9 @@ export function OnboardingFlow({
   /** The placement's level has been read — possibly after the learner
    * skipped past the wait for it. */
   onPlacementRead: () => void;
-  /** Onboarding is over: `"placement"` when the placement found a level or
-   * was skipped, `"signed_in"` when a returning learner logged in or a
-   * learner was picked. */
-  onDone: (how: "placement" | "signed_in") => void;
+  /** Onboarding is over: the placement found a level or was skipped, or a
+   * returning learner logged in. */
+  onDone: () => void;
 }) {
   const [step, setStep] = useState<ObStep>(
     initialStep === "welcome-back" && profiles.length === 0 ? "welcome" : initialStep,
@@ -97,11 +96,11 @@ export function OnboardingFlow({
       next();
       return;
     }
-    if (await onSaveLearner(name, null, false)) onDone("signed_in");
+    if (await onSaveLearner(name, null, false)) onDone();
   }
 
   async function enter(learner: ProfileEntry, logIn: boolean, pin?: string) {
-    if (await (logIn ? onLogIn(pin) : onSwitchProfile(learner.id, pin))) onDone("signed_in");
+    if (await (logIn ? onLogIn(pin) : onSwitchProfile(learner.id, pin))) onDone();
   }
 
   /** A learner picked on the picker, or greeted on the welcome back: their
@@ -239,7 +238,7 @@ export function OnboardingFlow({
       )}
       {step === "miccheck" && <MicCheckStep onNext={next} />}
       {step === "placement" && (
-        <PlacementTalk greetName={greetName} onRead={onPlacementRead} onDone={() => onDone("placement")} />
+        <PlacementTalk greetName={greetName} onRead={onPlacementRead} onDone={onDone} />
       )}
 
       {error && <p className="ob__error inline-error">{error}</p>}

@@ -221,9 +221,27 @@ export default function App() {
     analytics.setProperties(learnerTraits(snapshot, build.current, osOf(navigator.userAgent)));
   }, [snapshot]);
   const shown = !gated && snapshot !== null;
+  // The screen the learner actually sees: a signed-in learner with no PIN
+  // sees the PIN gate, whatever screen is set behind it.
+  const onScreen =
+    screen !== "onboarding" && snapshot?.learner && !snapshot.learner.has_pin ? "pin_gate" : screen;
   useEffect(() => {
-    if (shown) analytics.screen(screen);
-  }, [screen, shown]);
+    if (shown) analytics.screen(onScreen);
+  }, [onScreen, shown]);
+  // The tutorial is done once a placement chat first reads the learner's
+  // level, as on Ella Mobile, wherever that chat ended: in onboarding, picked
+  // up from Home, or from the level map. Seen as the learner's standing
+  // turning placed; a learner already placed, or another one picked, is not.
+  const placedBefore = useRef<{ key: string; placed: boolean } | null>(null);
+  useEffect(() => {
+    const learner = snapshot?.learner;
+    const standing = snapshot?.standing;
+    if (!learner || !standing) return;
+    const key = learnerKey(snapshot);
+    const before = placedBefore.current;
+    if (before?.key === key && !before.placed && standing.placed) analytics.event("tutorial_complete");
+    placedBefore.current = { key, placed: standing.placed };
+  }, [snapshot]);
   /** The kind of the talk under way, for its end. */
   const talkKind = useRef<string>("talk");
   function talkStarted(kind: string, created: Session) {
@@ -385,14 +403,12 @@ export default function App() {
   }
 
   /**
-   * Onboarding is over. After the placement chat, which read a level or was
-   * skipped, it is the tutorial done; a returning learner who logged in or
-   * was picked has had theirs before. Either way Home comes next, and the
-   * backend's own figures come with it — the new level, and the streak and
-   * totals with the chat in them if it counted.
+   * The placement chat is over: it read a level, or it was skipped. Either way
+   * Home comes next, and the backend's own figures come with it — the new
+   * level, and the streak and totals with the chat in them if it counted.
+   * The tutorial is counted done where the learner's standing turns placed.
    */
-  function handlePlacementDone(how: "placement" | "signed_in") {
-    if (how === "placement") analytics.event("tutorial_complete");
+  function handlePlacementDone() {
     setScreen("home");
     void refreshSnapshot();
   }

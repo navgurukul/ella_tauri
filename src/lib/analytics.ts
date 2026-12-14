@@ -119,11 +119,12 @@ export class Analytics {
     if (stored.events.length >= FLUSH_AT) void this.flush();
   }
 
-  /** A screen, as GA4 shows a page: `screen_view` is Ella Mobile's name.
-   * `page_title` too, because Ella Desktop is a web stream: its "Page title
-   * and screen name" reports read `page_title`, not `screen_name`. */
+  /** A screen, as GA4 counts a page. Ella Desktop sends to a web stream,
+   * which takes `page_view` (Ella Mobile's `screen_view` is for app streams
+   * only), and its "Page title and screen name" report reads `page_title`.
+   * `page_location` is the screen as an address of the app's own. */
   screen(name: string): void {
-    this.event("screen_view", { screen_name: name, screen_class: name, page_title: name });
+    this.event("page_view", { page_title: name, page_location: `app://ella-desktop/${name}`, screen_name: name });
   }
 
   /** The user properties sent with every batch; a null one is unset. */

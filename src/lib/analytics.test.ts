@@ -59,7 +59,8 @@ describe("Analytics", () => {
     expect(end.params).toMatchObject({ turns: 7, short: "no", how: "done", engagement_time_msec: 1 });
     expect(end.params).not.toHaveProperty("missing");
     expect(typeof end.params.session_id).toBe("number");
-    expect(screen.params).toMatchObject({ screen_name: "home", page_title: "home" });
+    expect(screen.name).toBe("page_view");
+    expect(screen.params).toMatchObject({ page_title: "home", page_location: "app://ella-desktop/home" });
   });
 
   it("refuses names GA4 would not take", async () => {
