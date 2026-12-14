@@ -36,6 +36,7 @@ use crate::{
         safety,
         word_prompt::{self, Knowing, Reaction},
     },
+    islands,
     lesson::{self, LessonCadence, LessonPlan},
     placement_recheck,
     vocab,
@@ -302,6 +303,8 @@ pub struct AppService {
     profiles: Option<Profiles>,
     /// Wrong PINs typed, by learner id (`crate::pin`).
     pin_tries: pin::Tries,
+    /// Whether this laptop shows the island map (`islands::enabled`).
+    island_map: bool,
 }
 
 /// What a talk started while the learner owes the level check is refused
@@ -320,7 +323,16 @@ impl AppService {
             recheck_cutoff: placement_recheck::cutoff(),
             profiles: None,
             pin_tries: pin::Tries::default(),
+            island_map: islands::enabled(),
         }
+    }
+
+    /// The service with the island map shown or not, whatever the switch
+    /// says, for tests.
+    #[cfg(test)]
+    pub fn with_island_map(mut self, shown: bool) -> Self {
+        self.island_map = shown;
+        self
     }
 
     /// The service with every learner on the laptop to choose from, `database`
@@ -463,7 +475,14 @@ impl AppService {
         let mut talks_to_lesson = None;
         let mut words = None;
         let mut placement_recheck_due = false;
+        let mut path = None;
         if let Some(learner) = &learner {
+            if self.island_map {
+                path = self.island_path(learner).unwrap_or_else(|error| {
+                    eprintln!("[islands] could not work out the island path: {error}");
+                    None
+                });
+            }
             placement_recheck_due = self.recheck_due().map(|due| due.is_some()).unwrap_or_else(|error| {
                 eprintln!("[placement] could not tell whether a level check is owed: {error}");
                 false
@@ -515,8 +534,106 @@ impl AppService {
             word,
             words,
             placement_recheck_due,
+            path,
             engine_status: self.engine.status(),
         })
+    }
+
+    /// Where `learner` is on the island map (`islands::path`). Shown it for
+    /// the first time, they step onto the first island here; having crossed
+    /// one, onto the next, should it not be stepped onto yet.
+    fn island_path(&self, learner: &Learner) -> EllaResult<Option<islands::PathView>> {
+        let turns = self.database.spoken_turns()?;
+        let yours = vocab::yours_count(&turns, first_name(&learner.name));
+        let mut rows = self.database.islands()?;
+        if let Some((island, words)) = islands::to_step_onto(&rows, yours) {
+            self.database.enter_island(island, words)?;
+            rows = self.database.islands()?;
+        }
+        let Some((index, here)) = islands::here(&rows) else {
+            return Ok(None);
+        };
+        let talks = self.database.talks_since(here.entered_seq, islands::finished_only(index))?;
+        Ok(islands::path(&rows, yours, &talks, self.lesson_now_on_map()?, self.islands_offered()))
+    }
+
+    /// Where the learner is with Ella's lessons, as Home shows it: a lesson
+    /// ready only while she can teach it, as `lesson_now` offers it.
+    fn lesson_now_on_map(&self) -> EllaResult<islands::LessonNow> {
+        if !self.engine.teaches_lessons() {
+            return Ok(islands::LessonNow::default());
+        }
+        let (position, _) = self.placement()?;
+        let (plan, cadence) = self.lesson_state(&position)?;
+        Ok(islands::LessonNow {
+            ready: plan.is_some(),
+            talks_left: lesson::talks_to_lesson(plan.as_ref(), &cadence),
+        })
+    }
+
+    /// What the islands' goals can ask of the learner. News talk is not on
+    /// this build, so Word of the day stands in for it.
+    fn islands_offered(&self) -> islands::Offered {
+        islands::Offered { news: false }
+    }
+
+    /// Crosses the island the learner is on, should the talk `session_id`
+    /// that has just been assessed leave its path walked and every goal met
+    /// (`islands::crossing`). Asked after the assessment, which is what
+    /// counts a lesson taken. Any failure costs the crossing for now, never
+    /// the talk: the next talk that could cross tries again.
+    fn cross_island_after(&self, session_id: &str) {
+        if !self.island_map {
+            return;
+        }
+        if let Err(error) = self.try_cross_island(session_id) {
+            eprintln!("[islands] could not see whether the island is crossed: {error}");
+        }
+    }
+
+    fn try_cross_island(&self, session_id: &str) -> EllaResult<()> {
+        let Some(learner) = self.database.signed_in_learner()? else {
+            return Ok(());
+        };
+        if self.database.island_crossing(session_id)?.is_some() {
+            return Ok(());
+        }
+        let rows = self.database.islands()?;
+        // Before the map has been shown there is no island to cross.
+        let Some((index, here)) = islands::here(&rows) else {
+            return Ok(());
+        };
+        let talks = self.database.talks_since(here.entered_seq, islands::finished_only(index))?;
+        let offered = self.islands_offered();
+        // The words take reading every answer, so only for a talk that could be the one.
+        if !islands::walked_and_talked(&rows, &talks, offered) {
+            return Ok(());
+        }
+        let yours = vocab::yours_count(&self.database.spoken_turns()?, first_name(&learner.name));
+        if let Some(cross) = islands::crossing(&rows, yours, &talks, offered) {
+            self.database.cross_island(session_id, &cross)?;
+        }
+        Ok(())
+    }
+
+    /// The island the talk `session_id` crossed, for the recap's card; `None`
+    /// when it crossed none, and while the map is switched off.
+    pub fn island_crossing(&self, session_id: &str) -> EllaResult<Option<islands::Crossing>> {
+        if !self.island_map {
+            return Ok(None);
+        }
+        let Some((id, lap, stats)) = self.database.island_crossing(session_id)? else {
+            return Ok(None);
+        };
+        let Some(index) = islands::ISLANDS.iter().position(|island| island.id == id) else {
+            return Ok(None);
+        };
+        Ok(Some(islands::Crossing {
+            island: index,
+            name: islands::ISLANDS[index].name.to_owned(),
+            stats: islands::kept_stats(Some(&stats)),
+            lap,
+        }))
     }
 
     /// Today's word, for Home's daily card: the one the learner's word talk
@@ -2811,6 +2928,13 @@ impl AppService {
     /// Each assessment worked out is timed into the telemetry, as each turn
     /// is: see `AssessmentTrace`.
     pub fn assess_session_with(&self, session_id: &str, scored: &dyn Fn(&Assessment)) -> EllaResult<Assessment> {
+        let assessment = self.assess_now(session_id, scored)?;
+        // Once the talk is judged: that is what counts a lesson taken.
+        self.cross_island_after(session_id);
+        Ok(assessment)
+    }
+
+    fn assess_now(&self, session_id: &str, scored: &dyn Fn(&Assessment)) -> EllaResult<Assessment> {
         let learner = self
             .database
             .signed_in_learner()?
@@ -4414,6 +4538,7 @@ mod tests {
             "engine_status",
             "learner",
             "lesson",
+            "path",
             "placement_recheck_due",
             "profiles",
             "progress",
@@ -4431,6 +4556,7 @@ mod tests {
         assert_eq!(keys(&fresh), snapshot_keys, "no `learners` any more");
         assert_eq!(fresh["learner"], serde_json::Value::Null);
         assert_eq!(fresh["lesson"], serde_json::Value::Null);
+        assert_eq!(fresh["path"], serde_json::Value::Null, "signed out: no island map");
         assert_eq!(fresh["talks_to_lesson"], serde_json::Value::Null, "signed out: nothing to count down");
         assert_eq!(fresh["saved_learner"], serde_json::Value::Null);
         assert_eq!(fresh["placement_recheck_due"], false, "signed out: no level check owed");
@@ -5922,6 +6048,85 @@ mod curriculum_flow_tests {
         }
         service.complete_session(&session.id).unwrap();
         service.assess_session(&session.id).unwrap()
+    }
+
+    /// Ella's lesson, once she has one ready, answered to its goodbye and
+    /// assessed: a lesson taken.
+    fn take_lesson(service: &AppService) -> String {
+        let session = service.start_lesson().unwrap();
+        for _ in 1..=lesson_prompt::LESSON_GOODBYE_BY {
+            service.send_text_turn(&session.id, "I walked to school yesterday").unwrap();
+        }
+        service.assess_session(&session.id).unwrap();
+        session.id
+    }
+
+    #[test]
+    fn the_island_map_is_shown_only_where_it_is_switched_on() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let off = judged(Judge::new(&heard)).with_island_map(false);
+        assert!(off.bootstrap().unwrap().path.is_none());
+        assert!(off.database.islands().unwrap().is_empty(), "nobody steps onto an island unseen");
+
+        let on = judged(Judge::new(&heard)).with_island_map(true);
+        let path = on.bootstrap().unwrap().path.expect("the map, once switched on");
+        assert_eq!((path.island, path.walked, path.done), (0, 0, false));
+        assert_eq!(on.database.islands().unwrap().len(), 1, "on the first island");
+        on.bootstrap().unwrap();
+        assert_eq!(on.database.islands().unwrap().len(), 1, "seen again, where they were");
+    }
+
+    #[test]
+    fn lessons_walk_the_path_and_the_last_one_with_every_goal_met_crosses_the_island() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        place_at(&service, "A1", 1);
+        let path = || service.bootstrap().unwrap().path.unwrap();
+        assert_eq!(path().goals[0], islands::GoalView { kind: "words".into(), have: 0, need: 10 });
+
+        // Ten words of their own: each said aloud in two talks on two topics.
+        const WORDS: &str = "market train teacher school family cricket football mother brother garden kitchen village";
+        for topic in ["street-food", "booking-a-cab"] {
+            let session = service.start_session(topic).unwrap();
+            service.send_voice_turn(&session.id, vec![0; 32_000], 16_000, Some(WORDS.into())).unwrap();
+            service.complete_session(&session.id).unwrap();
+        }
+        let yours = vocab::yours_count(&service.database.spoken_turns().unwrap(), "Asha");
+        assert!(yours >= 10, "{yours} words of their own");
+        // A Word of the day, answered in: the island's other goal.
+        let word = service.start_word().unwrap();
+        service.send_text_turn(&word.id, "I do not know it").unwrap();
+        service.complete_session(&word.id).unwrap();
+        service.assess_session(&word.id).unwrap();
+        assert_eq!(path().goals[1], islands::GoalView { kind: "word".into(), have: 1, need: 1 });
+
+        let stops = islands::ISLANDS[0].stops;
+        let mut last = String::new();
+        for stop in 0..stops {
+            counted_talk(&service, "street-food");
+            assert_eq!((path().walked, path().part, path().ready), (stop, 1, false), "a part of the way");
+            counted_talk(&service, "a2-cricket");
+            assert_eq!((path().walked, path().part, path().ready), (stop, 2, true), "on the stop");
+            last = take_lesson(&service);
+            if stop + 1 < stops {
+                assert_eq!(path().walked, stop + 1, "the lesson clears the stop");
+                assert!(service.island_crossing(&last).unwrap().is_none());
+            }
+        }
+
+        let crossed = service.island_crossing(&last).unwrap().expect("the last lesson crosses Sri Lanka");
+        assert_eq!((crossed.island, crossed.name.as_str(), crossed.lap), (0, "Sri Lanka", None));
+        assert_eq!(crossed.stats.lessons, stops);
+        assert_eq!(crossed.stats.words, yours, "every word counts on the first island");
+        assert!(crossed.stats.talks > 2 * stops, "{:?}", crossed.stats);
+        // Asked again, the same; and the map has moved on to the Maldives.
+        service.assess_session(&last).unwrap();
+        assert_eq!(service.island_crossing(&last).unwrap(), Some(crossed.clone()));
+        let next = path();
+        assert_eq!((next.island, next.walked, next.part, next.ready), (1, 0, 0, false));
+        assert_eq!(next.islands[0].crossed.as_ref(), Some(&crossed.stats));
+        assert_eq!(next.goals[1], islands::GoalView { kind: "word".into(), have: 0, need: 2 }, "talks count afresh");
+        assert_eq!(next.goals[0].have, yours, "words still count from every talk");
     }
 
     #[test]

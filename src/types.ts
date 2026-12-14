@@ -223,7 +223,64 @@ export interface AppSnapshot {
   /** The learner's words, for Profile's "My words" card (`vocab.rs`). Null
    * when signed out. */
   words?: LearnerWords | null;
+  /** Where the learner is on the island map (`islands.rs`). Null or left out
+   * while the map is switched off, when signed out, and when it could not be
+   * worked out: Home then shows no island. */
+  path?: PathView | null;
   engine_status: EngineStatus;
+}
+
+/** One goal of the island the learner is on: `words` made their own, or
+ * talks of a mode (`word`, `news`) since they stepped on. */
+export interface GoalView {
+  kind: string;
+  have: number;
+  need: number;
+}
+
+/** What crossing an island took. */
+export interface IslandStats {
+  talks: number;
+  lessons: number;
+  words: number;
+  minutes: number;
+}
+
+/** An island as the map shows it. */
+export interface PathIsland {
+  name: string;
+  stops: number;
+  /** What crossing it took, once crossed. */
+  crossed?: IslandStats;
+  /** Passed by without being stepped onto. */
+  bypassed?: boolean;
+}
+
+/** Where the learner is on the island map, as Ella Mobile's `PathView`. */
+export interface PathView {
+  /** The island they are on, by its place on the route. */
+  island: number;
+  islands: PathIsland[];
+  /** Stops cleared on it. */
+  walked: number;
+  /** Talks towards Ella's next lesson, 0 to 2; 2 once it is ready. */
+  part: number;
+  /** Ella has a lesson ready: the learner stands on the next stop. */
+  ready: boolean;
+  goals: GoalView[];
+  /** Crossed, with nowhere further to go. */
+  done: boolean;
+  /** On Andaman, the lap they are on, from 1. */
+  lap?: number;
+}
+
+/** An island a talk crossed, for the recap's card. */
+export interface IslandCrossing extends IslandStats {
+  /** Its place on the route. */
+  island: number;
+  name: string;
+  /** On Andaman, the lap just finished. */
+  lap?: number;
 }
 
 /** A learner's words, as My words and Profile's card show them (`vocab.rs`). */
@@ -643,6 +700,10 @@ export interface EllaBridge {
   assessSession(sessionId: string, onScored?: (scored: Assessment) => void): Promise<Assessment>;
   /** Every level, lowest first, as it stands for the learner. */
   levels(): Promise<LevelView[]>;
+  /** The island a finished talk crossed, once its assessment is in; null when
+   * it crossed none, and while the island map is switched off. Tauri bridge
+   * only: the browser demo has no map. */
+  islandCrossing?(sessionId: string): Promise<IslandCrossing | null>;
   /** Start a talk partner's goal: a chore from the Rust catalog, played by its
    * character and scored by the backend. The session reads like any other. */
   startChore(choreId: string): Promise<Session>;

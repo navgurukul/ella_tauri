@@ -1,0 +1,168 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { IslandCrossedCard, IslandMapScreen, IslandStrip, islandStatsLine, stopState } from "./IslandMap";
+import { Sidebar } from "./Sidebar";
+import { DEFAULT_AVATAR } from "../lib/avatar";
+import { LOOKS, Trail } from "../lib/islandLook";
+import type { PathView } from "../types";
+
+/** The route as the backend sends it (`islands::ISLANDS`), in its order. */
+const ROUTE = [
+  "Sri Lanka",
+  "Maldives",
+  "Mauritius",
+  "Madagascar",
+  "Venice",
+  "Great Britain",
+  "Iceland",
+  "Greenland",
+  "Manhattan",
+  "Jamaica",
+  "Galápagos",
+  "Hawaii",
+  "New Zealand",
+  "Japan",
+  "Komodo",
+  "Singapore",
+  "Andaman",
+];
+
+function path(change: Partial<PathView> = {}): PathView {
+  return {
+    island: 0,
+    islands: ROUTE.map((name, index) => ({ name, stops: index < 2 ? 4 : 5 })),
+    walked: 1,
+    part: 1,
+    ready: false,
+    goals: [
+      { kind: "words", have: 4, need: 10 },
+      { kind: "word", have: 0, need: 1 },
+    ],
+    done: false,
+    ...change,
+  };
+}
+
+describe("the island map's looks", () => {
+  it("draws every island on the backend's route, each with a trail down its land", () => {
+    expect(LOOKS.map((look) => look.name)).toEqual(ROUTE);
+    for (const look of LOOKS) {
+      const trail = new Trail(look);
+      const seats = trail.seats(look, look.stopHeights.length);
+      expect(seats.length, look.name).toBe(look.stopHeights.length);
+      // Stops run down the trail, inside the island's box.
+      seats.forEach((seat, k) => {
+        const [x, y] = trail.at(seat);
+        expect(y, `${look.name} stop ${k}`).toBeCloseTo(look.stopHeights[k], 0);
+        expect(x).toBeGreaterThan(look.land[0]);
+        expect(x).toBeLessThan(look.land[2]);
+        if (k > 0) expect(seat).toBeGreaterThan(seats[k - 1]);
+      });
+      expect(trail.path()).toMatch(/^M195\.0 /);
+    }
+  });
+
+  it("spreads a different number of stops evenly between the board's first and last", () => {
+    const look = LOOKS[0];
+    const trail = new Trail(look);
+    const three = trail.seats(look, 3);
+    expect(three[0]).toBeCloseTo(trail.reach(look.stopHeights[0]));
+    expect(three[2]).toBeCloseTo(trail.reach(look.stopHeights[look.stopHeights.length - 1]));
+    expect(three[1]).toBeCloseTo((three[0] + three[2]) / 2);
+  });
+});
+
+describe("a stop on the trail", () => {
+  it("is the learner's while they walk towards it, Ella's once her lesson is ready", () => {
+    const walking = path({ walked: 1 });
+    expect([0, 1, 2, 3].map((k) => stopState(walking, 4, k))).toEqual(["cleared", "current", "ahead", "ahead"]);
+    expect(stopState(path({ walked: 1, ready: true }), 4, 1)).toBe("ready");
+  });
+
+  it("waits on the last stop once the path is walked, and is cleared once crossed", () => {
+    expect([0, 1, 2, 3].map((k) => stopState(path({ walked: 4 }), 4, k))).toEqual([
+      "cleared",
+      "cleared",
+      "cleared",
+      "waiting",
+    ]);
+    expect([0, 3].map((k) => stopState(path({ walked: 4, done: true }), 4, k))).toEqual(["cleared", "cleared"]);
+  });
+});
+
+describe("the island map on screen", () => {
+  it("Home's card names the island and its goals, and opens the map", () => {
+    const onOpen = vi.fn();
+    render(<IslandStrip path={path()} onOpen={onOpen} />);
+    expect(screen.getByText("Sri Lanka")).toBeTruthy();
+    expect(screen.getByText("Your words")).toBeTruthy();
+    expect(screen.getByText("4/10")).toBeTruthy();
+    expect(screen.getByLabelText("Stop 1 of 4 cleared")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open the map" }));
+    expect(onOpen).toHaveBeenCalled();
+  });
+
+  it("offers Ella's lesson once it is ready, and a talk until then", () => {
+    const onLesson = vi.fn();
+    const onTalk = vi.fn();
+    const props = { busy: false, onLesson, onTalk, onWord: vi.fn(), wordToday: true };
+    const { rerender } = render(<IslandMapScreen path={path()} {...props} />);
+    expect(screen.getByText("1 more talk")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Start talking" }));
+    expect(onTalk).toHaveBeenCalled();
+    // The Word of the day still to play moves its goal.
+    expect(screen.getByRole("button", { name: "Word of the day" })).toBeTruthy();
+
+    rerender(<IslandMapScreen path={path({ ready: true, part: 2 })} {...props} />);
+    expect(screen.getByText("Lesson ready")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Start the lesson" }));
+    expect(onLesson).toHaveBeenCalled();
+  });
+
+  it("lists every island, those crossed with what they took", () => {
+    const crossed = path({
+      island: 1,
+      islands: path().islands.map((island, index) =>
+        index === 0 ? { ...island, crossed: { talks: 6, lessons: 4, words: 12, minutes: 9 } } : island,
+      ),
+    });
+    render(<IslandMapScreen path={crossed} busy={false} onLesson={vi.fn()} onTalk={vi.fn()} onWord={vi.fn()} wordToday={false} />);
+    expect(screen.getByRole("heading", { name: "Maldives" })).toBeTruthy();
+    expect(screen.getByText("Crossed · 6 talks · 4 lessons · 12 words · 9 min")).toBeTruthy();
+    expect(screen.getByText("You are here")).toBeTruthy();
+    expect(screen.getAllByText("Ahead")).toHaveLength(15);
+  });
+
+  it("the recap says an island was crossed, or a lap of Andaman finished", () => {
+    const { rerender } = render(
+      <IslandCrossedCard crossing={{ island: 0, name: "Sri Lanka", talks: 1, lessons: 4, words: 10, minutes: 3 }} />,
+    );
+    expect(screen.getByText("Island crossed!")).toBeTruthy();
+    expect(screen.getByText("1 talk · 4 lessons · 10 words · 3 min")).toBeTruthy();
+    rerender(
+      <IslandCrossedCard crossing={{ island: 16, name: "Andaman", talks: 6, lessons: 5, words: 10, minutes: 3, lap: 2 }} />,
+    );
+    expect(screen.getByText("Lap complete!")).toBeTruthy();
+    expect(screen.getByText("Andaman · Lap 2")).toBeTruthy();
+  });
+
+  it("the sidebar shows the map only where it is switched on", () => {
+    const props = {
+      active: "home" as const,
+      learnerName: "Asha",
+      streakDays: 0,
+      avatar: DEFAULT_AVATAR,
+      onNavigate: vi.fn(),
+      onProfile: vi.fn(),
+    };
+    const { rerender } = render(<Sidebar {...props} />);
+    expect(screen.queryByRole("button", { name: "Island map" })).toBeNull();
+    rerender(<Sidebar {...props} islandMap />);
+    fireEvent.click(screen.getByRole("button", { name: "Island map" }));
+    expect(props.onNavigate).toHaveBeenCalledWith("islands");
+  });
+
+  it("puts stats in a line", () => {
+    expect(islandStatsLine({ talks: 1, lessons: 1, words: 1, minutes: 0 })).toBe("1 talk · 1 lesson · 1 word · 0 min");
+  });
+});

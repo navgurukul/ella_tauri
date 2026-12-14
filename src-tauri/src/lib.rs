@@ -7,6 +7,7 @@ pub mod domain;
 pub mod error;
 pub mod infrastructure;
 mod install;
+pub mod islands;
 pub mod lesson;
 mod ipc;
 mod machine;
@@ -249,6 +250,7 @@ pub fn run() {
             ipc::complete_session,
             ipc::assess_session,
             ipc::levels,
+            ipc::island_crossing,
             ipc::fit_page_zoom,
             ipc::record_update,
             ipc::send_analytics,

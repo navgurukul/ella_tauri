@@ -4,6 +4,7 @@ import { BadgeDisc } from "./Badges";
 import { PartnerFigure } from "./CastScreen";
 import { EllaMascot } from "./EllaMascot";
 import { FlameGlyph } from "./Sidebar";
+import { IslandCrossedCard } from "./IslandMap";
 import { bridge } from "../lib/bridge";
 import { levelTone } from "../lib/curriculum";
 import {
@@ -21,6 +22,7 @@ import type {
   CastId,
   ChoreRecap,
   Fix,
+  IslandCrossing,
   LearnerBadge,
   LearnerProgress,
   SessionSummary,
@@ -64,7 +66,12 @@ export function SummaryScreen({
   onDone,
   onTryAgain,
   onLevels,
+  crossing = null,
+  onIslands,
 }: {
+  /** The island this talk crossed, once the backend says so. */
+  crossing?: IslandCrossing | null;
+  onIslands?: () => void;
   summary: SessionSummary;
   /** Null until the backend has answered. */
   assessment: Assessment | null;
@@ -128,6 +135,8 @@ export function SummaryScreen({
             onLevels={onLevels}
           />
         )}
+
+        {crossing && <IslandCrossedCard crossing={crossing} onOpen={onIslands} />}
 
         <div className="recap__tiles" style={{ "--columns": columns } as CSSProperties}>
           {tiles.map((tile) => (

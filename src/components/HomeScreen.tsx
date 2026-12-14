@@ -3,6 +3,7 @@ import { EllaMascot } from "./EllaMascot";
 import { LevelCard } from "./LevelCard";
 import { FlameGlyph } from "./Sidebar";
 import { DailyWordCard } from "./WordOfTheDay";
+import { IslandStrip } from "./IslandMap";
 import {
   moreTalks,
   recommendedTopicId,
@@ -39,8 +40,11 @@ export function HomeScreen({
   onLevels,
   onAllTopics,
   onLevelCheck,
+  onIslands,
 }: {
   snapshot: AppSnapshot;
+  /** The island map, from its card on the rail, while it is switched on. */
+  onIslands?: () => void;
   busy: boolean;
   /** How Ella greets the learner, as on Ella Mobile: eager for the next talk,
    * or happy once they have finished one. */
@@ -160,6 +164,8 @@ export function HomeScreen({
 
         <aside className="rail">
           {snapshot.standing && <LevelCard standing={snapshot.standing} onOpen={onLevels} />}
+
+          {snapshot.path && onIslands && <IslandStrip path={snapshot.path} onOpen={onIslands} />}
 
           {unfinished && (
             <section className="card card--resume">

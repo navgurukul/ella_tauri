@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleCheck, LoaderCircle, X } from "lucide-react";
 import { CastScreen } from "./components/CastScreen";
 import { HomeScreen } from "./components/HomeScreen";
+import { IslandMapScreen } from "./components/IslandMap";
 import { LessonNudge } from "./components/LessonNudge";
 import { LevelsScreen } from "./components/LevelsScreen";
 import { MicRecheck, OnboardingFlow, PinChange, PinGate, type ObStep } from "./components/OnboardingFlow";
@@ -34,6 +35,7 @@ import type {
   BadgeStart,
   CastGoal,
   CastId,
+  IslandCrossing,
   LearnerProgress,
   Session,
   SessionSummary,
@@ -72,6 +74,7 @@ type Screen =
   | "cast"
   | "profile"
   | "levels"
+  | "islands"
   | "words"
   | "miccheck"
   | "pin"
@@ -84,6 +87,7 @@ const NAV_FOR: Partial<Record<Screen, NavKey | null>> = {
   home: "home",
   topics: "home",
   cast: "cast",
+  islands: "islands",
   profile: null,
   levels: null,
   words: null,
@@ -110,6 +114,8 @@ export default function App() {
   // lands, and a step or level it finished is still celebrated (`movedOn`).
   const [assessing, setAssessing] = useState<Assessing | null>(null);
   const [movedOn, setMovedOn] = useState<Assessment | null>(null);
+  /** The island a finished talk crossed, for its recap's card. */
+  const [crossed, setCrossed] = useState<{ sessionId: string; crossing: IslandCrossing } | null>(null);
   const [busy, setBusy] = useState(false);
   // A talk the learner picked while Ella's lesson is overdue, held while she
   // asks them to talk to her first: what they picked, and how to open it.
@@ -610,6 +616,13 @@ export default function App() {
       // Kept until something shows it: the summary, if it is still up, or
       // else the toast wherever the learner has gone.
       if (settled) {
+        // Crossing an island is decided once the talk is judged.
+        bridge
+          .islandCrossing?.(sessionId)
+          .then((crossing) => {
+            if (crossing && signIns.current === signIn) setCrossed({ sessionId, crossing });
+          })
+          .catch(() => undefined);
         analytics.event("talk_result", {
           talk_type: result.kind,
           level: levelCode(result.standing.level_number),
@@ -819,6 +832,7 @@ export default function App() {
           avatar={avatar}
           onNavigate={setScreen}
           onProfile={() => setScreen("profile")}
+          islandMap={Boolean(snapshot.path)}
         />
       )}
       <main className="stage">
@@ -834,6 +848,17 @@ export default function App() {
             onLevels={openLevels}
             onAllTopics={() => setScreen("topics")}
             onLevelCheck={() => openLevelCheck(true)}
+            onIslands={() => setScreen("islands")}
+          />
+        )}
+        {screen === "islands" && snapshot.path && (
+          <IslandMapScreen
+            path={snapshot.path}
+            busy={busy}
+            onLesson={() => void handleLesson()}
+            onTalk={() => throughEllaFirst(topicLabel(null), () => void handleStartTopic(null))}
+            onWord={() => void handleWord()}
+            wordToday={Boolean(snapshot.word)}
           />
         )}
         {screen === "topics" && (
@@ -952,6 +977,8 @@ export default function App() {
               throughEllaFirst(partnerName(chorePartner(choreId)) ?? "this talk", () => void handleStartChore(choreId))
             }
             onLevels={openLevels}
+            crossing={crossed?.sessionId === summary.session_id ? crossed.crossing : null}
+            onIslands={snapshot.path ? () => setScreen("islands") : undefined}
           />
         )}
       </main>

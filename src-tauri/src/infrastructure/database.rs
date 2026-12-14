@@ -9,6 +9,7 @@ use crate::{
         WinCondition,
     },
     error::{EllaError, EllaResult},
+    islands::{CrossNow, IslandRow, KindTalks},
     vocab::{self, SpokenTurn},
     lesson::LessonCadence,
     progress::SkillProgress,
@@ -239,6 +240,7 @@ fn migrate_connection(connection: &Connection) -> EllaResult<()> {
     add_words(connection)?;
     add_talk_reviews(connection)?;
     add_learner_pin(connection)?;
+    add_islands(connection)?;
     Ok(())
 }
 
@@ -883,6 +885,125 @@ impl Database {
         })
     }
 
+    /// The islands the learner has stepped onto (`crate::islands`), in the
+    /// order of their ids.
+    pub fn islands(&self) -> EllaResult<Vec<IslandRow>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT island, entered_seq, entered_words, crossed_at IS NOT NULL, stats, laps
+             FROM islands ORDER BY island",
+        )?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(IslandRow {
+                    island: row.get(0)?,
+                    entered_seq: row.get(1)?,
+                    entered_words: row.get(2)?,
+                    crossed: row.get(3)?,
+                    stats: row.get(4)?,
+                    laps: row.get(5)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// Steps the learner onto `island` from here on, with `words` theirs now;
+    /// nothing when they already have.
+    pub fn enter_island(&self, island: u32, words: u32) -> EllaResult<()> {
+        let connection = self.connection()?;
+        insert_island(&connection, island, words)
+    }
+
+    /// The learner's talks since the talk whose rowid is `seq`, by kind, for
+    /// the island they are on (`crate::islands::KindTalks`). A talk is spoken
+    /// in once they answered in it, typed or aloud. With `finished_only`, only
+    /// those finished.
+    pub fn talks_since(&self, seq: i64, finished_only: bool) -> EllaResult<Vec<KindTalks>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT kind, SUM(answers > 0), SUM(counted), COALESCE(SUM(ms), 0)
+             FROM (SELECT COALESCE(s.kind, 'talk') AS kind, s.counted AS counted,
+                     (SELECT COUNT(*) FROM messages m
+                      WHERE m.session_id = s.id AND m.speaker = 'learner') AS answers,
+                     (SELECT SUM(m.spoken_ms) FROM messages m
+                      WHERE m.session_id = s.id AND m.speaker = 'learner') AS ms
+                   FROM sessions s
+                   WHERE s.rowid > ?1 AND (?2 = 0 OR s.status = 'complete'))
+             GROUP BY kind",
+        )?;
+        let rows = statement
+            .query_map(params![seq, finished_only], |row| {
+                Ok(KindTalks {
+                    kind: row.get(0)?,
+                    spoken: row.get(1)?,
+                    counted: row.get(2)?,
+                    listening_ms: row.get::<_, i64>(3)?.max(0) as u64,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// Keeps the crossing talk `session_id` made (`crate::islands::crossing`),
+    /// all at once: the island crossed, or on Andaman a lap finished and the
+    /// next begun, the next island stepped onto, and the crossing kept with
+    /// the talk. False, keeping nothing, when it was already crossed, or the
+    /// lap already finished: the crossing was another talk's.
+    pub fn cross_island(&self, session_id: &str, cross: &CrossNow) -> EllaResult<bool> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let now = chrono::Utc::now().to_rfc3339();
+        let stats = serde_json::to_string(&cross.crossing.stats)
+            .map_err(|error| EllaError::Conflict(format!("could not keep the crossing: {error}")))?;
+        let changed = if cross.andaman {
+            // A lap is finished by a finished talk begun on it, once.
+            transaction.execute(
+                "UPDATE islands
+                 SET crossed_at = COALESCE(crossed_at, ?1),
+                     stats = COALESCE(stats, ?2),
+                     laps = laps + 1,
+                     entered_seq = (SELECT COALESCE(MAX(rowid), 0) FROM sessions),
+                     entered_words = ?3
+                 WHERE island = ?4 AND laps = ?5
+                   AND EXISTS (SELECT 1 FROM sessions WHERE id = ?6 AND status = 'complete'
+                               AND rowid > islands.entered_seq)",
+                params![now, stats, cross.yours, cross.island, cross.laps, session_id],
+            )?
+        } else {
+            transaction.execute(
+                "UPDATE islands SET crossed_at = ?1, stats = ?2 WHERE island = ?3 AND crossed_at IS NULL",
+                params![now, stats, cross.island],
+            )?
+        };
+        if changed != 1 {
+            return Ok(false);
+        }
+        if let Some(next) = cross.next {
+            insert_island(&transaction, next, cross.yours)?;
+        }
+        transaction.execute(
+            "INSERT OR IGNORE INTO island_crossings(session_id, island, lap, stats, crossed_at)
+             VALUES(?1, ?2, ?3, ?4, ?5)",
+            params![session_id, cross.island, cross.crossing.lap, stats, now],
+        )?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    /// The crossing talk `session_id` made, if any: the island's id, the lap
+    /// on Andaman, and what it took as JSON.
+    pub fn island_crossing(&self, session_id: &str) -> EllaResult<Option<(u32, Option<u32>, String)>> {
+        let connection = self.connection()?;
+        Ok(connection
+            .query_row(
+                "SELECT island, lap, stats FROM island_crossings WHERE session_id = ?1",
+                [session_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?)
+    }
+
     /// Talks done, as Ella Mobile's `talksDone` counts them for My words:
     /// completed sessions the learner said something in, the placement aside.
     /// Word of the day talks count, unlike the badges' finished talks.
@@ -1362,6 +1483,16 @@ fn learner_from_row(row: &Row<'_>) -> rusqlite::Result<Learner> {
     })
 }
 
+/// Steps the learner onto `island`, as `Database::enter_island` does.
+fn insert_island(connection: &Connection, island: u32, words: u32) -> EllaResult<()> {
+    connection.execute(
+        "INSERT OR IGNORE INTO islands(island, entered_seq, entered_words, entered_at)
+         VALUES(?1, (SELECT COALESCE(MAX(rowid), 0) FROM sessions), ?2, ?3)",
+        params![island, words, chrono::Utc::now().to_rfc3339()],
+    )?;
+    Ok(())
+}
+
 fn has_column(connection: &Connection, table: &str, column: &str) -> EllaResult<bool> {
     Ok(connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
@@ -1586,6 +1717,39 @@ fn add_learner_pin(connection: &Connection) -> EllaResult<()> {
     if !has_column(connection, "learner", "pin_hash")? {
         connection.execute("ALTER TABLE learner ADD COLUMN pin_hash TEXT", [])?;
     }
+    Ok(())
+}
+
+/// The island map (`crate::islands`), as Ella Mobile keeps it, one learner
+/// to a database:
+/// - `islands` is one row per island the learner has stepped onto: the
+///   newest talk then, by its `rowid` (`entered_seq`), the words theirs
+///   then, when it was crossed and what that took, and on Andaman the laps
+///   finished.
+/// - `island_crossings` is the crossing each talk made, by the talk, so the
+///   recap asked again shows the same one.
+///
+/// New tables, so v0.1.6 can still open the database. Nothing is written to
+/// them until the learner is shown the map.
+fn add_islands(connection: &Connection) -> EllaResult<()> {
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS islands (
+           island INTEGER PRIMARY KEY,
+           entered_seq INTEGER NOT NULL,
+           entered_words INTEGER NOT NULL,
+           entered_at TEXT NOT NULL,
+           crossed_at TEXT,
+           stats TEXT,
+           laps INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE TABLE IF NOT EXISTS island_crossings (
+           session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+           island INTEGER NOT NULL,
+           lap INTEGER,
+           stats TEXT NOT NULL,
+           crossed_at TEXT NOT NULL
+         );",
+    )?;
     Ok(())
 }
 
@@ -1822,6 +1986,15 @@ fn read_lesson_cadence(connection: &Connection) -> EllaResult<LessonCadence> {
         [&level],
         |row| row.get(0),
     )?;
+    // On Andaman, the island map's last island, the count of talks to the
+    // next lesson starts afresh on arrival and with each lap, as on Ella
+    // Mobile (`andamanLessonStart`).
+    let andaman: i64 = connection.query_row(
+        "SELECT COALESCE(MAX(entered_seq), 0) FROM islands WHERE island = ?1",
+        [crate::islands::ANDAMAN.id],
+        |row| row.get(0),
+    )?;
+    let last = last.max(andaman);
     let (talks, overdue): (u32, bool) = connection.query_row(
         "SELECT COUNT(*), COALESCE(MAX(lesson_ready), 0) FROM sessions
          WHERE rowid > ?1 AND counted = 1 AND COALESCE(kind, '') <> 'lesson'
@@ -2968,7 +3141,8 @@ mod tests {
                 .iter()
                 .filter(|line| !old_schema.contains(line))
                 .collect::<Vec<_>>();
-            assert_eq!(changed.len(), 6, "{changed:?}");
+            // Six, and the island map's two (`add_islands`).
+            assert_eq!(changed.len(), 8, "{changed:?}");
             assert!(
                 changed.iter().any(|line| line.contains("\"learner\"")
                     && line.contains(
@@ -2991,13 +3165,13 @@ mod tests {
                     && line.contains(", spoken_ms INTEGER, skill_used INTEGER")),
                 "{changed:?}"
             );
-            for table in ["skill_mastery", "talk_reviews", "talk_reviews_since"] {
+            for table in ["skill_mastery", "talk_reviews", "talk_reviews_since", "islands", "island_crossings"] {
                 assert!(
                     changed.iter().any(|line| line.contains(&format!("\"{table}\""))),
                     "{table}: {changed:?}"
                 );
             }
-            assert_eq!(fresh.len(), old_schema.len() + 3, "three tables added, none taken away");
+            assert_eq!(fresh.len(), old_schema.len() + 5, "five tables added, none taken away");
         }
         assert_eq!(database.learner().unwrap(), None);
         assert_eq!(database.signed_in_learner().unwrap(), None);
@@ -3073,16 +3247,16 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(
                 changed.len(),
-                6,
-                "the learner, sessions and messages grow, and three tables are new: {changed:?}"
+                8,
+                "the learner, sessions and messages grow, and five tables are new: {changed:?}"
             );
             assert!(changed.iter().any(|line| line.contains("\"learner\"")), "{changed:?}");
             assert!(changed.iter().any(|line| line.contains("\"sessions\"")), "{changed:?}");
             assert!(changed.iter().any(|line| line.contains("\"messages\"")), "{changed:?}");
-            for table in ["skill_mastery", "talk_reviews", "talk_reviews_since"] {
+            for table in ["skill_mastery", "talk_reviews", "talk_reviews_since", "islands", "island_crossings"] {
                 assert!(changed.iter().any(|line| line.contains(&format!("\"{table}\""))), "{table}: {changed:?}");
             }
-            assert_eq!(schema_after.len(), schema_before.len() + 3);
+            assert_eq!(schema_after.len(), schema_before.len() + 5);
             assert!(learner_is_pinned(&connection).unwrap());
             assert!(!has_table(&connection, "device_state").unwrap());
             assert_sound(&connection);
@@ -3568,6 +3742,86 @@ mod tests {
                 params![id, kind, level, assessment.to_string()],
             )
             .unwrap();
+    }
+
+    /// Marks a talk counted, as a successful one's assessment does.
+    fn counted_as(database: &Database, id: &str, kind: Option<&str>) {
+        database
+            .connection()
+            .unwrap()
+            .execute("UPDATE sessions SET kind = ?2, counted = 1 WHERE id = ?1", params![id, kind])
+            .unwrap();
+    }
+
+    #[test]
+    fn talks_since_an_island_began_are_counted_by_kind_and_a_crossing_is_kept_once() {
+        use crate::islands::{self, CrossNow, Crossing, IslandStats};
+        let database = Database::in_memory().unwrap();
+        save_asha(&database);
+        let before = talk(&database, "street-food", noon_utc(2026, 1, 10), 2, true);
+        counted_as(&database, &before, Some("lesson"));
+        database.enter_island(0, 0).unwrap();
+        database.enter_island(0, 9).unwrap();
+        let rows = database.islands().unwrap();
+        assert_eq!(rows.len(), 1, "stepped onto once");
+        assert_eq!((rows[0].entered_words, rows[0].crossed, rows[0].laps), (0, false, 0));
+
+        let lesson = talk(&database, "street-food", noon_utc(2026, 1, 11), 3, true);
+        counted_as(&database, &lesson, Some("lesson"));
+        let word = talk(&database, "word", noon_utc(2026, 1, 11), 1, true);
+        counted_as(&database, &word, Some("word"));
+        talk(&database, "street-food", noon_utc(2026, 1, 12), 0, true);
+        let open = talk(&database, "street-food", noon_utc(2026, 1, 12), 2, false);
+        let mut since = database.talks_since(rows[0].entered_seq, false).unwrap();
+        since.sort_by(|a, b| a.kind.cmp(&b.kind));
+        let summary: Vec<_> = since.iter().map(|t| (t.kind.as_str(), t.spoken, t.counted)).collect();
+        assert_eq!(summary, [("lesson", 1, 1), ("talk", 1, 0), ("word", 1, 1)], "the lesson before is not the island's");
+        let finished = database.talks_since(rows[0].entered_seq, true).unwrap();
+        assert!(finished.iter().all(|t| t.kind != "talk" || t.spoken == 0), "{finished:?}");
+
+        let cross = CrossNow {
+            crossing: Crossing {
+                island: 0,
+                name: "Sri Lanka".into(),
+                stats: IslandStats { talks: 2, lessons: 4, words: 10, minutes: 1 },
+                lap: None,
+            },
+            island: 0,
+            laps: 0,
+            andaman: false,
+            next: Some(1),
+            yours: 10,
+        };
+        assert!(database.cross_island(&lesson, &cross).unwrap());
+        assert!(!database.cross_island(&word, &cross).unwrap(), "crossed once, by the talk that did");
+        let rows = database.islands().unwrap();
+        assert!(rows[0].crossed);
+        assert_eq!((rows[1].island, rows[1].entered_words), (1, 10));
+        assert_eq!(islands::kept_stats(rows[0].stats.as_deref()), cross.crossing.stats);
+        assert_eq!(database.island_crossing(&lesson).unwrap().map(|(id, lap, _)| (id, lap)), Some((0, None)));
+        assert_eq!(database.island_crossing(&word).unwrap(), None);
+
+        // Andaman: a lap is finished by a finished talk begun on it, once,
+        // and Ella's count of talks to her next lesson starts again.
+        database.enter_island(islands::ANDAMAN.id, 200).unwrap();
+        let on_andaman = talk(&database, "street-food", noon_utc(2026, 1, 13), 3, true);
+        counted_as(&database, &on_andaman, None);
+        assert_eq!(database.lesson_cadence().unwrap().talks, 1, "only the talk since Andaman began");
+        let lap = CrossNow {
+            crossing: Crossing { lap: Some(1), ..cross.crossing.clone() },
+            island: islands::ANDAMAN.id,
+            laps: 0,
+            andaman: true,
+            next: None,
+            yours: 210,
+        };
+        assert!(!database.cross_island(&open, &lap).unwrap(), "an open talk finishes no lap");
+        assert!(database.cross_island(&on_andaman, &lap).unwrap());
+        assert!(!database.cross_island(&on_andaman, &lap).unwrap(), "nor the same lap twice");
+        let andaman = database.islands().unwrap().into_iter().find(|row| row.island == islands::ANDAMAN.id).unwrap();
+        assert_eq!((andaman.laps, andaman.entered_words, andaman.crossed), (1, 210, true));
+        assert_eq!(database.lesson_cadence().unwrap().talks, 0, "a new lap, a new count");
+        assert_eq!(database.island_crossing(&on_andaman).unwrap().map(|(id, lap, _)| (id, lap)), Some((16, Some(1))));
     }
 
     const CUTOFF: &str = "2026-02-01T00:00:00.000Z";
