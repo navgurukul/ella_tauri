@@ -42,6 +42,8 @@ fn safety_trie() -> &'static Trie {
         trie.set("i did order", Type::NONE);
         trie.set("see me next week", Type::NONE);
         trie.set("shop or not", Type::NONE);
+        // "Delhi" as speech-to-text often writes it ("I went to the Li").
+        trie.set("the li", Type::NONE);
         trie
     })
 }
@@ -199,6 +201,8 @@ mod tests {
         // these by design.
         assert!(flagged("f u c k you"));
         assert!(flagged("sh1t"));
+        // Beside a phrase let through as a mishearing, too.
+        assert!(flagged("f u c k you, I went to the Li"));
     }
 
     #[test]
@@ -266,6 +270,9 @@ mod tests {
             "Please see me next week.",
             "Shop or not?",
             "Should we shop or not?",
+            "the Li",
+            // A learner's answer, heard this way, refused as profanity.
+            "Yes, uh, I went uh, uh, from my, uh, home to the Li uh, via train itself.",
         ] {
             assert!(!flagged(line), "{line:?} should not be flagged");
             assert_eq!(censor(line), line, "{line:?} should remain unchanged");
