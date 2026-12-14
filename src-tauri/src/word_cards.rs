@@ -113,14 +113,16 @@ pub fn card_words(history: &[WordDay], today: &str) -> Vec<CardWord> {
         .map(|word| {
             let had_on = had[word];
             let days = answers.get(word);
-            let knew_days = days.map_or(0, |days| days.values().filter(|knew| **knew).count());
+            let knew_days = days.map_or(0, |days| days.values().filter(|knew| **knew == Some(true)).count());
             let last = days.and_then(|days| days.iter().next_back());
             let due = match last {
                 Some((last, _)) if last.as_str() < had_on => day_from(had_on, 1),
                 None => day_from(had_on, 1),
-                Some((last, false)) => day_from(last, NOT_YET_DAYS),
-                Some((last, true)) if knew_days >= LEARNED_DAYS => day_from(last, LEARNED_AFTER_DAYS),
-                Some((last, true)) => day_from(last, KNEW_DAYS),
+                // Answered, but nobody could judge it: the next day, after
+                // the words waiting longer.
+                Some((last, None | Some(false))) => day_from(last, NOT_YET_DAYS),
+                Some((last, Some(true))) if knew_days >= LEARNED_DAYS => day_from(last, LEARNED_AFTER_DAYS),
+                Some((last, Some(true))) => day_from(last, KNEW_DAYS),
             };
             CardWord { word: word.to_owned(), had: had_on.to_owned(), knew_days, due }
         })
@@ -128,26 +130,31 @@ pub fn card_words(history: &[WordDay], today: &str) -> Vec<CardWord> {
 }
 
 /// Each word's answers by the day they were given on, up to and including
-/// `today` (every day, without it): the latest talk of a day has the say.
-fn answers_by_day(history: &[WordDay], today: Option<&str>) -> HashMap<String, BTreeMap<String, bool>> {
-    let mut answers: HashMap<String, BTreeMap<String, bool>> = HashMap::new();
+/// `today` (every day, without it): the latest talk of a day that judged it
+/// has the say. `None` is an answer nobody could judge, kept only for a day
+/// with no judged one.
+fn answers_by_day(history: &[WordDay], today: Option<&str>) -> HashMap<String, BTreeMap<String, Option<bool>>> {
+    let mut answers: HashMap<String, BTreeMap<String, Option<bool>>> = HashMap::new();
     for WordDay { day, talk, .. } in history {
         if today.is_some_and(|today| day.as_str() > today) {
             continue;
         }
         for (word, knew) in &talk.cards {
-            answers.entry(word.clone()).or_default().insert(day.clone(), *knew);
+            answers.entry(word.clone()).or_default().insert(day.clone(), Some(*knew));
+        }
+        for word in &talk.unjudged {
+            answers.entry(word.clone()).or_default().entry(day.clone()).or_insert(None);
         }
     }
     answers
 }
 
-/// The words answered on `today`, in any of its talks.
+/// The words answered on `today`, in any of its talks, judged or not.
 fn answered_on<'a>(history: &'a [WordDay], today: &str) -> HashSet<&'a str> {
     history
         .iter()
         .filter(|talk| talk.day == today)
-        .flat_map(|talk| talk.talk.cards.keys().map(String::as_str))
+        .flat_map(|talk| talk.talk.cards.keys().chain(&talk.talk.unjudged).map(String::as_str))
         .collect()
 }
 
@@ -284,7 +291,12 @@ pub fn learned_words(history: &[WordDay], today: &str, level: &str) -> Vec<Strin
     let learned_on = |word: &str| -> String {
         answers
             .get(word)
-            .and_then(|days| days.iter().filter(|(_, knew)| **knew).map(|(day, _)| day.clone()).nth(LEARNED_DAYS - 1))
+            .and_then(|days| {
+                days.iter()
+                    .filter(|(_, knew)| **knew == Some(true))
+                    .map(|(day, _)| day.clone())
+                    .nth(LEARNED_DAYS - 1)
+            })
             .unwrap_or_default()
     };
     let mut learned: Vec<(String, String)> = card_words(history, today)
@@ -430,6 +442,57 @@ mod tests {
         assert_eq!(words_of(&due), ["yet"], "one left of today's three");
         let revise = revise_words(&history, "2026-12-10", "still");
         assert_eq!(revise, [ReviseWord { word: "yet".into(), had: "2026-12-03".into() }]);
+    }
+
+    #[test]
+    fn an_answer_nobody_judged_lets_the_other_words_have_their_turn() {
+        // Offline from the fourth day: every revise answer is thanked, not judged.
+        let unjudged = |id: &str, day: &str, word: &str, revised: &[&str]| {
+            let mut played = played(id, day, word, &[]);
+            for word in revised {
+                played.talk.revise.push(ReviseWord { word: (*word).into(), had: "2026-12-01".into() });
+                played.talk.unjudged.push((*word).into());
+            }
+            played.talk.revising = Some(revised.len());
+            played
+        };
+        let mut history = vec![
+            played("1", "2026-12-01", "already", &[]),
+            played("2", "2026-12-01", "ever", &[]),
+            played("3", "2026-12-01", "yet", &[]),
+            played("4", "2026-12-01", "just", &[]),
+            played("5", "2026-12-01", "still", &[]),
+        ];
+        let due = due_cards(&history, "2026-12-04", None);
+        assert_eq!(words_of(&due), ["already", "ever", "just"]);
+        history.push(unjudged("6", "2026-12-04", "since", &["already", "ever", "just"]));
+        assert!(due_cards(&history, "2026-12-04", None).is_empty(), "today's three are answered");
+        let next = due_cards(&history, "2026-12-05", None);
+        assert_eq!(words_of(&next)[..2], ["still", "yet"], "the words not yet revised come first");
+        let card = card_words(&history, "2026-12-05").into_iter().find(|card| card.word == "already").unwrap();
+        assert_eq!((card.knew_days, card.due.as_str()), (0, "2026-12-05"), "known on no day");
+        // A judged answer that day has the say over one nobody judged.
+        history.push(played("7", "2026-12-04", "since", &[("already", true)]));
+        let card = card_words(&history, "2026-12-05").into_iter().find(|card| card.word == "already").unwrap();
+        assert_eq!((card.knew_days, card.due.as_str()), (1, "2026-12-07"));
+    }
+
+    #[test]
+    fn a_learner_keeps_the_words_of_the_laptops_lists_before_word_builder() {
+        // An A2 learner who began on the old A2/B1 list, and an A0 learner on A0/A1's.
+        let history = vec![
+            played("1", "2026-11-01", "brave", &[]),
+            played("2", "2026-11-02", "patient", &[]),
+            played("3", "2026-11-03", "already", &[("brave", true), ("patient", true)]),
+            played("4", "2026-11-06", "ever", &[("brave", true), ("patient", true)]),
+        ];
+        assert_eq!(learned_words(&history, "2026-11-06", "A2"), ["brave", "patient"]);
+        assert_eq!(word_progress(&history, "2026-11-06", "A2").learned, 2);
+        let a0 = vec![played("1", "2026-11-01", "hungry", &[])];
+        assert!(level_words(&a0, "2026-11-01", "A0").contains("hungry"));
+        for word in ["borrow", "improve", "decide", "expensive"] {
+            assert!(words::left_words("B1").contains(&word), "{word}");
+        }
     }
 
     #[test]

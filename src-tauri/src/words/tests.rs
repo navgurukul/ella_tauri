@@ -71,7 +71,13 @@ fn the_words_that_left_a_level_are_those_not_back_in_its_list() {
     assert!(b1.contains(&"brave") && b1.contains(&"patient"));
     assert!(!left_words("A1").contains(&"brave"));
     assert!(left_words("C1").contains(&"resilient") && left_words("C1").contains(&"perspective"));
-    assert!(left_words("A0").is_empty());
+    // The laptop's own lists before Word builder count too: A0/A1's and A2/B1's.
+    assert!(left_words("A0").contains(&"hungry") && left_words("A2").contains(&"brave"));
+    assert!(left_words("B1").contains(&"borrow"));
+    // Never a word back in the level's list, nor one twice.
+    assert!(!left_words("A2").contains(&"already"));
+    let c1 = left_words("C1");
+    assert_eq!(c1.iter().collect::<HashSet<_>>().len(), c1.len());
 }
 
 #[test]
@@ -526,4 +532,94 @@ fn answers_compare_without_case_punctuation_or_a_long_hum() {
     assert_eq!(comparable("Hmmmm... I DON'T know!"), "hmm i dont know");
     assert_eq!(comparable("Ummmmm"), "umm");
     assert_eq!(comparable("It’s brave"), "its brave");
+}
+
+#[test]
+fn every_word_has_three_questions_the_last_for_a_sentence_and_a_meaning_that_names_it() {
+    // `went_well`, the END prompt and Ella's meaning lines rely on both.
+    for entry in lists().iter().flat_map(|list| &list.words).chain(&all().retired) {
+        let last = &entry.questions.last().unwrap().ask;
+        assert!(
+            last.starts_with("Say a sentence") || last.starts_with("Use ") || last.starts_with("Say how"),
+            "{}: {last}",
+            entry.word
+        );
+        assert!(entry.meaning.to_lowercase().contains(&entry.word.to_lowercase()), "{}: {}", entry.word, entry.meaning);
+    }
+}
+
+#[test]
+fn no_word_is_heard_in_another_lists_word() {
+    // A word that is a form of another's would count as using that one.
+    let all: Vec<&DayWord> = lists().iter().flat_map(|list| &list.words).collect();
+    for entry in &all {
+        let heard: Vec<&str> = all
+            .iter()
+            .filter(|other| other.word != entry.word && !other.word.contains(' ') && holds_word(&other.word, entry))
+            .map(|other| other.word.as_str())
+            .collect();
+        assert!(heard.is_empty(), "{} is heard in {heard:?}", entry.word);
+    }
+    assert!(!holds_word("explicitly", day_word("explicit").unwrap()));
+    assert!(holds_word("the basics", day_word("basic").unwrap()));
+}
+
+#[test]
+fn a_contraction_is_heard_as_the_words_it_stands_for() {
+    let holds = |said: &str, word: &str| holds_word(said, day_word(word).unwrap());
+    assert!(holds("I'm Asha.", "I"));
+    assert!(holds("She says I’m funny.", "I"));
+    assert!(holds("You're my friend", "you"));
+    assert!(holds("I've got a cat", "have"));
+    assert!(holds("It's my bag", "be"));
+    assert!(holds("I can't swim", "can"));
+    assert!(!holds("I'm Asha.", "you"));
+    assert_eq!(in_full("Won't you? I'm here, aren't we."), "will not you? i am here, are not we.");
+}
+
+#[test]
+fn i_dont_know_holding_the_word_is_not_knowing_unless_the_model_heard_it_used() {
+    let talk = told("I");
+    let (_, step) = after_answer(&talk, &answer("I don't know"));
+    assert!(matches!(step, WordMove::Again { unclear: false, .. }), "{step:?}");
+    let used = WordAnswer { used: Some(true), ..answer("I don't know") };
+    let (next, step) = after_answer(&talk, &used);
+    assert!(!matches!(step, WordMove::Again { .. }) && next.used == [0], "{step:?}");
+    // "No, I'm not sure." on the day of sure, as the model heard it.
+    let sure = WordAnswer { used: Some(true), ..answer("No, I'm not sure.") };
+    assert_eq!(after_answer(&told("sure"), &sure).0.used, [0]);
+}
+
+#[test]
+fn a_revise_answer_nobody_judged_is_kept_apart_and_reads_back() {
+    let (next, line, _) = after_revising(&revising(&["already", "ever"]), Knew::Said, "Asha");
+    assert!(line.starts_with("Thank you! Already means"), "{line}");
+    assert!(next.cards.is_empty());
+    assert_eq!(next.unjudged, ["already"]);
+    assert_eq!(read_word_talk(&keep(&next)).unwrap(), next);
+    assert!(!keep(&revising(&["already"])).contains("unjudged"));
+}
+
+#[test]
+fn a_fix_that_puts_a_word_of_the_talk_where_another_was_heard_is_dropped_but_a_small_words_is_kept() {
+    let fixes = |said: &str, better: &str| ella_prompts::notes::fixes_from(&[said], &[better.to_owned()], 3);
+    // "This is" heard as "These is", while revising this.
+    let misheard = fixes("These is a thing near me", "This is a thing near me");
+    assert_eq!(misheard.len(), 1, "fixes_from keeps it, so only this filter drops it");
+    assert!(misheard_in(&misheard[0], &revising(&["this"])));
+    assert!(!misheard_in(&misheard[0], &told("brave")));
+    // On the day of my, "Name is Asha" is the learner's own to fix.
+    let my = fixes("Name is Asha Rao", "My name is Asha Rao");
+    assert_eq!(my.len(), 1);
+    assert!(!misheard_in(&my[0], &told("my")));
+    let be = fixes("I happy today", "I am happy today");
+    assert_eq!(be.len(), 1);
+    assert!(!misheard_in(&be[0], &told("be")));
+}
+
+#[test]
+fn the_card_after_revising_names_todays_word() {
+    let talk = WordTalk { revising: Some(1), ..revising(&["already"]) };
+    assert_eq!(talk.shown().text, "already");
+    assert_eq!(talk.shown_today().text, "brave");
 }

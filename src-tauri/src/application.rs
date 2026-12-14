@@ -443,6 +443,12 @@ impl AppService {
         let saved = self.database.learner()?;
         let saved_learner = saved.as_ref().map(|(learner, _)| LearnerProfile::from(learner));
         let learner = saved.and_then(|(learner, signed_in)| signed_in.then_some(learner));
+        if learner.is_some() {
+            // A word talk left open on an earlier day is over: its revise
+            // answers count on the day it began, so it is never taken up again
+            // (Ella Mobile's `finishLeftOpen`).
+            self.database.finish_word_talks_before(&today(), &now())?;
+        }
         let (recent_sessions, progress, standing) = if learner.is_some() {
             (
                 self.database.recent_sessions(5)?,
@@ -559,19 +565,23 @@ impl AppService {
     }
 
     /// The recap's card of today's words for a word talk that revised earlier
-    /// ones (`word_cards::words_recap`), counted at the learner's level on the
-    /// day the talk began.
+    /// ones (`word_cards::words_recap`), counted at the level the talk began
+    /// at, on the day it began: a level changed by another talk meanwhile
+    /// does not move it.
     fn words_recap(&self, session_id: &str, talk: &WordTalk) -> EllaResult<Option<word_cards::WordsRecap>> {
         if talk.revise.is_empty() {
             return Ok(None);
         }
-        let (position, _) = self.placement()?;
+        let level = match self.database.session_curriculum(session_id)?.level_code {
+            Some(level) => level,
+            None => self.placement()?.0.level,
+        };
         let history = word_cards::word_days(self.database.word_history()?);
         let day = history
             .iter()
             .find(|past| past.id == session_id)
             .map_or_else(today, |past| past.day.clone());
-        Ok(word_cards::words_recap(talk, &history, &day, &position.level, session_id))
+        Ok(word_cards::words_recap(talk, &history, &day, &level, session_id))
     }
 
     /// Where a Word of the day talk is; `None` for any other talk.
@@ -2197,10 +2207,15 @@ impl AppService {
             trace.stage("llm:skipped", "learner turn flagged by the content filter");
             trace.note("flagged");
             (talk.clone(), safety::redirect_reply(Some(&talk.current_ask())))
-        } else if let Some(revised) = talk.revising_now().and_then(|revised| words::day_word(&revised.word)) {
+        } else if let Some(revised) = talk.revising_now() {
             // Revising an earlier word: whether they still know what it means
             // is judged as today's word's is, with no clues, and Ella's line
-            // on it is her own fixed one (Ella Mobile's `afterRevising`).
+            // on it is her own fixed one (Ella Mobile's `afterRevising`). One
+            // this build's lists do not have is not asked about: she moves on.
+            let Some(revised) = words::day_word(&revised.word) else {
+                let (next, line, _) = words::after_revising(&talk, Knew::Said, name);
+                return self.finish_word_turn(session, turn, clean, next, line, trace, None);
+            };
             let scripted = words::scripted_knowing(clean);
             let judged = (scripted != Knew::No)
                 .then(|| {
@@ -2243,8 +2258,10 @@ impl AppService {
             // know: whether she could make out the answer decides where the
             // talk goes.
             let step = talk.step();
+            // "I don't know" on the day of I holds the word: the model says
+            // whether it used it.
             let stuck = words::stuck_on(clean);
-            let reaction = (!stuck)
+            let reaction = (!stuck || words::holds_word(clean, entry))
                 .then(|| {
                     let messages = word_prompt::word_messages(
                         entry,
@@ -2648,7 +2665,8 @@ impl AppService {
                 }),
                 None => None,
             },
-            word: word.map(|talk| talk.shown()),
+            // Today's word, not the last one revised after it.
+            word: word.map(|talk| talk.shown_today()),
             // As on Ella Mobile, a placement chat has no words card.
             new_words: if placement {
                 None
@@ -3090,7 +3108,7 @@ impl AppService {
     /// only the cloud's model looks for (`TutorEngine::correct_online`), so
     /// the laptop's is left as ready for the next talk as it was. Never a fix
     /// that only puts the word where the app heard another
-    /// (`words::misheard_word`).
+    /// (`words::misheard_in`).
     fn assess_word(
         &self,
         session: &Session,
@@ -3149,10 +3167,9 @@ impl AppService {
         let Some(corrected) = self.engine.correct_online(&checked) else {
             return Ok(kept);
         };
-        let entry = talk.as_ref().map(WordTalk::entry);
         let mut fixes = notes::fixes_from(&checked, &corrected.lines, notes::MAX_FIXES)
             .into_iter()
-            .filter(|fix| !entry.is_some_and(|entry| words::misheard_word(fix, entry)));
+            .filter(|fix| !talk.as_ref().is_some_and(|talk| words::misheard_in(fix, talk)));
         let (fix, more_fixes) = (fixes.next(), fixes.collect());
         let notes = assessment
             .notes
@@ -8446,6 +8463,115 @@ mod word_talk_tests {
         let notes = service.assess_session(&session.id).unwrap().notes.unwrap();
         assert!(notes.checked);
         assert_eq!(notes.fix, None, "brief for brave is the app mishearing, not the learner's mistake");
+    }
+
+    /// Puts the learner at `level`, the way a placement's assessment does.
+    fn place_at(service: &AppService, level: &str) {
+        let session = service.start_placement().unwrap();
+        service.complete_session(&session.id).unwrap();
+        service
+            .database
+            .commit_assessment(&session.id, |_| {
+                Ok(crate::infrastructure::database::AssessmentWrite {
+                    skills: Vec::new(),
+                    position: Some(Position::new(level, 1)),
+                    placed: true,
+                    assessment: "null".into(),
+                    counted: false,
+                })
+            })
+            .unwrap();
+    }
+
+    /// Yesterday's talk on already, played to the end: today's talk revises it.
+    fn played_yesterday(service: &AppService) -> String {
+        let first = service.start_word().unwrap();
+        for answer in ["It means before now", "I have already had my tea", "My mother", "The bus has already gone"] {
+            reply(service, &first.id, answer);
+        }
+        service.database.backdate(&first.id, 1).unwrap();
+        first.id
+    }
+
+    /// Today's talk on ever, up to the first word to revise.
+    fn up_to_revising(service: &AppService) -> Session {
+        let session = service.start_word().unwrap();
+        for answer in ["Any time", "No I have not been to Delhi", "Yes he has", "Have you ever seen snow"] {
+            reply(service, &session.id, answer);
+        }
+        session
+    }
+
+    #[test]
+    fn i_dont_know_on_the_day_of_i_is_not_knowing_without_the_model() {
+        let service = demo();
+        place_at(&service, "A0");
+        let session = service.start_word().unwrap();
+        assert_eq!(session.word.as_ref().unwrap().text, "I");
+        reply(&service, &session.id, "It means me");
+        let stuck = reply(&service, &session.id, "I don't know");
+        assert!(said(&stuck).starts_with("For example: "), "{}", said(&stuck));
+        assert!(service.word_talk_of(&session.id).unwrap().unwrap().used.is_empty());
+    }
+
+    #[test]
+    fn without_the_cloud_a_revised_word_is_kept_as_answered_but_not_known() {
+        let service = demo();
+        played_yesterday(&service);
+        let session = up_to_revising(&service);
+        let revised = reply(&service, &session.id, "It means before now");
+        assert!(said(&revised).starts_with("Thank you! Already means"), "{}", said(&revised));
+        let kept = service.word_talk_of(&session.id).unwrap().unwrap();
+        assert!(kept.cards.is_empty());
+        assert_eq!(kept.unjudged, ["already"]);
+        let summary = revised.session_summary.unwrap();
+        // The recap's word is today's, not the last one revised.
+        assert_eq!(summary.word.unwrap().text, "ever");
+        let recap = summary.words_recap.unwrap();
+        assert!(recap.knew.is_empty() && recap.again.is_empty());
+    }
+
+    #[test]
+    fn a_word_talk_is_counted_at_the_level_it_began_at() {
+        let service = demo();
+        played_yesterday(&service);
+        let session = up_to_revising(&service);
+        // Another talk moves the learner on before this one ends.
+        place_at(&service, "B1");
+        let recap = reply(&service, &session.id, "I don't know").session_summary.unwrap().words_recap.unwrap();
+        assert_eq!(recap.level_name, ella_prompts::curriculum::level_name("A2"));
+        assert_eq!((recap.progress.learning, recap.progress.of), (2, 100));
+    }
+
+    #[test]
+    fn a_word_talk_left_open_is_closed_the_next_day_and_never_taken_up_again() {
+        let service = demo();
+        let left = service.start_word().unwrap();
+        reply(&service, &left.id, "It means before now");
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active");
+        service.bootstrap().unwrap();
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active", "the same day it waits");
+        service.database.backdate(&left.id, 1).unwrap();
+        let home = service.bootstrap().unwrap();
+        assert_eq!(service.get_session(&left.id).unwrap().status, "complete");
+        assert!(home.recent_sessions.iter().all(|session| session.status != "active"));
+    }
+
+    #[test]
+    fn a_revised_word_no_list_has_is_passed_over_without_asking_the_cloud() {
+        // No answer in time to anything the setup asks.
+        let (service, asked) = cloud(vec![None; 20], None);
+        played_yesterday(&service);
+        let session = up_to_revising(&service);
+        let mut talk = service.word_talk_of(&session.id).unwrap().unwrap();
+        talk.revise.insert(0, words::ReviseWord { word: "gone from the lists".into(), had: "2026-12-01".into() });
+        service.database.set_word_talk(&session.id, &words::keep(&talk)).unwrap();
+        let before = asked.lock().unwrap().len();
+        let next = reply(&service, &session.id, "Something");
+        assert_eq!(asked.lock().unwrap().len(), before, "no cloud call for it");
+        assert!(said(&next).contains("Last one: already."), "{}", said(&next));
+        let kept = service.word_talk_of(&session.id).unwrap().unwrap();
+        assert_eq!(kept.revising, Some(1));
     }
 }
 
