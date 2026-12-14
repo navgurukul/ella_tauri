@@ -221,6 +221,11 @@ pub struct WordTalk {
     /// could not judge, as without the model, is left out, so it comes back.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub cards: BTreeMap<String, bool>,
+    /// The earlier words revised in this talk whose answer nobody could judge,
+    /// as without the cloud: in neither of `cards`, but answered, so the word
+    /// waits its turn again rather than coming back first every day.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unjudged: Vec<String>,
     /// The earlier words this talk revises after today's word, at most
     /// three, fixed as the talk opens (`word_cards::revise_words`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -373,15 +378,50 @@ pub fn day_word(word: &str) -> Option<&'static DayWord> {
         .find(|entry| entry.word == word)
 }
 
-/// The words that left the list for `level` and are not back in it.
+/// The laptop's own Word of the day lists before Word builder, three of
+/// fifteen, each for a pair of levels. A learner may have had any of them,
+/// and Ella Mobile's `left` names only the words its own lists dropped.
+const DESKTOP_BEFORE: &[(&[&str], &[&str])] = &[
+    (
+        &["A0", "A1"],
+        &[
+            "happy", "hungry", "tired", "favourite", "busy", "early", "cold", "cook", "clean", "noisy", "healthy",
+            "help", "delicious", "careful", "late",
+        ],
+    ),
+    (
+        &["A2", "B1"],
+        &[
+            "brave", "patient", "crowded", "celebrate", "borrow", "proud", "nervous", "comfortable", "improve",
+            "decide", "expensive", "habit", "surprise", "advice", "confident",
+        ],
+    ),
+    (
+        &["B2", "C1"],
+        &[
+            "resilient", "nostalgic", "meticulous", "persuade", "compromise", "ambitious", "procrastinate",
+            "inevitable", "empathy", "versatile", "candid", "thrive", "setback", "perspective", "hectic",
+        ],
+    ),
+];
+
+/// The words that left the list for `level` and are not back in it: Ella
+/// Mobile's, and the laptop's own from before Word builder (`DESKTOP_BEFORE`).
 pub fn left_words(level: &str) -> Vec<&'static str> {
     let list: HashSet<&str> = words_for(level).iter().map(|entry| entry.word.as_str()).collect();
+    let mut seen = HashSet::new();
     all()
         .left
         .iter()
         .filter(|left| left.levels.iter().any(|known| known == level))
         .flat_map(|left| left.words.iter().map(String::as_str))
-        .filter(|word| !list.contains(word))
+        .chain(
+            DESKTOP_BEFORE
+                .iter()
+                .filter(|(levels, _)| levels.contains(&level))
+                .flat_map(|(_, words)| words.iter().copied()),
+        )
+        .filter(|word| !list.contains(word) && seen.insert(*word))
         .collect()
 }
 
@@ -424,6 +464,7 @@ pub fn fresh_talk(entry: &DayWord) -> WordTalk {
         done: false,
         used: Vec::new(),
         cards: BTreeMap::new(),
+        unjudged: Vec::new(),
         revise: Vec::new(),
         revising: None,
         revise_explain: false,
@@ -464,17 +505,10 @@ impl WordTalk {
     /// Ella revises, the word she is asking about, with where she is in them
     /// and the row of today's words under it.
     pub fn shown(&self) -> WordShown {
-        let today = self.today_row();
         let Some(at) = self.revising.filter(|_| !self.revise.is_empty()) else {
-            let entry = self.entry();
-            return WordShown {
-                text: entry.word.clone(),
-                meaning: entry.meaning.clone(),
-                forms: forms_of(entry),
-                revising: None,
-                today,
-            };
+            return self.shown_today();
         };
+        let today = self.today_row();
         // Revising: the card shows the word asked about, and stays on the
         // last once they are all answered.
         let at = at.min(self.revise.len() - 1);
@@ -486,6 +520,19 @@ impl WordTalk {
             forms: entry.map(forms_of).unwrap_or_else(|| vec![comparable(&shown.word)]),
             revising: Some(WordRevising { at: at + 1, of: self.revise.len(), had: shown.had.clone() }),
             today,
+        }
+    }
+
+    /// Today's new word on the card, whatever the talk revised after it: what
+    /// its recap names as the word to use today.
+    pub fn shown_today(&self) -> WordShown {
+        let entry = self.entry();
+        WordShown {
+            text: entry.word.clone(),
+            meaning: entry.meaning.clone(),
+            forms: forms_of(entry),
+            revising: None,
+            today: self.today_row(),
         }
     }
 
@@ -665,9 +712,11 @@ pub fn after_answer(talk: &WordTalk, answer: &WordAnswer) -> (WordTalk, WordMove
         return (talk.clone(), WordMove::End { missed: false, now: false, used: None });
     }
     // One that holds the word was made out, whatever the model said; and it
-    // is no "I don't know", though it says one: "No, I'm not sure." uses sure.
+    // is no "I don't know", though it says one, when the model heard it use
+    // the word: "No, I'm not sure." uses sure. Without its word on it, "I
+    // don't know" on the day of I is still not knowing.
     let holds = holds_word(&answer.said, entry);
-    let stuck = stuck_on(&answer.said) && !holds;
+    let stuck = stuck_on(&answer.said) && (!holds || answer.used != Some(true));
     let unclear = answer.unclear && !stuck && !holds;
     let missed = stuck || unclear;
     // One of the word's questions gets a second try; one of her own does not.
@@ -764,7 +813,8 @@ pub fn move_line(step: &WordMove, reaction: &str, entry: &DayWord, name: &str) -
 /// Known or close is kept as known; wrong, not known or not made out, as not
 /// yet. A first bare yes is asked to say what it means; a second is taken for
 /// not knowing. An answer Ella could not judge, as without the model, is
-/// thanked and told, and kept as neither, so the word comes back.
+/// thanked and told, and kept as neither, in `unjudged`: the word comes back,
+/// after the others waiting.
 pub fn after_revising(talk: &WordTalk, knew: Knew, name: &str) -> (WordTalk, String, bool) {
     let at = talk.revising.unwrap_or(0);
     let current = talk.revise.get(at);
@@ -790,10 +840,15 @@ pub fn after_revising(talk: &WordTalk, knew: Knew, name: &str) -> (WordTalk, Str
         (Some(entry), _) => sentences(&[verdict.revise_lead(), &entry.meaning]),
     };
     let mut cards = talk.cards.clone();
-    if let (Some(known), Some(current)) = (known, current) {
-        cards.insert(current.word.clone(), known);
+    let mut unjudged = talk.unjudged.clone();
+    match (known, current) {
+        (Some(known), Some(current)) => {
+            cards.insert(current.word.clone(), known);
+        }
+        (None, Some(current)) if !unjudged.contains(&current.word) => unjudged.push(current.word.clone()),
+        _ => {}
     }
-    let moved = WordTalk { cards, revising: Some(at + 1), revise_explain: false, ..talk.clone() };
+    let moved = WordTalk { cards, unjudged, revising: Some(at + 1), revise_explain: false, ..talk.clone() };
     if let Some(next) = talk.revise.get(at + 1) {
         let lead = if at + 1 == talk.revise.len() - 1 {
             format!("Last one: {}.", next.word)
@@ -851,9 +906,21 @@ pub fn went_well(talk: &WordTalk, answers: &[&str]) -> Vec<String> {
 }
 
 /// Whether `fix` only puts the word where the app heard another, as when it
-/// wrote brief for brave: that is never the learner's mistake to fix.
+/// wrote brief for brave: that is never the learner's mistake to fix. Not
+/// for a small word a grammar fix adds or swaps in (my, I, be, on, could):
+/// "Name is Asha" to "My name is Asha" is the learner's.
 pub fn misheard_word(fix: &Fix, entry: &DayWord) -> bool {
-    holds_word(&fix.better, entry) && !holds_word(&fix.said, entry)
+    !ella_prompts::notes::is_small_word(&comparable(&entry.word))
+        && holds_word(&fix.better, entry)
+        && !holds_word(&fix.said, entry)
+}
+
+/// Whether `fix` only puts today's word, or one `talk` revised, where the app
+/// heard another (`misheard_word`).
+pub fn misheard_in(fix: &Fix, talk: &WordTalk) -> bool {
+    std::iter::once(talk.entry())
+        .chain(talk.revise.iter().filter_map(|revised| day_word(&revised.word)))
+        .any(|entry| misheard_word(fix, entry))
 }
 
 /// Whether `said` says the learner does not know, and no more.
@@ -898,17 +965,52 @@ const STUCK_ALONE: &[&str] = &[
 /// Whether `said` holds the word in one of its everyday forms: brave, braver,
 /// bravely; happy, happier, happily; decide, decided, deciding; and any the
 /// entry lists of its own. A phrase, "thank you", is heard as its words in a row.
+/// "I'm" and "you're" are heard as I and you, too: a contraction is said in
+/// full as well as written.
 pub fn holds_word(said: &str, entry: &DayWord) -> bool {
-    let heard = comparable(said);
-    let text = format!(" {heard} ");
-    let words: HashSet<&str> = heard.split(' ').collect();
-    forms_of(entry).iter().any(|form| {
-        if form.contains(' ') {
-            text.contains(&format!(" {form} "))
-        } else {
-            words.contains(form.as_str())
-        }
+    let forms = forms_of(entry);
+    [comparable(said), comparable(&in_full(said))].iter().any(|heard| {
+        let text = format!(" {heard} ");
+        let words: HashSet<&str> = heard.split(' ').collect();
+        forms.iter().any(|form| {
+            if form.contains(' ') {
+                text.contains(&format!(" {form} "))
+            } else {
+                words.contains(form.as_str())
+            }
+        })
     })
+}
+
+/// `said` with its everyday contractions said in full: "I'm" as "I am",
+/// "can't" as "can not", "won't" as "will not", "you're" as "you are".
+fn in_full(said: &str) -> String {
+    const ENDINGS: &[(&str, &str)] = &[
+        ("n't", " not"), ("'m", " am"), ("'re", " are"), ("'ve", " have"), ("'ll", " will"), ("'d", " would"),
+        ("'s", " is"),
+    ];
+    said.replace(['\u{2019}', '\u{2018}'], "'")
+        .split(' ')
+        .map(|word| {
+            // The word without the stops after it, which stay where they were.
+            let bare = word.trim_end_matches(|character: char| !character.is_alphanumeric());
+            let (bare, after) = word.split_at(bare.len());
+            let lower = bare.to_lowercase();
+            let full = match lower.as_str() {
+                "can't" => Some("can not".to_owned()),
+                "won't" => Some("will not".to_owned()),
+                "shan't" => Some("shall not".to_owned()),
+                _ => ENDINGS.iter().find_map(|(ending, full)| {
+                    lower
+                        .strip_suffix(ending)
+                        .filter(|stem| !stem.is_empty())
+                        .map(|stem| format!("{stem}{full}"))
+                }),
+            };
+            full.map_or_else(|| word.to_owned(), |full| format!("{full}{after}"))
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// What the endings below make of a word that is another word, never it in
@@ -1046,6 +1148,17 @@ pub fn read_word_talk(kept: &str) -> Option<WordTalk> {
             })
             .unwrap_or_default(),
         cards,
+        unjudged: value
+            .get("unjudged")
+            .and_then(Value::as_array)
+            .map(|words| {
+                words.iter()
+                    .filter_map(Value::as_str)
+                    .filter(|word| !word.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
         revise_explain: revising.is_some() && flag("reviseExplain"),
         revise,
         revising,

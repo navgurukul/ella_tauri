@@ -180,23 +180,29 @@ export function LevelCard({ builder }: { builder: WordBuilder }) {
     >
       <svg className="words-level__ring" viewBox="0 0 80 80" width="80" height="80" aria-hidden="true">
         <circle className="words-level__track" cx="40" cy="40" r={radius} />
-        <circle
-          className="words-level__learning"
-          cx="40"
-          cy="40"
-          r={radius}
-          transform="rotate(-90 40 40)"
-          strokeDasharray={`${around * learningPart} ${around}`}
-          strokeDashoffset={-around * learnedPart}
-        />
-        <circle
-          className="words-level__learned"
-          cx="40"
-          cy="40"
-          r={radius}
-          transform="rotate(-90 40 40)"
-          strokeDasharray={`${around * learnedPart} ${around}`}
-        />
+        {/* A part of nothing is not drawn: with round caps, a dash of no
+            length is painted as a dot. */}
+        {learningPart > 0 && (
+          <circle
+            className="words-level__learning"
+            cx="40"
+            cy="40"
+            r={radius}
+            transform="rotate(-90 40 40)"
+            strokeDasharray={`${around * learningPart} ${around}`}
+            strokeDashoffset={-around * learnedPart}
+          />
+        )}
+        {learnedPart > 0 && (
+          <circle
+            className="words-level__learned"
+            cx="40"
+            cy="40"
+            r={radius}
+            transform="rotate(-90 40 40)"
+            strokeDasharray={`${around * learnedPart} ${around}`}
+          />
+        )}
         <text className="display words-level__count" x="40" y="42">
           {count}
         </text>

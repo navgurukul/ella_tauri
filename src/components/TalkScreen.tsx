@@ -9,7 +9,7 @@ import {
 import { PartnerFigure } from "./CastScreen";
 import { MicGlyph } from "./HomeScreen";
 import { NewsCard } from "./NewsTalk";
-import { isWordForm, WordCard } from "./WordOfTheDay";
+import { wordFormsAt, WordCard } from "./WordOfTheDay";
 import { bridge } from "../lib/bridge";
 import { castName } from "../lib/presentation";
 import {
@@ -912,6 +912,7 @@ export function TalkScreen({
   // turn's text has not arrived yet. Afterwards the two are the same sentence,
   // so which one renders is invisible.
   const promptWords = prompt.split(/\s+/).filter(Boolean);
+  const todaysWords = session.word ? wordFormsAt(promptWords, session.word) : new Set<number>();
   // Words are only dimmed while a clip with timings is actually playing. There
   // is a beat of silence before Piper's first word, and treating that as "not
   // playing" would show the reply at full contrast and then dim it the instant
@@ -1019,7 +1020,7 @@ export function TalkScreen({
               <Fragment key={`${index}-${word}`}>
                 <span
                   className={`${wordClass(index, spokenIndex, followingWords)}${
-                    session.word && isWordForm(word, session.word) ? " is-todays-word" : ""
+                    todaysWords.has(index) ? " is-todays-word" : ""
                   }`}
                 >
                   {word}

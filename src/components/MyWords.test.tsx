@@ -24,6 +24,15 @@ describe("Word builder on My words", () => {
     const card = screen.getByRole("region", { name: "Finding My Voice: 100 words to learn, 1 learning" });
     expect(card).toHaveTextContent("99to go");
     expect(card).not.toHaveTextContent("0 learned");
+    // A part of nothing draws no dot: nothing learned, so no learned arc.
+    expect(card.querySelector(".words-level__learned")).toBeNull();
+    expect(card.querySelector(".words-level__learning")).not.toBeNull();
+  });
+
+  it("draws neither arc for a learner who has met no word yet", () => {
+    render(<LevelCard builder={{ ...builder, learned: 0, learning: 0, to_go: 100 }} />);
+    expect(document.querySelector(".words-level__learned")).toBeNull();
+    expect(document.querySelector(".words-level__learning")).toBeNull();
   });
 
   it("lists the words learned, the first few and the rest with Show all", () => {

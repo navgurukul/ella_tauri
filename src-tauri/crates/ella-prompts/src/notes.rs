@@ -728,6 +728,12 @@ const SMALL_WORDS: &[&str] = &[
     "most",
 ];
 
+/// Whether `word`, lowercase, is one a grammar fix adds, drops or swaps on its
+/// own (`SMALL_WORDS`): such a fix is the learner's, never a mishearing.
+pub fn is_small_word(word: &str) -> bool {
+    SMALL_WORDS.contains(&word)
+}
+
 /// The forms of words that do not take a regular ending, the first of each
 /// as the word they are all forms of.
 const FORMS: &[&[&str]] = &[

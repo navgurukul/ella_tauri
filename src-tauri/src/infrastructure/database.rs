@@ -119,6 +119,14 @@ impl Database {
         Ok(database)
     }
 
+    /// Keeps `kept` as a word talk's state, as an older build could have left it.
+    #[cfg(test)]
+    pub fn set_word_talk(&self, session_id: &str, kept: &str) -> EllaResult<()> {
+        self.connection()?
+            .execute("UPDATE sessions SET word_talk = ?2 WHERE id = ?1", params![session_id, kept])?;
+        Ok(())
+    }
+
     /// Moves a talk, and everything said in it, `days` back, for tests of
     /// what another day brings.
     #[cfg(test)]
@@ -1346,6 +1354,16 @@ impl Database {
             params![session_id, assessment, at],
         )?;
         Ok(())
+    }
+
+    /// Closes every word talk still open that began before `today`, as of
+    /// `completed_at`, and says how many it closed.
+    pub fn finish_word_talks_before(&self, today: &str, completed_at: &str) -> EllaResult<usize> {
+        Ok(self.connection()?.execute(
+            "UPDATE sessions SET status = 'complete', completed_at = ?2
+             WHERE kind = 'word' AND status = 'active' AND date(started_at, 'localtime') < ?1",
+            params![today, completed_at],
+        )?)
     }
 
     pub fn complete_session(&self, id: &str, completed_at: &str) -> EllaResult<()> {

@@ -60,11 +60,12 @@ export function DailyWordCard({
   );
 }
 
-/** "12 learned · 80 to go", or before any is learned, "100 words to learn". */
+/** "12 learned · 80 to go", or before any is learned, "96 to go", which
+ * moves as the learner meets each day's word, as My words' ring does. */
 export function progressLine(progress: WordProgress): string {
   return progress.learned > 0
     ? `${progress.learned} learned · ${progress.to_go} to go`
-    : `${progress.of} words to learn`;
+    : `${progress.to_go} to go`;
 }
 
 /** How far the learner is through their level's words: learned in Ella's
@@ -147,18 +148,33 @@ const TODAY_STATE: Record<TodayWord["state"], string> = {
   again: "back tomorrow",
 };
 
-/** Whether `token`, a word of Ella's line as it is drawn, is the card's word
- * in one of its forms, or another of today's words: "Brave", "bravely," and
- * "bravery!" are; "business" is never busy. */
-export function isWordForm(token: string, word: WordShown): boolean {
-  const bare = token
+/** A word of Ella's line as `comparable` has it: lowercase, without
+ * apostrophes or the stops around it. */
+function bareWord(token: string): string {
+  return token
     .toLowerCase()
     .replace(/['‘’]/g, "")
     .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-  return (
-    bare !== "" &&
-    (word.forms.includes(bare) || (word.today ?? []).some((today) => today.text.toLowerCase() === bare))
-  );
+}
+
+/** Which of `tokens`, the words of Ella's line as it is drawn, are the
+ * card's word in one of its forms, or another of today's words: "Brave",
+ * "bravely," and "bravery!" are; "business" is never busy. A phrase ("how
+ * many", "thank you") is each of its words in a row. */
+export function wordFormsAt(tokens: string[], word: WordShown): Set<number> {
+  const bare = tokens.map(bareWord);
+  const phrases = [...word.forms, ...(word.today ?? []).map((today) => today.text)]
+    .map((form) => form.toLowerCase().split(/\s+/).map(bareWord).filter(Boolean))
+    .filter((parts) => parts.length > 0);
+  const marked = new Set<number>();
+  for (let at = 0; at < bare.length; at += 1) {
+    for (const parts of phrases) {
+      if (parts.every((part, offset) => bare[at + offset] === part)) {
+        parts.forEach((_, offset) => marked.add(at + offset));
+      }
+    }
+  }
+  return marked;
 }
 
 /** Ella Mobile's wordbook (`word_art.dart`): an open book with a pink "a" on
