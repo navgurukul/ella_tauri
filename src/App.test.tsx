@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { analytics } from "./lib/analytics";
 import { AVATARS } from "./lib/avatar";
 import { bridge, previewPinHash } from "./lib/bridge";
 import { levelsAt } from "./lib/curriculum";
@@ -1457,6 +1458,29 @@ describe("Ella levels", () => {
     expect(card).toHaveTextContent("Step 1 of 5");
     expect(card).toHaveTextContent("0% to level 4");
     expect((await bridge.bootstrap()).standing?.placed).toBe(true);
+  });
+
+  it("counts the tutorial done once the placement chat is over, and not when a learner signs back in", async () => {
+    const sent = vi.spyOn(analytics, "event");
+    try {
+      await reachPlacement("Riya");
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await screen.findByText("Namaste, Riya!");
+      expect(sent.mock.calls.filter(([name]) => name === "tutorial_complete")).toHaveLength(1);
+      cleanup();
+
+      await bridge.logOut();
+      sent.mockClear();
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
+      fireEvent.click(screen.getByRole("button", { name: "Take me in" }));
+      await typePin("Riya");
+      await screen.findByText("Namaste, Riya!");
+      expect(sent).toHaveBeenCalledWith("login", expect.anything());
+      expect(sent).not.toHaveBeenCalledWith("tutorial_complete");
+    } finally {
+      sent.mockRestore();
+    }
   });
 
   it("goes straight home when the placement chat is skipped, placing nobody", async () => {

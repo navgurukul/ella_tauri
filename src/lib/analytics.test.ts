@@ -59,7 +59,7 @@ describe("Analytics", () => {
     expect(end.params).toMatchObject({ turns: 7, short: "no", how: "done", engagement_time_msec: 1 });
     expect(end.params).not.toHaveProperty("missing");
     expect(typeof end.params.session_id).toBe("number");
-    expect(screen.params).toMatchObject({ screen_name: "home" });
+    expect(screen.params).toMatchObject({ screen_name: "home", page_title: "home" });
   });
 
   it("refuses names GA4 would not take", async () => {
@@ -81,12 +81,18 @@ describe("Analytics", () => {
     expect(offline.sent[0].events).toHaveLength(20);
     expect(offline.sent.at(-1)?.events).toHaveLength(BATCH);
 
-    // The same storage, as on the next launch, now online.
+    // The same storage, as on the next launch, now online. On the same clock:
+    // on the real one, the events would be too old to send once the day in
+    // `setUp` is more than MAX_AGE_MS past.
     const sent: Batch[] = [];
-    const online = new Analytics(offline.storage, async (batch) => {
-      sent.push(batch as Batch);
-      return "sent";
-    });
+    const online = new Analytics(
+      offline.storage,
+      async (batch) => {
+        sent.push(batch as Batch);
+        return "sent";
+      },
+      () => Date.UTC(2026, 11, 10, 8),
+    );
     await online.flush();
     expect(sent.map((batch) => batch.events.length)).toEqual([25, 5]);
     expect(sent[0].client_id).toBe(offline.sent[0].client_id);

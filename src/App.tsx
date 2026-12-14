@@ -385,12 +385,14 @@ export default function App() {
   }
 
   /**
-   * The placement chat is over: it read a level, or it was skipped. Either way
-   * Home comes next, and the backend's own figures come with it — the new
-   * level, and the streak and totals with the chat in them if it counted.
+   * Onboarding is over. After the placement chat, which read a level or was
+   * skipped, it is the tutorial done; a returning learner who logged in or
+   * was picked has had theirs before. Either way Home comes next, and the
+   * backend's own figures come with it — the new level, and the streak and
+   * totals with the chat in them if it counted.
    */
-  function handlePlacementDone() {
-    analytics.event("tutorial_complete");
+  function handlePlacementDone(how: "placement" | "signed_in") {
+    if (how === "placement") analytics.event("tutorial_complete");
     setScreen("home");
     void refreshSnapshot();
   }

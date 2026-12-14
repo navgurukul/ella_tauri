@@ -119,9 +119,11 @@ export class Analytics {
     if (stored.events.length >= FLUSH_AT) void this.flush();
   }
 
-  /** A screen, as GA4 shows a page: `screen_view` is Ella Mobile's name. */
+  /** A screen, as GA4 shows a page: `screen_view` is Ella Mobile's name.
+   * `page_title` too, because Ella Desktop is a web stream: its "Page title
+   * and screen name" reports read `page_title`, not `screen_name`. */
   screen(name: string): void {
-    this.event("screen_view", { screen_name: name, screen_class: name });
+    this.event("screen_view", { screen_name: name, screen_class: name, page_title: name });
   }
 
   /** The user properties sent with every batch; a null one is unset. */
