@@ -26,7 +26,9 @@
 //! sexual, or severely mean) is rustrict's own recommended general-audience
 //! threshold, confirmed by testing to stay clear of ordinary chore friction
 //! ("that price is a rip-off!"), which only reaches its milder `MEAN` level.
+use regex::Regex;
 use rustrict::{Censor, Trie, Type};
+use std::borrow::Cow;
 use std::sync::OnceLock;
 
 fn safety_trie() -> &'static Trie {
@@ -42,31 +44,54 @@ fn safety_trie() -> &'static Trie {
         trie.set("i did order", Type::NONE);
         trie.set("see me next week", Type::NONE);
         trie.set("shop or not", Type::NONE);
-        // "Delhi" as speech-to-text often writes it ("I went to the Li").
-        trie.set("the li", Type::NONE);
         trie
     })
 }
 
-/// Whether `text` trips rustrict's general-audience profanity/vulgarity
-/// threshold. Narrow, tested benign phrase collisions are excepted in the trie so the
-/// full text can be checked without splitting at sentence boundaries.
+/// `text` with each whole-word "the Li", in any case, read as "Delhi", which
+/// is how speech-to-text often writes it ("I went to the Li"). rustrict reads
+/// "the Li" as "hell", and a trie entry cannot except it: one with no end
+/// boundary also lets through "the light" or "the list" and merges with a
+/// match left open before it ("I don't 🖕 the light"), and one that stops
+/// at "the li" leaves a second "hell" when an "I" follows ("the Li. I took").
+fn as_heard(text: &str) -> Cow<'_, str> {
+    static THE_LI: OnceLock<Regex> = OnceLock::new();
+    THE_LI
+        .get_or_init(|| Regex::new(r"(?i)\bthe\s+li\b").expect("a valid pattern"))
+        .replace_all(text, "Delhi")
+}
+
+/// Whether `text`, read as heard, trips rustrict's general-audience
+/// profanity/vulgarity threshold. Narrow, tested benign phrase collisions are
+/// excepted in the trie so the full text can be checked without splitting at
+/// sentence boundaries.
 pub fn flagged(text: &str) -> bool {
-    let mut censor = Censor::from_str(text);
+    let heard = as_heard(text);
+    let mut censor = Censor::from_str(&heard);
     censor.with_trie(safety_trie());
     censor.analyze().is(Type::INAPPROPRIATE)
 }
 
 /// A censored copy of `text` with anything rustrict recognizes as profane,
-/// offensive, or sexual replaced by asterisks — a no-op on ordinary text.
-/// Used so a flagged turn is never written to the transcript verbatim: the
-/// database is real learner history, not a throwaway log, and this is what
-/// gets read back during a transcript review like the one that found the
-/// cases in this file.
+/// offensive, or sexual replaced by asterisks, and `text` itself when it is
+/// not [`flagged`]: rustrict's censored copy drops Hindi vowel signs and
+/// accents too ("मुझे" to "मझ", "naïve" to "naive") even where it stars
+/// nothing. Used so a flagged turn is never written to the transcript
+/// verbatim: the database is real learner history, not a throwaway log, and
+/// this is what gets read back during a transcript review like the one that
+/// found the cases in this file.
 pub fn censor(text: &str) -> String {
+    if !flagged(text) {
+        return text.to_owned();
+    }
     let mut censor = Censor::from_str(text);
     censor.with_trie(safety_trie());
-    censor.censor()
+    let (censored, found) = censor.censor_and_analyze();
+    if found.is(Type::INAPPROPRIATE) {
+        censored
+    } else {
+        text.to_owned()
+    }
 }
 
 /// A fixed decline that never repeats the flagged text back, followed by the
@@ -201,8 +226,47 @@ mod tests {
         // these by design.
         assert!(flagged("f u c k you"));
         assert!(flagged("sh1t"));
-        // Beside a phrase let through as a mishearing, too.
-        assert!(flagged("f u c k you, I went to the Li"));
+    }
+
+    #[test]
+    fn the_li_is_heard_as_delhi_without_letting_anything_else_through() {
+        for line in [
+            "the Li",
+            "Yes, uh, I went uh, uh, from my, uh, home to the Li uh, via train itself.",
+            "Yes, I went to the Li. I took a train.",
+            "I went to the Li, I think.",
+            "In the Li I live with my family.",
+            "Have you been to the Li? I have.",
+            "I love the Li!",
+        ] {
+            assert!(!flagged(line), "{line:?} should not be flagged");
+            assert_eq!(censor(line), line, "{line:?} should remain unchanged");
+        }
+        // Profanity before a word that only starts "the li", or beside "the
+        // Li" itself, is still caught and starred.
+        for line in [
+            "I don't 🖕 the light",
+            "Don't 🍆💦 the line",
+            "won't @$$ the list",
+            "T 1488 the Li",
+            "t1t5 the light",
+            "the (.)(.) li",
+            "I don't 🖕 the Li",
+            "f u c k you, I went to the Li",
+        ] {
+            assert!(flagged(line), "{line:?} should be flagged");
+            assert_ne!(censor(line), line, "{line:?} should be censored");
+        }
+        // Words that only start like it are left to rustrict as they are.
+        assert_eq!(as_heard("the light, the list, theli"), "the light, the list, theli");
+    }
+
+    #[test]
+    fn censor_keeps_hindi_and_accents_in_ordinary_text() {
+        for line in ["मुझे दिल्ली जाना है", "I met my naïve friend at the café.", "Main bahut khush hoon, café gaya."] {
+            assert!(!flagged(line), "{line:?} should not be flagged");
+            assert_eq!(censor(line), line, "{line:?} should remain unchanged");
+        }
     }
 
     #[test]
@@ -270,9 +334,6 @@ mod tests {
             "Please see me next week.",
             "Shop or not?",
             "Should we shop or not?",
-            "the Li",
-            // A learner's answer, heard this way, refused as profanity.
-            "Yes, uh, I went uh, uh, from my, uh, home to the Li uh, via train itself.",
         ] {
             assert!(!flagged(line), "{line:?} should not be flagged");
             assert_eq!(censor(line), line, "{line:?} should remain unchanged");
