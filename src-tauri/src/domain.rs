@@ -680,6 +680,10 @@ pub struct SessionSummary {
     /// three talks, and when it made nothing new.
     #[serde(default)]
     pub new_words: Option<crate::vocab::TalkWords>,
+    /// One of Ella's own talks, Word builder or News talk: never scored, so
+    /// the recap keeps no place for skills grown while its notes come.
+    #[serde(default)]
+    pub unscored: bool,
 }
 
 #[derive(Debug, Clone)]

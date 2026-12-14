@@ -577,7 +577,8 @@ impl CloudLlm {
     /// Sends a finished talk for review (`POST /v1/talks`), under this
     /// install's token. `Ok(false)` when the proxy has had this install's
     /// talks for today; an error when it could not be sent, to try later.
-    pub fn send_talk(&self, talk: &Value) -> Result<bool, String> {
+    pub fn send_talk(&self, talk: &Value) -> Result<super::engines::TalkSent, String> {
+        use super::engines::TalkSent;
         let token = self.token()?;
         let response = self
             .client
@@ -587,8 +588,9 @@ impl CloudLlm {
             .send()
             .map_err(|error| short(&error))?;
         match response.status().as_u16() {
-            200 => Ok(true),
-            429 => Ok(false),
+            200 => Ok(TalkSent::Kept),
+            429 => Ok(TalkSent::Enough),
+            400 => Ok(TalkSent::Refused),
             status => Err(format!("the proxy answered {status}")),
         }
     }

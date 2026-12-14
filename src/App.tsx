@@ -89,6 +89,10 @@ const NAV_FOR: Partial<Record<Screen, NavKey | null>> = {
   words: null,
 };
 
+/** When Home looks again for the day's story after Ella is ready, in ms:
+ * the proxy can take some seconds to make it, and asking takes up to 15. */
+export const NEWS_LOOKS_MS = [5_000, 12_000, 25_000];
+
 export default function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [screen, setScreen] = useState<Screen>("onboarding");
@@ -190,6 +194,14 @@ export default function App() {
   useEffect(() => {
     if (opened && ready) void refreshSnapshot();
   }, [opened, ready]);
+  // The story can come a little after she is ready, while the proxy makes the
+  // day's: Home looks again a few times while it has no news card.
+  const waitingForNews = opened && ready && Boolean(snapshot?.learner) && !snapshot?.news;
+  useEffect(() => {
+    if (!waitingForNews) return;
+    const looks = NEWS_LOOKS_MS.map((after) => window.setTimeout(() => void refreshSnapshot(), after));
+    return () => looks.forEach((look) => window.clearTimeout(look));
+  }, [waitingForNews]);
   // Every screen shows this, so the veil rides along with it.
   const updateToast = (
     <>

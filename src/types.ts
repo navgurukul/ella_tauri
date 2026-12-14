@@ -408,7 +408,7 @@ export interface Assessment {
   session_id: string;
   /** `word` for Word of the day, which is never scored: it counts for the
    * streak alone. */
-  kind: "placement" | "talk" | "word";
+  kind: "placement" | "talk" | "word" | "news";
   /** Where the learner stands after this talk. */
   standing: Standing;
   /** A placement's closing line, for its result. */
@@ -639,6 +639,9 @@ export interface SessionSummary {
   went_well?: string[];
   /** On a Word of the day talk, its word, for the recap's card. */
   word?: WordShown | null;
+  /** One of Ella's own talks, Word builder or News talk: never scored, so
+   * the recap keeps no place for skills grown. */
+  unscored?: boolean;
   /** On a word talk that revised earlier words, today's words by how they
    * went, for the recap's Today's words. */
   words_recap?: WordsRecap | null;

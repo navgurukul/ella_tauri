@@ -101,3 +101,10 @@ Deno.test("a story is claimed by one maker at a time, and a failed day is tried 
   await store.keepNews("2026-10-10", null);
   assert(!await store.claimNews("2026-10-10"), "a failure waits before it is tried again");
 });
+
+Deno.test("the news day is India's, built from its parts", () => {
+  assertEquals(newsDay(NOW), "2026-10-10");
+  // Half past midnight in India is still the evening before in UTC.
+  assertEquals(newsDay(new Date("2026-10-10T19:00:00Z")), "2026-10-11");
+  assertEquals(newsDay(new Date("2026-12-31T18:29:00Z")), "2026-12-31");
+});

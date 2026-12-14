@@ -29,12 +29,12 @@ use crate::{
         audio::{pause_cut_index, quietest_cut_index, trim_to_speech, VadOutput},
         database::{AssessmentWrite, CurriculumReader, Database, LessonMark},
         engines::{
-            joined_recording, sentences, trailing_question, GeneratedReply, NextRecap, NextTalk, SpeechSegment, SpeechSink, TutorEngine,
+            joined_recording, sentences, trailing_question, GeneratedReply, NextRecap, NextTalk, SpeechSegment, SpeechSink, TalkSent, TutorEngine,
             FREE_TOPIC_TURNS,
         },
         lesson_prompt::{self, LessonAsk},
         safety,
-        news_prompt::{self, NewsReaction},
+        news_prompt::{self, NewsReaction, WordMeaning},
         word_prompt::{self, Knowing, Reaction},
     },
     lesson::{self, LessonCadence, LessonPlan},
@@ -619,17 +619,25 @@ impl AppService {
         if !news::opens_for(&position.level) || self.database.news_played_on(&today())? {
             return Ok(None);
         }
-        Ok(self.day_news().and_then(|told| {
-            news::plan_news(&told.news, &position.level, &told.day, told.fresh).map(|talk| talk.shown())
-        }))
+        let Some(told) = self.day_news(&position.level) else {
+            return Ok(None);
+        };
+        // A story they have talked about already, on another day, is not news.
+        if !told.day.is_empty() && self.database.news_days_talked()?.contains(&told.day) {
+            return Ok(None);
+        }
+        Ok(news::plan_news(&told.news, &position.level, &told.day, told.fresh).map(|talk| talk.shown()))
     }
 
-    /// The story the proxy last told, if it is one Ella may tell.
-    fn day_news(&self) -> Option<news::TalkNews> {
+    /// The story the proxy last told, if it is one Ella may tell, as of today
+    /// in India (`news::as_of`): the day's own only on its day, and none
+    /// once it is days old.
+    fn day_news(&self, level: &str) -> Option<news::TalkNews> {
         let told = serde_json::from_value(self.engine.day_news()?)
             .map_err(|error| eprintln!("[news] the proxy's story is not one: {error}"))
             .ok()?;
-        let checked = news::checked(told);
+        let told = news::as_of(told, &news::india_today())?;
+        let checked = news::checked(told, level);
         if checked.is_none() {
             eprintln!("[news] the proxy's story has a line Ella may not say; it is not offered");
         }
@@ -1289,7 +1297,7 @@ impl AppService {
         if !news::opens_for(&position.level) {
             return Err(EllaError::Conflict("News talk opens at A2.".into()));
         }
-        let told = self.day_news().ok_or_else(|| {
+        let told = self.day_news(&position.level).ok_or_else(|| {
             EllaError::Conflict("Today's news isn't here yet. Check your internet and try again soon.".into())
         })?;
         let talk = news::plan_news(&told.news, &position.level, &told.day, told.fresh)
@@ -2493,9 +2501,13 @@ impl AppService {
             // They asked what a word means, and said nothing else: Ella
             // explains it and asks her question again, as often as they ask.
             let meaning = ask_cloud(news_prompt::word_messages(&talk.story, &asked, word, level), "news_word")
-                .and_then(|value| news_prompt::read_word(&value))
-                .unwrap_or_else(|| news::word_put(&talk, word));
-            (talk.clone(), news::move_line(&first, &meaning))
+                .and_then(|value| news_prompt::read_word(&value));
+            match meaning {
+                // "What is the meaning of suicide?": Ella's line on help, not a meaning.
+                Some(WordMeaning::Concern) => (talk.clone(), concern()),
+                Some(WordMeaning::Means(meaning)) => (talk.clone(), news::move_line(&first, &meaning)),
+                None => (talk.clone(), news::move_line(&first, &news::word_put(&talk, word))),
+            }
         } else if matches!(first, NewsMove::Explain { .. }) {
             // They did not follow the story: Ella tells it more simply, once
             // a talk, and asks her question again. When they said more than
@@ -2517,7 +2529,9 @@ impl AppService {
             // Ella's words come first, but for a learner who said they do not
             // know: whether she could make out the answer decides where the
             // talk goes.
-            let stuck = words::is_stuck(clean);
+            // Asked to explain once more: as for one who does not know, as
+            // `news::after_answer` has it, with nothing for the model to say.
+            let stuck = words::is_stuck(clean) || (news::asked_to_explain(clean) && talk.explained);
             let reaction = (!stuck)
                 .then(|| ask_cloud(news_prompt::reaction_messages(&talk.story, &asked, level, clean), "news"))
                 .flatten()
@@ -2785,12 +2799,18 @@ impl AppService {
         for session_id in self.database.talks_to_review(TALKS_SENT_AT_ONCE)? {
             let (talk, assessment) = self.talk_for_review(&session_id)?;
             match self.engine.send_talk_for_review(&talk) {
-                Ok(true) => {
+                Ok(TalkSent::Kept) => {
                     self.database.talk_reviewed(&session_id, assessment.as_deref(), &now())?;
                     sent += 1;
                 }
+                // One it will never keep as it is is set aside, so it does not
+                // hold up every talk after it; it goes again if its recap changes.
+                Ok(TalkSent::Refused) => {
+                    eprintln!("[review] the proxy refused talk {session_id}; it is set aside");
+                    self.database.talk_reviewed(&session_id, assessment.as_deref(), &now())?;
+                }
                 // Enough of this laptop's talks for today, or none can go now.
-                Ok(false) | Err(_) => break,
+                Ok(TalkSent::Enough) | Err(_) => break,
             }
         }
         Ok(sent)
@@ -2899,7 +2919,9 @@ impl AppService {
         } else {
             notes::went_well(&answers, chore.as_ref())
         };
+        let unscored = word.is_some() || news_talk.is_some();
         Ok(SessionSummary {
+            unscored,
             session_id: session.id,
             topic_label: session.topic_label,
             turns,
@@ -8848,6 +8870,8 @@ mod talk_review_tests {
     struct Reviewers {
         kept: Arc<Mutex<Vec<serde_json::Value>>>,
         down: Arc<std::sync::atomic::AtomicBool>,
+        /// The talks, by id, it refuses as written.
+        refused: Arc<Mutex<Vec<String>>>,
     }
 
     impl TutorEngine for Reviewers {
@@ -8869,12 +8893,16 @@ mod talk_review_tests {
         fn synthesize(&self, text: &str) -> EllaResult<SynthesizedAudio> {
             DemoEngine.synthesize(text)
         }
-        fn send_talk_for_review(&self, talk: &serde_json::Value) -> Result<bool, String> {
+        fn send_talk_for_review(&self, talk: &serde_json::Value) -> Result<TalkSent, String> {
             if self.down.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err("offline".into());
             }
+            // As the proxy answers one it will never keep (a 400).
+            if self.refused.lock().unwrap().iter().any(|id| talk["session_id"] == id.as_str()) {
+                return Ok(TalkSent::Refused);
+            }
             self.kept.lock().unwrap().push(talk.clone());
-            Ok(true)
+            Ok(TalkSent::Kept)
         }
     }
 
@@ -8907,6 +8935,25 @@ mod talk_review_tests {
         assert_eq!(lines[1]["content"], "I ate vada pav near the station.");
         assert!(talk["ended_at"].is_string());
         assert!(talk["skills_grown"].is_null(), "not judged yet");
+    }
+
+    #[test]
+    fn a_talk_the_proxy_refuses_is_set_aside_and_the_ones_after_it_still_go() {
+        let reviewers = Reviewers::default();
+        let (kept, refused) = (Arc::clone(&reviewers.kept), Arc::clone(&reviewers.refused));
+        let service = AppService::new(Database::in_memory().unwrap(), Box::new(reviewers));
+        service.save_learner("Asha", None).unwrap();
+        let mut ids = Vec::new();
+        for _ in 0..2 {
+            let session = service.start_session("street-food").unwrap();
+            service.send_text_turn(&session.id, "I ate vada pav near the station.").unwrap();
+            service.complete_session(&session.id).unwrap();
+            ids.push(session.id);
+        }
+        refused.lock().unwrap().push(ids[0].clone());
+        assert_eq!(service.send_talks_for_review().unwrap(), 1, "the second goes though the first is refused");
+        assert_eq!(kept.lock().unwrap()[0]["session_id"], ids[1].as_str());
+        assert_eq!(service.send_talks_for_review().unwrap(), 0, "the refused one is not sent again and again");
     }
 
     #[test]
@@ -8989,7 +9036,7 @@ mod news_talk_tests {
     fn metro() -> Value {
         json!({
             "news": serde_json::from_str::<Value>(include_str!("news/metro.json")).unwrap(),
-            "day": "2026-10-10",
+            "day": news::india_today(),
             "fresh": true,
         })
     }
@@ -9094,6 +9141,61 @@ mod news_talk_tests {
     }
 
     #[test]
+    fn a_concern_heard_in_asking_what_a_word_means_gets_her_line_on_help() {
+        let (service, _) = cloud(
+            Some(metro()),
+            vec![Some(json!({"concern": true, "reaction": "Hopeless means feeling nothing will get better."}))],
+        );
+        let session = service.start_news().unwrap();
+        let line = said(&service, &session.id, "What is the meaning of hopeless?").ella_message.content;
+        assert_eq!(line, safety::CONCERN_LINE);
+    }
+
+    #[test]
+    fn asked_to_explain_again_ella_gives_an_example_without_asking_the_model() {
+        let (service, asked) = cloud(
+            Some(metro()),
+            vec![
+                Some(json!({"reaction": "A new train goes to the airport. It is fast."})),
+                // Never asked for: a guess at a word the learner did not ask about.
+                Some(json!({"concern": false, "heard": "answered", "word": "metro", "reaction": "Metro means a train."})),
+            ],
+        );
+        let session = service.start_news().unwrap();
+        said(&service, &session.id, "please explain");
+        let again = said(&service, &session.id, "please explain").ella_message.content;
+        assert!(again.starts_with("For example: "), "{again}");
+        let whys: Vec<&str> = asked.lock().unwrap().iter().map(|(why, _)| *why).collect();
+        assert_eq!(whys, ["news_explain"], "no reaction asked for only to be thrown away");
+    }
+
+    #[test]
+    fn a_story_from_another_day_is_not_todays_and_one_talked_about_is_not_offered_again() {
+        let day = |days: i64| {
+            (chrono::NaiveDate::parse_from_str(&news::india_today(), "%Y-%m-%d").unwrap() - chrono::Duration::days(days))
+                .format("%Y-%m-%d")
+                .to_string()
+        };
+        let told = |days: i64| {
+            let mut told = metro();
+            told["day"] = json!(day(days));
+            told
+        };
+        let (yesterdays, _) = cloud(Some(told(1)), Vec::new());
+        let card = yesterdays.bootstrap().unwrap().news.expect("a day old: still offered");
+        assert!(!card.fresh, "but never as today's news");
+        let (old, _) = cloud(Some(told(news::NEWS_KEPT_DAYS + 1)), Vec::new());
+        assert_eq!(old.bootstrap().unwrap().news, None, "too old to offer");
+
+        // Talked about yesterday, and the laptop has nothing newer: not again today.
+        let (service, _) = cloud(Some(metro()), vec![None]);
+        let session = service.start_news().unwrap();
+        said(&service, &session.id, "it goes to the airport");
+        service.database.backdate(&session.id, 1).unwrap();
+        assert_eq!(service.bootstrap().unwrap().news, None);
+    }
+
+    #[test]
     fn without_the_model_ella_says_her_own_lines() {
         let (service, _) = cloud(Some(metro()), vec![None, None, None, None]);
         let session = service.start_news().unwrap();
@@ -9140,9 +9242,10 @@ mod news_talk_tests {
         assert_eq!(service.bootstrap().unwrap().news, None);
         assert!(service.start_news().is_err());
 
-        // A story with a line the laptop's own filter will not have is not offered.
+        // A story with a line the laptop's own filter will not have, in the
+        // learner's own telling (a new learner is at A2), is not offered.
         let mut sworn = metro();
-        sworn["news"]["tellings"]["B1"]["story"] = json!("Pune has a damn new metro line. Shit, it is fast.");
+        sworn["news"]["tellings"]["A2"]["story"] = json!("Pune has a damn new metro line. Shit, it is fast.");
         let (service, _) = cloud(Some(sworn), Vec::new());
         assert_eq!(service.bootstrap().unwrap().news, None);
         assert!(service.start_news().is_err());

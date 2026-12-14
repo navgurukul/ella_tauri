@@ -1170,6 +1170,28 @@ impl Database {
 
     /// Whether the learner has talked about the news on `today`: a news talk
     /// begun that day that they spoke in.
+    /// The days of the stories the learner has talked about in a News talk,
+    /// `YYYY-MM-DD`: one of Ella's own, with no day, is left out.
+    pub fn news_days_talked(&self) -> EllaResult<std::collections::HashSet<String>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT news_talk FROM sessions s
+             WHERE kind = 'news' AND news_talk IS NOT NULL
+               AND EXISTS (
+                 SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner'
+               )",
+        )?;
+        let kept = statement
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(kept
+            .iter()
+            .filter_map(|kept| crate::news::read_news_talk(kept))
+            .map(|talk| talk.day)
+            .filter(|day| !day.is_empty())
+            .collect())
+    }
+
     pub fn news_played_on(&self, today: &str) -> EllaResult<bool> {
         Ok(self.connection()?.query_row(
             "SELECT EXISTS (

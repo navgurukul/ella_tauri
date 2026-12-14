@@ -14,7 +14,6 @@ use serde_json::{json, Value};
 use crate::{
     infrastructure::word_prompt::SAFETY_RULES,
     news::{self, Heard, NewsQuestion},
-    words::sentences_of,
 };
 
 /// Ella Mobile's `HEARING_RULE`: what she does with a line the speech
@@ -224,10 +223,25 @@ pub fn read_explain(value: &Value) -> Option<String> {
         .filter(|text| !news::flagged(text) && !news::off_limits(text))
 }
 
-/// What Ella says a word means out of the model's JSON.
-pub fn read_word(value: &Value) -> Option<String> {
+/// What the model made of a word the learner asked the meaning of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WordMeaning {
+    /// What Ella says it means.
+    Means(String),
+    /// It heard something that needs Ella's fixed line on help.
+    Concern,
+}
+
+/// What Ella says a word means out of the model's JSON, or that the model
+/// heard a concern in the asking (`SAFETY_RULES`); `None` when there is
+/// nothing she may say.
+pub fn read_word(value: &Value) -> Option<WordMeaning> {
+    if value.get("concern") == Some(&Value::Bool(true)) {
+        return Some(WordMeaning::Concern);
+    }
     reaction_line(value, NEWS_WORD_MAX_WORDS, true)
         .filter(|text| !news::flagged(text) && !news::off_limits_said(text))
+        .map(WordMeaning::Means)
 }
 
 /// Her reaction: its sentences that are not questions, ended as a sentence;
@@ -236,8 +250,9 @@ pub fn read_word(value: &Value) -> Option<String> {
 fn reaction_line(value: &Value, max_words: usize, fit: bool) -> Option<String> {
     let offered = string_field(value, "reaction").unwrap_or_default();
     let mut count = 0;
-    let fitting: Vec<String> = sentences_of(offered.trim())
-        .into_iter()
+    // Cut only at a stop before a space, so "10.3 seconds" stays whole.
+    let fitting: Vec<String> = news::whole_sentences(offered.trim())
+        .map(str::to_owned)
         .filter(|sentence| !sentence.ends_with('?'))
         .filter(|sentence| {
             if !fit {
@@ -297,6 +312,12 @@ mod tests {
     }
 
     #[test]
+    fn a_number_with_a_point_is_said_whole() {
+        let value = json!({"reaction": "The sprinter ran 100m in 10.3 seconds. He won."});
+        assert_eq!(read_explain(&value).as_deref(), Some("The sprinter ran 100m in 10.3 seconds. He won."));
+    }
+
+    #[test]
     fn a_reaction_is_read_with_what_ella_made_of_the_answer() {
         assert_eq!(read_reaction(&json!({"concern": true})), Some(NewsReaction::Concern));
         assert_eq!(read_reaction(&json!({"heard": "unclear", "reaction": ""})), Some(NewsReaction::Unclear));
@@ -334,7 +355,14 @@ mod tests {
             Some("A new train now goes to the airport. People get there fast.".into())
         );
         assert_eq!(read_explain(&json!({"reaction": "There was an accident on the line."})), None);
-        assert!(read_word(&json!({"reaction": "An accident means something bad that happens."})).is_some());
+        assert!(matches!(
+            read_word(&json!({"reaction": "An accident means something bad that happens."})),
+            Some(WordMeaning::Means(_))
+        ));
         assert_eq!(read_word(&json!({"reaction": "Killed means made dead."})), None);
+        assert_eq!(
+            read_word(&json!({"concern": true, "reaction": "It means something sad."})),
+            Some(WordMeaning::Concern)
+        );
     }
 }

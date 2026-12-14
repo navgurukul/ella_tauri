@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import App from "./App";
+import App, { NEWS_LOOKS_MS } from "./App";
 import { AVATARS } from "./lib/avatar";
 import { bridge, previewPinHash } from "./lib/bridge";
 import { levelsAt } from "./lib/curriculum";
@@ -2677,6 +2677,32 @@ describe("News talk", () => {
         await screen.findByRole("button", { name: "India news, 4 min: Pune opens a new metro line" }),
       ).toBeInTheDocument();
     } finally {
+      home.mockRestore();
+    }
+  });
+
+  it("looks again a few times for a story that comes after Ella is ready", async () => {
+    await saveLearner("Asha", 14);
+    let reads = 0;
+    const read = bridge.bootstrap.bind(bridge);
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      reads += 1;
+      // The proxy is still making the day's story for the first few looks.
+      return snapshot.learner ? { ...snapshot, news: reads > 3 ? METRO : null } : snapshot;
+    });
+    // Its looks, in milliseconds rather than seconds.
+    const looks = NEWS_LOOKS_MS.splice(0, NEWS_LOOKS_MS.length, 50, 100, 150);
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      expect(screen.queryByRole("button", { name: /Pune opens a new metro line/ })).not.toBeInTheDocument();
+      expect(
+        await screen.findByRole("button", { name: "India news, 4 min: Pune opens a new metro line" }),
+      ).toBeInTheDocument();
+      expect(reads).toBeGreaterThan(3);
+    } finally {
+      NEWS_LOOKS_MS.splice(0, NEWS_LOOKS_MS.length, ...looks);
       home.mockRestore();
     }
   });

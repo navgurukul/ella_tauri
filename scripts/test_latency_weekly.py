@@ -237,7 +237,16 @@ class Reporting(unittest.TestCase):
         self.assertEqual(report["this"]["latency"]["recap_total_ms"]["n"], 0)
         volume = report["this"]["volume"]
         self.assertEqual((volume["turns"], volume["word_turns"], volume["recaps"]), (10, 5, 0))
-        self.assertIn("| Word of the day turns (not in the KPIs) | 5 |", weekly.markdown(report))
+        self.assertIn("| Word builder and News talk turns (not in the KPIs) | 5 |", weekly.markdown(report))
+
+    def test_news_talk_is_counted_apart_from_the_kpis_too(self):
+        talks = week_of_turns("2026-10-20", 10, 3000)
+        news = [turn(f"2026-10-20T10:00:0{i}Z", 0, talk="news") for i in range(4)]
+        recap = {"event": "ella_assessment", "timestamp": "2026-10-20T10:01:00Z", "status": "ok", "kind": "news", "total_ms": 50}
+        report = self.report(talks + news + [recap])
+        self.assertEqual(report["this"]["latency"]["total_ms"]["n"], 10)
+        self.assertEqual(report["this"]["latency"]["recap_total_ms"]["n"], 0)
+        self.assertEqual(report["this"]["volume"]["word_turns"], 4)
 
     def test_late_events_for_last_week_are_counted(self):
         last = week_of_turns("2026-10-13", 4, 1000)

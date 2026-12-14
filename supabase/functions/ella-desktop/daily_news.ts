@@ -66,12 +66,15 @@ export interface TalkNews {
 
 /** The day `at` falls on in India, `YYYY-MM-DD`. */
 export function newsDay(at: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
+  // From its parts, never a locale's format, which ICU data can change.
+  const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: NEWS_TIME_ZONE,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(at);
+  }).formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((found) => found.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 /** `day` moved by `days`, `YYYY-MM-DD`. */

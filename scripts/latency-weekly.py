@@ -151,11 +151,16 @@ def ratio(part, whole):
     return round(part / whole, 4) if whole else None
 
 
+# Ella's own talks: Word builder and News talk, whose turns are her own lines
+# or a short answer from the cloud, and whose recaps have no judges.
+OWN_TALKS = ("word", "news")
+
+
 def is_word(event):
-    """A Word of the day turn or recap, which the KPIs leave out."""
+    """A Word builder or News talk turn or recap, which the KPIs leave out."""
     if event.get("event") == "ella_assessment":
-        return event.get("kind") == "word"
-    return event.get("talk") == "word"
+        return event.get("kind") in OWN_TALKS
+    return event.get("talk") in OWN_TALKS
 
 
 def summarize(events):
@@ -402,7 +407,7 @@ def markdown(report):
         ("Recaps", v["recaps"], w["recaps"]),
         ("Recap errors", v["recap_errors"], w["recap_errors"]),
         ("Failed judges", v["failed_judges"], w["failed_judges"]),
-        ("Word of the day turns (not in the KPIs)", v["word_turns"], w["word_turns"]),
+        ("Word builder and News talk turns (not in the KPIs)", v["word_turns"], w["word_turns"]),
     ]
     lines += ["", "## Volume and errors", "", "| | this week | last week |", "|---|--:|--:|"]
     lines += [f"| {name} | {now} | {before} |" for name, now, before in rows]

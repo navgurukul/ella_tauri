@@ -148,6 +148,32 @@ pub struct TalkNews {
     pub fresh: bool,
 }
 
+/// A story is offered for at most this many days after the one it was made
+/// for: a laptop offline for longer has no news card.
+pub const NEWS_KEPT_DAYS: i64 = 2;
+
+/// Today in India, `YYYY-MM-DD`: the day the proxy makes its stories for.
+pub fn india_today() -> String {
+    (chrono::Utc::now() + chrono::Duration::minutes(5 * 60 + 30)).format("%Y-%m-%d").to_string()
+}
+
+/// `told` as of `today` in India: the day's own news (`fresh`) only on its
+/// own day; none once it is more than `NEWS_KEPT_DAYS` old. One of Ella's
+/// own, with no day, is as it was.
+pub fn as_of(told: TalkNews, today: &str) -> Option<TalkNews> {
+    if told.day.is_empty() {
+        return Some(told);
+    }
+    let parse = |day: &str| chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok();
+    let (Some(day), Some(now)) = (parse(&told.day), parse(today)) else {
+        return Some(TalkNews { fresh: false, ..told });
+    };
+    if (now - day).num_days() > NEWS_KEPT_DAYS {
+        return None;
+    }
+    Some(TalkNews { fresh: told.fresh && day == now, ..told })
+}
+
 /// The topic a News talk is kept under.
 pub fn topic() -> Topic {
     Topic {
@@ -193,11 +219,13 @@ pub fn opens_for(level: &str) -> bool {
 
 // ------------------------------------------------------------ a day's story
 
-/// `told` as the laptop will tell it: `None` when it is not one Ella can
-/// tell, or any line of it is one she must not say, by the laptop's own
-/// filter ([flagged]) or the proxy's lists ([off_limits]). The
+/// `told` as the laptop will tell it to a learner at `level`: `None` when it
+/// is not one Ella can tell, or a line of it this learner would hear is one
+/// she must not say, by the laptop's own filter ([flagged]) or the proxy's
+/// lists ([off_limits]). Only their own telling is read: a line of another
+/// level's the filter mistakes keeps nobody else from the day's news. The
 /// headline's help that will not do is left out, never the story.
-pub fn checked(mut told: TalkNews) -> Option<TalkNews> {
+pub fn checked(mut told: TalkNews, level: &str) -> Option<TalkNews> {
     let news = &mut told.news;
     let shaped = !news.headline.trim().is_empty()
         && NEWS_LEVELS.iter().all(|level| {
@@ -215,7 +243,7 @@ pub fn checked(mut told: TalkNews) -> Option<TalkNews> {
     }
     news.tellings.retain(|level, _| NEWS_LEVELS.contains(&level.as_str()));
     let mut lines = vec![news.headline.as_str()];
-    for telling in news.tellings.values() {
+    if let Some(telling) = news.tellings.get(level_for(level)) {
         lines.push(&telling.story);
         for question in &telling.questions {
             lines.push(&question.ask);
@@ -454,8 +482,9 @@ fn first_sentence(text: &str) -> &str {
     whole_sentences(text).next().unwrap_or("")
 }
 
-/// The sentences of `text`, each with its stops, cut as [first_sentence] cuts them.
-fn whole_sentences(text: &str) -> impl Iterator<Item = &str> {
+/// The sentences of `text`, each with its stops, cut as [first_sentence] cuts
+/// them: at a stop before a space or the end, so "2.5 km" stays whole.
+pub fn whole_sentences(text: &str) -> impl Iterator<Item = &str> {
     let mut rest = text.trim();
     std::iter::from_fn(move || {
         if rest.is_empty() {

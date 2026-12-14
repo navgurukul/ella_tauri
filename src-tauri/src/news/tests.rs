@@ -342,25 +342,31 @@ fn no_talk_ends_on_well_done_whatever_the_last_answer_was() {
 
 #[test]
 fn a_story_is_told_only_when_every_line_of_it_may_be_said() {
-    assert_eq!(checked(told()), Some(told()));
+    assert_eq!(checked(told(), "A2"), Some(told()));
     // A telling missing, or a question short: not a story Ella can tell.
     let mut missing = told();
     missing.news.tellings.remove("C1");
-    assert_eq!(checked(missing), None);
+    assert_eq!(checked(missing, "A2"), None);
     let mut short = told();
     short.news.tellings.get_mut("B1").unwrap().questions.pop();
-    assert_eq!(checked(short), None);
-    // A line the laptop's filter or the news lists will not have.
+    assert_eq!(checked(short, "A2"), None);
+    // A line the laptop's filter or the news lists will not have, in the
+    // learner's own telling; another level's keeps nobody from it.
     let mut sworn = told();
     sworn.news.tellings.get_mut("B2").unwrap().questions[1].example = "Hell yes, it's fucking great.".into();
-    assert_eq!(checked(sworn), None);
+    assert_eq!(checked(sworn.clone(), "B2"), None);
+    assert!(checked(sworn, "A2").is_some(), "an A2 learner never hears B2's telling");
     let mut political = told();
     political.news.tellings.get_mut("A2").unwrap().story = "The minister opened a new metro line.".into();
-    assert_eq!(checked(political), None);
+    assert_eq!(checked(political.clone(), "A1"), None);
+    assert!(checked(political, "C1").is_some());
+    let mut headline = told();
+    headline.news.headline = "Hell yes, it's fucking great.".into();
+    assert_eq!(checked(headline, "C1"), None, "every learner reads the headline");
     // Help that will not do costs the story nothing: it just has none.
     let mut helpless = told();
     helpless.news.headline_help.as_mut().unwrap().simple = String::new();
-    let kept = checked(helpless).expect("the story is still told");
+    let kept = checked(helpless, "A2").expect("the story is still told");
     assert_eq!(kept.news.headline_help, None);
 }
 
@@ -405,4 +411,21 @@ fn the_filter_reads_each_sentence_on_its_own() {
     }
     assert!(flagged("Pune has a new metro line. Shit, it is fast."));
     assert!(flagged("It is fucking fast"));
+}
+
+#[test]
+fn a_story_is_todays_news_only_on_its_own_day_and_is_dropped_once_days_old() {
+    let on = |day: &str, fresh: bool| TalkNews { day: day.into(), fresh, ..told() };
+    assert!(as_of(on("2026-12-14", true), "2026-12-14").unwrap().fresh);
+    assert!(!as_of(on("2026-12-13", true), "2026-12-14").unwrap().fresh, "yesterday's is not today's");
+    assert!(as_of(on("2026-12-12", true), "2026-12-14").is_some());
+    assert_eq!(as_of(on("2026-12-11", true), "2026-12-14"), None);
+    // One of Ella's own has no day, and is as it was.
+    assert_eq!(as_of(on("", false), "2026-12-14"), Some(on("", false)));
+}
+
+#[test]
+fn a_number_with_a_point_stays_whole_in_her_sentences() {
+    let sentences: Vec<&str> = whole_sentences("The sprinter ran 100m in 10.3 seconds. He won.").collect();
+    assert_eq!(sentences, ["The sprinter ran 100m in 10.3 seconds.", "He won."]);
 }

@@ -100,9 +100,9 @@ def local(event):
 def group_of(event):
     """The day, and the build where the event names it; `cloud` after it for a
     turn the cloud answered, or a recap the cloud judged, so neither is
-    counted in with what the laptop did itself; and `word` for Word of the
-    day, whose turns are the app's own lines or a short answer from the cloud,
-    so they are never counted in with the talks."""
+    counted in with what the laptop did itself; and `word` for Word builder
+    and News talk, whose turns are the app's own lines or a short answer from
+    the cloud, so they are never counted in with the talks."""
     day = event.get("timestamp", "?")[:10]
     version = event.get("app_version")
     group = f"{day} {version}" if version else day
@@ -111,11 +111,15 @@ def group_of(event):
     return f"{group} cloud" if by_cloud(event) else group
 
 
+# Ella's own talks: Word builder and News talk.
+OWN_TALKS = ("word", "news")
+
+
 def is_word(event):
-    """A Word of the day turn or recap."""
+    """A Word builder or News talk turn or recap."""
     if event.get("event") == "ella_assessment":
-        return event.get("kind") == "word"
-    return event.get("talk") == "word"
+        return event.get("kind") in OWN_TALKS
+    return event.get("talk") in OWN_TALKS
 
 
 def runs(event):

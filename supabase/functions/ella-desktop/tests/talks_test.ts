@@ -55,6 +55,10 @@ Deno.test("readTalk: keeps what reviewers read, a first name alone, nothing else
   assertEquals(talk.ended_at, "2026-12-03T10:06:00.000Z");
 });
 
+Deno.test("readTalk: a News talk is kept as one", () => {
+  assertEquals(readTalk({ ...TALK, kind: "news", topic_id: "news-talk", topic_label: "News talk" }).kind, "news");
+});
+
 Deno.test("readTalk: what it will not keep, it says", () => {
   const refused = (change: Record<string, unknown>) =>
     assertThrows(() => readTalk({ ...TALK, ...change }), ApiError);
