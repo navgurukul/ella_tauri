@@ -67,6 +67,8 @@ export interface Store extends NewsStore {
   admitInstall(ipKey: string, perHour: number): Promise<boolean>;
   admit(installId: string, limits: Limits): Promise<Admission>;
   recordUsage(installId: string, usage: Usage): Promise<void>;
+  /** What every install has spent today (UTC), in millionths of a dollar: what the cap reads. */
+  spentToday(): Promise<number>;
   /**
    * Keeps a finished talk for review, replacing what the same talk sent
    * before; false when the install has sent `perDay` other talks today.
@@ -118,6 +120,14 @@ export class PgStore implements Store {
         ${installId}::uuid, ${usage.hit}, ${usage.miss}, ${usage.completion},
         ${Math.round(usage.costMicroUsd)}
       )`;
+  }
+
+  async spentToday(): Promise<number> {
+    const [row] = await this.#sql<{ spent: number }[]>`
+      select coalesce(sum(cost_micro_usd), 0)::float8 as spent
+        from ella_desktop.daily_usage
+       where day = (now() at time zone 'utc')::date`;
+    return Number(row.spent);
   }
 
   async keepTalk(installId: string, talk: Talk, perDay: number): Promise<boolean> {
@@ -204,13 +214,8 @@ export class MemoryStore implements Store {
     return Promise.resolve(n <= perHour);
   }
 
-  admit(installId: string, limits: Limits): Promise<Admission> {
-    const today = this.#today();
-    let spent = 0;
-    for (const [key, day] of this.days) {
-      if (key.startsWith(`${today}/`)) spent += day.usage.costMicroUsd;
-    }
-    if (spent >= Math.round(limits.dailyUsd * 1_000_000)) return Promise.resolve("cap");
+  async admit(installId: string, limits: Limits): Promise<Admission> {
+    if (await this.spentToday() >= Math.round(limits.dailyUsd * 1_000_000)) return "cap";
 
     const minute = `${installId}@${this.now().toISOString().slice(0, 16)}`;
     const n = (this.minutes.get(minute) ?? 0) + 1;
@@ -230,6 +235,15 @@ export class MemoryStore implements Store {
     day.usage.completion += usage.completion;
     day.usage.costMicroUsd += Math.round(usage.costMicroUsd);
     return Promise.resolve();
+  }
+
+  spentToday(): Promise<number> {
+    const today = this.#today();
+    let spent = 0;
+    for (const [key, day] of this.days) {
+      if (key.startsWith(`${today}/`)) spent += day.usage.costMicroUsd;
+    }
+    return Promise.resolve(spent);
   }
 
   keepTalk(installId: string, talk: Talk, perDay: number): Promise<boolean> {

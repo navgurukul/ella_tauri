@@ -166,6 +166,18 @@ async function news(request: Request, deps: Deps, requestId: string): Promise<Re
     background: deps.background,
     now: deps.now,
     waitMs: deps.newsWaitMs,
+    // Making the day's story counts toward the cap, against the install
+    // whose request had it made, as its own chat would.
+    spend: {
+      underCap: async () =>
+        await deps.store.spentToday() < Math.round(deps.limits.dailyUsd * 1_000_000),
+      record: (usage) =>
+        deps.background(
+          deps.store.recordUsage(found.id, usage).catch((error) =>
+            console.error("usage not recorded", { id: requestId, detail: String(error) })
+          ),
+        ),
+    },
   });
   console.info("news", {
     id: requestId,

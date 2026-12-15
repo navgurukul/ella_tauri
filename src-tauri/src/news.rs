@@ -275,7 +275,7 @@ pub fn checked(mut told: TalkNews, level: &str) -> Option<TalkNews> {
 
 // ---------------------------------------------------------------- the talk
 
-/// Where a News talk is, as it is kept on the talk (`sessions.word_talk`), in
+/// Where a News talk is, as it is kept on the talk (`sessions.news_talk`), in
 /// the shape the phone keeps it (`mode_data`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -406,7 +406,7 @@ pub fn after_answer(talk: &NewsTalk, answer: &NewsAnswer) -> (NewsTalk, NewsMove
         return (talk.clone(), NewsMove::End { missed: false, now: false });
     }
     let said = answer.said.as_str();
-    let word = word_asked_about(said, talk).or_else(|| answer.word.as_deref().and_then(word_from));
+    let word = word_asked_about(said, talk).or_else(|| answer.word.as_deref().and_then(|word| model_word(said, word)));
     if let Some(word) = word {
         return (talk.clone(), NewsMove::Word { word, question: talk.asked().clone() });
     }
@@ -639,6 +639,28 @@ fn help_alone(words: &str) -> bool {
 /// The sentences of `said`, each with its stops, as the phone cuts them for help.
 fn help_sentences(said: &str) -> Vec<&str> {
     rules().sentence.find_iter(said).map(|found| found.as_str()).collect()
+}
+
+/// The word the model heard asked about, when [word_asked_about] caught
+/// none: only one that `said` names, in a turn that says nothing else. Every
+/// sentence but a "sorry" or an "I don't understand" has to hold it, so an
+/// answer given beside the question ("What does metro mean? I think it is a
+/// train.") is an answer, as the phrases have it.
+fn model_word(said: &str, word: &str) -> Option<String> {
+    let word = word_from(word)?;
+    let rules = rules();
+    let mut named = false;
+    for sentence in help_sentences(said) {
+        let words = comparable(sentence);
+        if words.is_empty() || rules.only_help_words.is_match(&words) || help_alone(&words) {
+            continue;
+        }
+        if !has_word(&words, &word) {
+            return None;
+        }
+        named = true;
+    }
+    named.then_some(word)
 }
 
 /// Whether `said` says they did not follow the story, or asks Ella to explain

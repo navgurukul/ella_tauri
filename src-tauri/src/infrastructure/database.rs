@@ -142,6 +142,17 @@ impl Database {
         Ok(())
     }
 
+    /// Moves the start of talk review sending `days` back, for tests of what
+    /// a talk closed on a later day sends.
+    #[cfg(test)]
+    pub fn reviews_began_days_ago(&self, days: i64) -> EllaResult<()> {
+        self.connection()?.execute(
+            "UPDATE talk_reviews_since SET since = ?1",
+            [(chrono::Utc::now() - chrono::Duration::days(days)).to_rfc3339()],
+        )?;
+        Ok(())
+    }
+
     /// Moves a talk, and everything said in it, `days` back, for tests of
     /// what another day brings.
     #[cfg(test)]
@@ -1183,8 +1194,6 @@ impl Database {
         Ok(())
     }
 
-    /// Whether the learner has talked about the news on `today`: a news talk
-    /// begun that day that they spoke in.
     /// The days of the stories the learner has talked about in a News talk,
     /// `YYYY-MM-DD`: one of Ella's own, with no day, is left out.
     pub fn news_days_talked(&self) -> EllaResult<std::collections::HashSet<String>> {
@@ -1207,6 +1216,8 @@ impl Database {
             .collect())
     }
 
+    /// Whether the learner has talked about the news on `today`: a news talk
+    /// begun that day that they spoke in.
     pub fn news_played_on(&self, today: &str) -> EllaResult<bool> {
         Ok(self.connection()?.query_row(
             "SELECT EXISTS (
@@ -1363,7 +1374,9 @@ impl Database {
     /// Finished talks still to send for review, oldest first, at most
     /// `limit`: those never sent, and those whose assessment changed since
     /// they were. Only talks finished since this laptop first had review
-    /// sending (`talk_reviews_since`): nothing from before leaves it.
+    /// sending (`talk_reviews_since`): nothing from before leaves it. A word
+    /// or news talk nobody answered in, closed on a later day
+    /// (`finish_own_talks_before`), has nothing to review and is never sent.
     pub fn talks_to_review(&self, limit: u32) -> EllaResult<Vec<String>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
@@ -1374,6 +1387,10 @@ impl Database {
               WHERE s.status = 'complete'
                 AND s.completed_at >= since.since
                 AND (sent.session_id IS NULL OR sent.assessment IS NOT s.assessment)
+                AND (
+                  COALESCE(s.kind, '') NOT IN ('word', 'news')
+                  OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner')
+                )
               ORDER BY s.completed_at
               LIMIT ?1",
         )?;
@@ -1393,21 +1410,20 @@ impl Database {
         Ok(())
     }
 
-    /// Closes every word or news talk still open that began before `today`
-    /// and that the learner answered in, as of its last line, and says how
-    /// many it closed. One closed this way ended when it was last spoken in: a talk
-    /// from before talk reviews began is never sent for one. A talk nobody
-    /// answered in, a card opened and backed out of, is left as it is.
+    /// Closes every word or news talk still open that began before `today`,
+    /// as of its last line, and says how many it closed. One closed this way
+    /// ended when it was last spoken in: a talk from before talk reviews
+    /// began is never sent for one. A talk nobody answered in, a card opened
+    /// and backed out of, closes too, so Continue never opens an earlier
+    /// day's word or story: it counts for nothing, as it never did, and is
+    /// never sent for review (`talks_to_review`).
     pub fn finish_own_talks_before(&self, today: &str) -> EllaResult<usize> {
         Ok(self.connection()?.execute(
-            "UPDATE sessions SET status = 'complete', completed_at = (
+            "UPDATE sessions SET status = 'complete', completed_at = COALESCE((
                SELECT m.created_at FROM messages m WHERE m.session_id = sessions.id
                ORDER BY julianday(m.created_at) DESC, m.rowid DESC LIMIT 1
-             )
-             WHERE kind IN ('word', 'news') AND status = 'active' AND date(started_at, 'localtime') < ?1
-               AND EXISTS (
-                 SELECT 1 FROM messages m WHERE m.session_id = sessions.id AND m.speaker = 'learner'
-               )",
+             ), started_at)
+             WHERE kind IN ('word', 'news') AND status = 'active' AND date(started_at, 'localtime') < ?1",
             params![today],
         )?)
     }

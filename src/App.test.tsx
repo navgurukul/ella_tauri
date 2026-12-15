@@ -2824,6 +2824,55 @@ describe("News talk", () => {
     }
   });
 
+  it("leaves Home's card once the day moves on, as on a laptop closed overnight with Ella open", async () => {
+    await saveLearner("Asha", 14);
+    // On the new day the backend holds yesterday's story back until the day's comes.
+    let newDay = false;
+    const read = bridge.bootstrap.bind(bridge);
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      return snapshot.learner ? { ...snapshot, news: newDay ? null : METRO } : snapshot;
+    });
+    const finish = vi.spyOn(bridge, "finishOwnTalksLeftOpen");
+    try {
+      render(<App />);
+      await screen.findByRole("button", { name: "India news, 4 min: Pune opens a new metro line" });
+      const closings = finish.mock.calls.length;
+      // The window is seen again the next morning.
+      newDay = true;
+      vi.setSystemTime(new Date(Date.now() + 24 * 60 * 60_000));
+      fireEvent.focus(window);
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: /Pune opens a new metro line/ })).not.toBeInTheDocument(),
+      );
+      // Talks left open on the day gone by are closed too.
+      expect(finish.mock.calls.length).toBeGreaterThan(closings);
+    } finally {
+      home.mockRestore();
+      finish.mockRestore();
+    }
+  });
+
+  it("reads Home again when the card's talk cannot open, as for a story held back", async () => {
+    await saveLearner("Asha", 14);
+    const home = withNews();
+    const start = vi
+      .spyOn(bridge, "startNews")
+      .mockRejectedValue(new Error("Today's news isn't here yet. Check your internet and try again soon."));
+    try {
+      render(<App />);
+      const card = await screen.findByRole("button", { name: "India news, 4 min: Pune opens a new metro line" });
+      const reads = home.mock.calls.length;
+      fireEvent.click(card);
+      await waitFor(() => expect(home.mock.calls.length).toBeGreaterThan(reads));
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("End talk")).not.toBeInTheDocument();
+    } finally {
+      home.mockRestore();
+      start.mockRestore();
+    }
+  });
+
   it("waits under Today's talk with what the news is about and its headline, and opens its talk", async () => {
     await saveLearner("Asha", 14);
     const home = withNews();

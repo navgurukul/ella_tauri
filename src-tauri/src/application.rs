@@ -8942,8 +8942,8 @@ mod word_talk_tests {
         // the learner may still be in it.
         service.bootstrap().unwrap();
         assert_eq!(service.get_session(&left.id).unwrap().status, "active");
-        // Home shown closes it.
-        assert_eq!(service.finish_own_talks_left_open().unwrap(), 1);
+        // Home shown closes it, and the card nobody answered in.
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 2);
         let home = service.bootstrap().unwrap();
         let closed = service.get_session(&left.id).unwrap();
         assert_eq!(closed.status, "complete");
@@ -8953,7 +8953,31 @@ mod word_talk_tests {
         let last = closed.messages.last().unwrap();
         assert_eq!(closed.completed_at.as_deref(), Some(last.created_at.as_str()));
         assert!(service.database.talks_to_review(10).unwrap().is_empty());
-        assert_eq!(service.get_session(&unanswered.id).unwrap().status, "active", "nobody answered in it");
+        // The card opened and backed out of is closed too, so Continue never
+        // opens yesterday's word.
+        assert_eq!(service.get_session(&unanswered.id).unwrap().status, "complete", "nobody answered in it");
+        assert!(home.recent_sessions.iter().all(|session| session.status != "active"));
+    }
+
+    #[test]
+    fn a_word_talk_nobody_answered_in_is_closed_the_next_day_and_never_sent_for_review() {
+        let service = demo();
+        service.database.reviews_began_days_ago(3).unwrap();
+        let unanswered = service.start_word().unwrap();
+        let left = service.start_word().unwrap();
+        reply(&service, &left.id, "It means before now");
+        for session in [&unanswered, &left] {
+            service.database.backdate(&session.id, 1).unwrap();
+        }
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 2);
+        let closed = service.get_session(&unanswered.id).unwrap();
+        assert_eq!(closed.status, "complete");
+        assert_eq!(closed.completed_at.as_deref(), Some(closed.messages.last().unwrap().created_at.as_str()));
+        // With review sending begun before both, only the one answered in goes.
+        assert_eq!(service.database.talks_to_review(10).unwrap(), [left.id.clone()]);
+        // It counts for nothing: no talk done, no word had.
+        assert_eq!(service.database.talks_done().unwrap(), 1);
+        assert_eq!(service.database.word_history().unwrap().len(), 1);
     }
 
     #[test]
@@ -9287,17 +9311,18 @@ mod news_talk_tests {
         service.bootstrap().unwrap();
         assert_eq!(service.get_session(&left.id).unwrap().status, "active");
         // Home shown closes it, as of its last line, so Continue never takes
-        // it up again.
-        assert_eq!(service.finish_own_talks_left_open().unwrap(), 1);
+        // it up again, and the card nobody answered in as well, so Continue
+        // never opens Monday's story as today's news.
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 2);
         let closed = service.get_session(&left.id).unwrap();
         assert_eq!(closed.status, "complete");
         let last = closed.messages.last().unwrap();
         assert_eq!(closed.completed_at.as_deref(), Some(last.created_at.as_str()));
         let home = service.bootstrap().unwrap();
-        assert!(home.recent_sessions.iter().all(|session| session.id != left.id || session.status != "active"));
+        assert!(home.recent_sessions.iter().all(|session| session.status != "active"));
         // Monday's talk counts for Monday, never for Tuesday.
         assert!(!service.database.news_played_on(&today()).unwrap());
-        assert_eq!(service.get_session(&unanswered.id).unwrap().status, "active", "nobody answered in it");
+        assert_eq!(service.get_session(&unanswered.id).unwrap().status, "complete", "nobody answered in it");
     }
 
     #[test]

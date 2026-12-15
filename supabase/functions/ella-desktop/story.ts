@@ -6,6 +6,8 @@
 
 import type { ChatConfig } from "./config.ts";
 import { endpoint } from "./config.ts";
+import { usageFrom } from "./chat.ts";
+import type { Usage } from "./store.ts";
 import {
   type DayNews,
   dayNewsFrom,
@@ -122,6 +124,8 @@ export async function writeNews(
   chat: ChatConfig,
   fetchFn: typeof fetch,
   budgetMs: number,
+  /** Told what each of the model's answers used, for the proxy's spend. */
+  used: (usage: Usage) => void = () => {},
 ): Promise<DayNews | null> {
   if (chat.apiKey === "" || items.length === 0) return null;
   // The item itself is held to the same line as the story: a disaster told
@@ -149,7 +153,14 @@ export async function writeNews(
   };
   const deadline = AbortSignal.timeout(budgetMs);
   for (let attempt = 1; attempt <= STORY_TRIES; attempt++) {
-    const value = await askModel(storyPrompt(place), newsList(items), chat, fetchFn, deadline);
+    const value = await askModel(
+      storyPrompt(place),
+      newsList(items),
+      chat,
+      fetchFn,
+      deadline,
+      used,
+    );
     if (value === null) return null;
     // No item at all is an answer: nothing today suits.
     if (field(value, "item") === null) {
@@ -176,6 +187,7 @@ async function askModel(
   chat: ChatConfig,
   fetchFn: typeof fetch,
   signal: AbortSignal,
+  used: (usage: Usage) => void,
 ): Promise<Json | null> {
   try {
     const response = await fetchFn(endpoint(chat.baseUrl, "chat/completions"), {
@@ -202,6 +214,9 @@ async function askModel(
       return null;
     }
     const answer = await response.json() as Json;
+    // Counted toward the day's cap even when the answer will not do.
+    const spent = usageFrom(field(answer, "usage"), chat.prices);
+    if (spent !== null) used(spent);
     const choices = field(answer, "choices");
     const message = Array.isArray(choices) ? field(choices[0] ?? null, "message") : undefined;
     const content = field(message ?? null, "content");

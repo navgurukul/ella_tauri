@@ -112,6 +112,21 @@ fn not_knowing_gets_an_example_an_unclear_answer_the_question_again_then_ella_mo
 }
 
 #[test]
+fn the_models_word_counts_only_in_a_turn_that_names_it_and_says_nothing_else() {
+    // An answer given beside the question is an answer, as the phrases have it.
+    let beside =
+        NewsAnswer { word: Some("metro".into()), ..heard("What does metro mean? I think it is a train.", Heard::Answered) };
+    assert_eq!(word_asked_about(&beside.said, &talk()), None);
+    assert_eq!(kind(&after_answer(&talk(), &beside).1), "ask");
+    // A word they never said is not one they asked about.
+    let unsaid = NewsAnswer { word: Some("airport".into()), ..heard("what exactly is this metro", Heard::Answered) };
+    assert_eq!(kind(&after_answer(&talk(), &unsaid).1), "ask");
+    // Asked on its own, with a "sorry" beside it, it counts.
+    let sorry = NewsAnswer { word: Some("metro".into()), ..heard("Sorry. What exactly is this metro?", Heard::Answered) };
+    assert_eq!(kind(&after_answer(&talk(), &sorry).1), "word");
+}
+
+#[test]
 fn an_answer_that_is_not_sure_on_its_way_is_an_answer_and_only_a_short_one_is_stuck() {
     // A longer answer that says it does not know on its way is an answer,
     // as in Word builder (`words::stuck_on`).

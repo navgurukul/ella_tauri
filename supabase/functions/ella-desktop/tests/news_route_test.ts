@@ -1,6 +1,6 @@
 import { assert, assertEquals } from "@std/assert";
 import { createHandler, type Deps } from "../app.ts";
-import { type ChatConfig, DEFAULT_LIMITS, DEFAULT_PRICES } from "../config.ts";
+import { type ChatConfig, DEFAULT_LIMITS, DEFAULT_PRICES, type Limits } from "../config.ts";
 import { newsDay } from "../daily_news.ts";
 import { MemoryStore } from "../store.ts";
 import { METRO } from "./news_fixtures.ts";
@@ -19,14 +19,14 @@ const ok = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 
 /** A proxy over fake feeds, each with one calm item, and a model that picks the first. */
-function proxy(options: { apiKey?: string } = {}) {
+function proxy(options: { apiKey?: string; limits?: Limits } = {}) {
   const store = new MemoryStore();
   const pending: Promise<void>[] = [];
   let asked = 0;
   const deps: Deps = {
     store,
     chat: { ...CHAT, apiKey: options.apiKey ?? CHAT.apiKey },
-    limits: DEFAULT_LIMITS,
+    limits: options.limits ?? DEFAULT_LIMITS,
     background: (task) => pending.push(task),
     now: () => NOW,
     newsWaitMs: 0,
@@ -39,7 +39,10 @@ function proxy(options: { apiKey?: string } = {}) {
     fetch: () => {
       asked += 1;
       const story = JSON.stringify({ item: 1, ...METRO });
-      return Promise.resolve(ok({ choices: [{ message: { content: story } }] }));
+      return Promise.resolve(ok({
+        choices: [{ message: { content: story } }],
+        usage: { prompt_tokens: 9_000, completion_tokens: 600 },
+      }));
     },
   };
   const handle = createHandler(deps);
@@ -100,6 +103,32 @@ Deno.test("a story three days old, which the laptop would drop, is not told: Ell
   const told = await (await news(await token())).json();
   assertEquals(told.day, "");
   assertEquals(told.fresh, false);
+});
+
+Deno.test("making the day's story counts toward the cap, against the install that asked", async () => {
+  const { news, token, store, settled, asked } = proxy();
+  await news(await token());
+  await settled();
+  assertEquals(asked(), 1);
+  // 9,000 unseen prompt tokens and 600 written, at the default prices.
+  assertEquals(await store.spentToday(), 9_000 * DEFAULT_PRICES.miss + 600 * DEFAULT_PRICES.out);
+  const [install] = store.installs.keys();
+  const spent = [...store.days].find(([key]) => key.endsWith(`/${install}`))?.[1];
+  assertEquals(spent?.usage.completion, 600);
+  // It is no request of the install's own, so its requests a day are as they were.
+  assertEquals(spent?.requests, 0);
+});
+
+Deno.test("past the spend cap no story is made: laptops are told another, and it is tried later", async () => {
+  const { news, token, store, settled, asked } = proxy({
+    limits: { ...DEFAULT_LIMITS, dailyUsd: 0 },
+  });
+  const told = await (await news(await token())).json();
+  await settled();
+  assertEquals(asked(), 0);
+  assertEquals(told.day, "");
+  // Not claimed, so a request once the cap allows has it made.
+  assertEquals(await store.newsOf(newsDay(NOW)), null);
 });
 
 Deno.test("a story is claimed by one maker at a time, and a failed day is tried again later", async () => {

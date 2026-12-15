@@ -20,7 +20,7 @@
 import type { ChatConfig } from "./config.ts";
 import { type DayNews, dayNewsFrom, offLimits, ownStory, type Place } from "./news.ts";
 import { gatherFeeds } from "./news_feed.ts";
-import type { NewsStore } from "./store.ts";
+import type { NewsStore, Usage } from "./store.ts";
 import { writeNews } from "./story.ts";
 
 /** How long the model may take over the day's story, well inside a worker's life. */
@@ -57,6 +57,19 @@ export interface NewsDeps {
   clock?: () => number;
   /** How long to wait for a story being made; a test shortens it. */
   waitMs?: number;
+  /**
+   * The proxy's spend, which making the story counts toward as a chat does;
+   * none, in a test that does not look at it, counts nothing.
+   */
+  spend?: NewsSpend;
+}
+
+/** The proxy's daily spend, as making the day's story sees it. */
+export interface NewsSpend {
+  /** Whether today's spend is still under the cap: no story is made past it. */
+  underCap(): Promise<boolean>;
+  /** Counts what one of the model's answers used. */
+  record(usage: Usage): void;
 }
 
 /** The story a laptop is told, and whether it is today's. */
@@ -76,7 +89,8 @@ export function newsDay(at: Date): string {
     month: "2-digit",
     day: "2-digit",
   }).formatToParts(at);
-  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((found) => found.type === type)?.value ?? "";
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((found) => found.type === type)?.value ?? "";
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
@@ -145,6 +159,12 @@ async function makeNews(deps: NewsDeps, day: string): Promise<void> {
   const clock = deps.clock ?? (() => performance.now());
   const began = clock();
   try {
+    // Past the cap no story is made, as no chat is answered: laptops are told
+    // another, and a later request tries again.
+    if (deps.spend !== undefined && !await deps.spend.underCap()) {
+      console.info("news", { event: "not made: today's spend has reached the cap" });
+      return;
+    }
     // Many laptops can ask at once: one makes it.
     if (!await deps.store.claimNews(day)) return;
     let news: DayNews | null = null;
@@ -160,7 +180,14 @@ async function makeNews(deps: NewsDeps, day: string): Promise<void> {
         calm: items.filter((item) => !offLimits(item.text)).length,
         feeds: gave,
       });
-      news = await writeNews(items, placeFor(day), deps.chat, deps.fetch ?? fetch, MAKING_MS);
+      news = await writeNews(
+        items,
+        placeFor(day),
+        deps.chat,
+        deps.fetch ?? fetch,
+        MAKING_MS,
+        (usage) => deps.spend?.record(usage),
+      );
     } finally {
       await deps.store.keepNews(day, news === null ? null : JSON.stringify(news));
     }
