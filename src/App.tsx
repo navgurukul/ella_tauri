@@ -221,9 +221,19 @@ export default function App() {
     analytics.setProperties(learnerTraits(snapshot, build.current, osOf(navigator.userAgent)));
   }, [snapshot]);
   const shown = !gated && snapshot !== null;
+  // Signed in without a PIN: the PIN gate is what shows, whatever screen is
+  // set behind it, but for the screens drawn before it (onboarding, the mic
+  // check and the PIN change). The render and the analytics both read this.
+  const pinGated =
+    screen !== "onboarding" &&
+    screen !== "miccheck" &&
+    screen !== "pin" &&
+    Boolean(snapshot?.learner) &&
+    !snapshot?.learner?.has_pin;
+  const onScreen = pinGated ? "pin_gate" : screen;
   useEffect(() => {
-    if (shown) analytics.screen(screen);
-  }, [screen, shown]);
+    if (shown) analytics.screen(onScreen);
+  }, [onScreen, shown]);
 
   // A word talk left open on an earlier day is closed when Home is shown,
   // never on a snapshot read, which a talk under way can cause: one open on
@@ -238,6 +248,7 @@ export default function App() {
       })
       .catch(() => {});
   }, [homeShown]);
+
   /** The kind of the talk under way, for its end. */
   const talkKind = useRef<string>("talk");
   function talkStarted(kind: string, created: Session) {
@@ -399,12 +410,21 @@ export default function App() {
   }
 
   /**
-   * The placement chat is over: it read a level, or it was skipped. Either way
-   * Home comes next, and the backend's own figures come with it — the new
-   * level, and the streak and totals with the chat in them if it counted.
+   * Onboarding's placement chat is over: it read a level, or it was skipped.
+   * Either way onboarding is over, and the tutorial is done, once per
+   * learner, as Ella Mobile's `finishOnboarding` counts it. Home comes next,
+   * and the backend's own figures come with it — the new level, and the
+   * streak and totals with the chat in them if it counted.
    */
   function handlePlacementDone() {
-    analytics.event("tutorial_complete");
+    if (snapshot) analytics.tutorialComplete(learnerKey(snapshot));
+    setScreen("home");
+    void refreshSnapshot();
+  }
+
+  /** Onboarding is over without its placement chat: a learner logged in or
+   * was picked, whose tutorial was done before. Home comes next. */
+  function handleSignedIn() {
     setScreen("home");
     void refreshSnapshot();
   }
@@ -786,7 +806,8 @@ export default function App() {
           onSwitchProfile={handleSwitchProfile}
           onSetPin={handleSetPin}
           onPlacementRead={() => void refreshSnapshot()}
-          onDone={handlePlacementDone}
+          onPlacementDone={handlePlacementDone}
+          onDone={handleSignedIn}
         />
         {updateToast}
         {busy && <BusyVeil />}
@@ -796,7 +817,7 @@ export default function App() {
 
   // Signed in without a PIN: from before PINs, or an onboarding that stopped
   // before its PIN step. Nothing else opens until they choose one.
-  if (snapshot.learner && !snapshot.learner.has_pin) {
+  if (pinGated && snapshot.learner) {
     return (
       <>
         <PinGate

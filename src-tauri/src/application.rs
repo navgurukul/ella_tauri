@@ -1968,7 +1968,7 @@ impl AppService {
         let learner_message = Message {
             id: Uuid::new_v4().to_string(),
             speaker: Speaker::Learner,
-            content: safety::censor(clean),
+            content: safety::censor(clean, flagged),
             turn,
             created_at: created_at.clone(),
         };
@@ -2212,7 +2212,8 @@ impl AppService {
             Some(answer.value)
         };
         trace.record_llm_start();
-        let (after, reply) = if safety::flagged(clean) {
+        let flagged = safety::flagged(clean);
+        let (after, reply) = if flagged {
             // As in any talk: the model never hears it, and the question it
             // dodged comes again.
             trace.stage("llm:skipped", "learner turn flagged by the content filter");
@@ -2225,7 +2226,7 @@ impl AppService {
             // this build's lists do not have is not asked about: she moves on.
             let Some(revised) = words::day_word(&revised.word) else {
                 let (next, line, _) = words::after_revising(&talk, Knew::Said, name);
-                return self.finish_word_turn(session, turn, clean, next, line, trace, None);
+                return self.finish_word_turn(session, turn, clean, flagged, next, line, trace, None);
             };
             // Only a bare "I don't know" goes unheard by the model: one that
             // says more may hold a concern.
@@ -2311,7 +2312,7 @@ impl AppService {
                 });
             let scripted = || words::scripted_reaction(entry, clean, step);
             let (answer, reaction) = match reaction {
-                Some(Reaction::Concern) => return self.finish_word_turn(session, turn, clean, talk, concern(), trace, timed),
+                Some(Reaction::Concern) => return self.finish_word_turn(session, turn, clean, flagged, talk, concern(), trace, timed),
                 // Unclear needs no words of hers: the question comes again.
                 // Should the answer hold the word after all, her fixed ones do.
                 Some(Reaction::Unclear) => (
@@ -2331,18 +2332,20 @@ impl AppService {
             let line = words::move_line(&step, &reaction, entry, name);
             (next, line)
         };
-        self.finish_word_turn(session, turn, clean, after, reply, trace, timed)
+        self.finish_word_turn(session, turn, clean, flagged, after, reply, trace, timed)
     }
 
     /// The rest of a word talk's turn, once Ella's line is settled: the turn
     /// and where the talk is after it are kept together, she says it, and on
-    /// the last question's answer the talk closes.
+    /// the last question's answer the talk closes. `flagged` is the content
+    /// filter's decision on `clean`, which the saved copy follows.
     #[allow(clippy::too_many_arguments)]
     fn finish_word_turn(
         &self,
         session: &Session,
         turn: u32,
         clean: &str,
+        flagged: bool,
         after: WordTalk,
         reply: String,
         trace: &mut LatencyTrace,
@@ -2362,7 +2365,7 @@ impl AppService {
         let learner_message = Message {
             id: Uuid::new_v4().to_string(),
             speaker: Speaker::Learner,
-            content: safety::censor(clean),
+            content: safety::censor(clean, flagged),
             turn,
             created_at: created_at.clone(),
         };

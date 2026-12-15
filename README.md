@@ -1805,8 +1805,14 @@ events and user properties carry Ella Mobile's names
   under the install token. The proxy passes them to GA4's Measurement Protocol
   with the stream's API secret, which no laptop holds. Offline, or with no
   stream set on the proxy, they wait.
-- **What.** `screen_view` for each screen; `sign_up`, `login`, `logout`,
-  `tutorial_complete`; `talk_start` and `talk_end` with the talk's kind
+- **What.** `page_view` for each screen, with `page_title` the screen's name
+  (`pin_gate` while a learner chooses their PIN). Ella Mobile sends
+  `screen_view`, which a web stream does not take, so a report on screens
+  reads both names (earlier builds of Ella Desktop sent `screen_view` too). `sign_up`,
+  `login`, `logout`; `tutorial_complete` once per learner, when onboarding's
+  placement chat ends, placed or skipped, as Mobile's `finishOnboarding`, never
+  for "Find my level", Log in or the learner picker; `talk_start` and
+  `talk_end` with the talk's kind
   (`topic`, `partner`, `lesson`, `word`, `chore`), `talk_result`,
   `step_complete` and `level_up`. User properties: `cefr_level`, `level_step`,
   `age_band`, `joined_week`, `joined_month`, `talks_band`, `streak_band`,

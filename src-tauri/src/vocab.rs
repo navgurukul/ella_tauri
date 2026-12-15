@@ -32,7 +32,9 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
+use finl_unicode::categories::{CharacterCategories, MinorCategory};
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::infrastructure::safety;
 
@@ -398,8 +400,10 @@ pub struct Said {
 }
 
 /// The lowercase words of `text`: letters with any apostrophes inside
-/// ("don't"), curly apostrophes read as straight ones.
+/// ("don't"), curly apostrophes read as straight ones, and accents dropped
+/// ("café" is "cafe", as the word list has it).
 fn tokens(text: &str) -> Vec<String> {
+    let text: String = text.nfd().filter(|c| c.get_minor_category() != MinorCategory::Mn).collect();
     let text = text.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
     let mut tokens = Vec::new();
     let mut current = String::new();
@@ -831,6 +835,11 @@ mod tests {
         assert_eq!(words("My brother's bicycles"), ["brother", "bicycle"], "a possessive is its word");
         assert_eq!(words("Rahul ate poha"), ["eat"], "names and Hindi are not on the list; ate is eat");
         assert_eq!(words("I don’t know"), Vec::<&str>::new(), "a contraction is a little word");
+    }
+
+    #[test]
+    fn accented_words_count_as_the_word_list_has_them() {
+        assert_eq!(words("I met my naïve friend at the café."), ["meet", "naive", "friend", "cafe"]);
     }
 
     #[test]
