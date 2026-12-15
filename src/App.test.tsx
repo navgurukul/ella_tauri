@@ -1460,21 +1460,22 @@ describe("Ella levels", () => {
     expect((await bridge.bootstrap()).standing?.placed).toBe(true);
   });
 
-  it("counts the tutorial done when a placement chat places the learner, not when it is skipped", async () => {
+  it("counts the tutorial done when onboarding's placement chat is skipped, and never again from Find my level", async () => {
     const sent = vi.spyOn(analytics, "event");
     const tutorials = () => sent.mock.calls.filter(([name]) => name === "tutorial_complete");
     try {
       await reachPlacement("Riya");
       fireEvent.click(screen.getByRole("button", { name: "Skip" }));
       await screen.findByText("Namaste, Riya!");
-      expect(tutorials()).toHaveLength(0);
+      expect(tutorials()).toHaveLength(1);
 
-      // The chat taken later from the level map places her, and counts then.
+      // The chat taken later from the level map places her, and counts nothing more.
       fireEvent.click(screen.getByRole("button", { name: /my level: finding my voice/i }));
       fireEvent.click(await screen.findByRole("button", { name: "Not sure? Find my level" }));
       await typeAnswers(5);
       fireEvent.click(await screen.findByRole("button", { name: /let’s go/i }));
       await screen.findByText("Namaste, Riya!");
+      expect((await bridge.bootstrap()).standing?.placed).toBe(true);
       expect(tutorials()).toHaveLength(1);
     } finally {
       sent.mockRestore();
@@ -1494,17 +1495,26 @@ describe("Ella levels", () => {
     }
   });
 
-  it("does not count the tutorial when a learner signs back in or is picked", async () => {
-    await saveLearner("Riya", 14);
+  it("does not count the tutorial when the picker switches from an unplaced learner to a placed one", async () => {
+    // Kavya is placed through her own placement chat.
+    await reachPlacement("Kavya");
+    await typeAnswers(5);
+    fireEvent.click(await screen.findByRole("button", { name: /let’s go/i }));
+    await screen.findByText("Namaste, Kavya!");
+    expect((await bridge.bootstrap()).standing?.placed).toBe(true);
+    cleanup();
+    // Riya is saved beside her, and never placed.
     await bridge.newProfile();
-    await saveLearner("Kavya", 15);
+    await saveLearner("Riya", 14);
     await bridge.logOut();
+
     const sent = vi.spyOn(analytics, "event");
     try {
       render(<App />);
       fireEvent.click(await screen.findByRole("button", { name: "Riya" }));
       await typePin("Riya");
       await screen.findByText("Namaste, Riya!");
+      expect((await bridge.bootstrap()).standing?.placed).toBe(false);
       fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
       await screen.findByText("My profile");
       fireEvent.click(screen.getByRole("button", { name: /switch learner/i }));

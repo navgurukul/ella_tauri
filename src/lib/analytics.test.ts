@@ -63,6 +63,15 @@ describe("Analytics", () => {
     expect(screen.params).toMatchObject({ page_title: "home", page_location: "app://ella-desktop/home" });
   });
 
+  it("counts a learner's tutorial once, and each learner's apart", async () => {
+    const { analytics, sent } = setUp();
+    analytics.tutorialComplete("learner-1");
+    analytics.tutorialComplete("learner-1");
+    analytics.tutorialComplete("learner-2");
+    await analytics.flush();
+    expect(sent[0].events.map((event) => event.name)).toEqual(["tutorial_complete", "tutorial_complete"]);
+  });
+
   it("refuses names GA4 would not take", async () => {
     const { analytics, sent } = setUp();
     analytics.event("Talk End");
