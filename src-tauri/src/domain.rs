@@ -145,6 +145,25 @@ pub struct Session {
     /// other talk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub word: Option<WordShown>,
+    /// On a News talk, the story its card shows; left out of every other talk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub news: Option<NewsShown>,
+}
+
+/// A day's story, as Home's news card and a News talk's card show it
+/// (`crate::news`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NewsShown {
+    /// "Pune opens a new metro line".
+    pub headline: String,
+    /// What it is about: "Space news", or "India news" or "World news".
+    pub category: String,
+    /// Whether it is the day's own news, not an earlier day's or Ella's own story.
+    pub fresh: bool,
+    /// What the card's Meaning and Translate show; none when the story has
+    /// no help that will do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headline_help: Option<crate::news::HeadlineHelp>,
 }
 
 /// Today's word, as Home's daily card, the word talk's card and its recap
@@ -247,6 +266,11 @@ pub struct AppSnapshot {
     /// Today's Word of the day, for Home's daily card under Today's talk.
     /// `None` once the learner has played it today, and when signed out.
     pub word: Option<WordShown>,
+    /// The day's story, for Home's News talk card. `None` before the laptop
+    /// has had one from the proxy, once the learner has talked about the news
+    /// today, below A2, and when signed out.
+    #[serde(default)]
+    pub news: Option<NewsShown>,
     /// How far the learner is through their level's words, for Home's Word
     /// builder card and My words (`crate::word_cards`). `None` when signed out.
     #[serde(default)]
@@ -656,6 +680,10 @@ pub struct SessionSummary {
     /// three talks, and when it made nothing new.
     #[serde(default)]
     pub new_words: Option<crate::vocab::TalkWords>,
+    /// One of Ella's own talks, Word builder or News talk: never scored, so
+    /// the recap keeps no place for skills grown while its notes come.
+    #[serde(default)]
+    pub unscored: bool,
 }
 
 #[derive(Debug, Clone)]

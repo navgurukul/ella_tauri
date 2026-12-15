@@ -89,6 +89,21 @@ const NAV_FOR: Partial<Record<Screen, NavKey | null>> = {
   words: null,
 };
 
+/** When Home looks again for the day's story after Ella is ready, in ms:
+ * the proxy can take some seconds to make it, and asking takes up to 15. */
+export const NEWS_LOOKS_MS = [5_000, 12_000, 25_000];
+
+/** How often the window looks whether the day has moved on, in ms. Timers
+ * sleep with the laptop, so it also looks as the window is seen again. */
+const DAY_LOOK_MS = 60_000;
+
+/** The day now, as the laptop has it (a talk's day, the streak, Today's
+ * word) and as India has it (the day's story, `news::india_today`). */
+function dayNow(now = new Date()): string {
+  const india = new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+  return `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}/${india}`;
+}
+
 export default function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [screen, setScreen] = useState<Screen>("onboarding");
@@ -183,6 +198,21 @@ export default function App() {
   // of her model while hidden in the tray and is loading it again: the page
   // stays as it was, under a veil, rather than the setup screen taking it.
   const waking = !gated && setup.state !== null && setup.state.stage !== "ready";
+  // Home is read as the window opens, before Ella has her engine. What only
+  // the engine knows, such as the day's news, comes with a re-read once she
+  // is ready: as the setup screen lets the learner in, and after she wakes.
+  const ready = setup.state?.stage === "ready";
+  useEffect(() => {
+    if (opened && ready) void refreshSnapshot();
+  }, [opened, ready]);
+  // The story can come a little after she is ready, while the proxy makes the
+  // day's: Home looks again a few times while it has no news card.
+  const waitingForNews = opened && ready && Boolean(snapshot?.learner) && !snapshot?.news;
+  useEffect(() => {
+    if (!waitingForNews) return;
+    const looks = NEWS_LOOKS_MS.map((after) => window.setTimeout(() => void refreshSnapshot(), after));
+    return () => looks.forEach((look) => window.clearTimeout(look));
+  }, [waitingForNews]);
   // Every screen shows this, so the veil rides along with it.
   const updateToast = (
     <>
@@ -235,19 +265,43 @@ export default function App() {
     if (shown) analytics.screen(onScreen);
   }, [onScreen, shown]);
 
-  // A word talk left open on an earlier day is closed when Home is shown,
-  // never on a snapshot read, which a talk under way can cause: one open on
-  // screen is never closed under the learner. Home then shows it closed.
+  // A window left open past midnight, as on a laptop closed overnight with
+  // Ella open, moves on with the day: Home is read again, so yesterday's word
+  // and story go (the backend holds back a story once India's day is not its
+  // day), and the talks left open on it close, below.
+  const [day, setDay] = useState(dayNow);
+  useEffect(() => {
+    const look = () => setDay(dayNow());
+    const timer = window.setInterval(look, DAY_LOOK_MS);
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("focus", look);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("focus", look);
+    };
+  }, []);
+  const dayRead = useRef(day);
+  useEffect(() => {
+    if (day === dayRead.current) return;
+    dayRead.current = day;
+    if (shown) void refreshSnapshot();
+  }, [day, shown]);
+
+  // A word or news talk left open on an earlier day is closed when Home is
+  // shown, or on Home as the day moves on, never on a snapshot read, which a
+  // talk under way can cause: one open on screen is never closed under the
+  // learner. Home then shows it closed.
   const homeShown = shown && screen === "home" && Boolean(snapshot?.learner);
   useEffect(() => {
     if (!homeShown) return;
     bridge
-      .finishWordTalksLeftOpen()
+      .finishOwnTalksLeftOpen()
       .then((closed) => {
         if (closed > 0) void refreshSnapshot();
       })
       .catch(() => {});
-  }, [homeShown]);
+  }, [homeShown, day]);
 
   /** The kind of the talk under way, for its end. */
   const talkKind = useRef<string>("talk");
@@ -452,6 +506,29 @@ export default function App() {
     await run(async () => {
       const created = await bridge.startWord();
       talkStarted("word", created);
+      setSession(created);
+      setTopicPartner(null);
+      setFinished(null);
+      setScreen("talk");
+    });
+  }
+
+  /** News talk, from Home's news card: like Word of the day, practice of
+   * another kind, which Ella's lesson does not ask first. */
+  async function handleNews() {
+    if (checkFirst()) return;
+    await run(async () => {
+      let created: Session;
+      try {
+        created = await bridge.startNews();
+      } catch (reason) {
+        // The card can be an earlier day's story, which the backend holds
+        // back once India's day has moved on: Home is read again, so it goes
+        // and Home looks for the day's.
+        void refreshSnapshot();
+        throw reason;
+      }
+      talkStarted("news", created);
       setSession(created);
       setTopicPartner(null);
       setFinished(null);
@@ -865,6 +942,7 @@ export default function App() {
             onStart={(topic) => throughEllaFirst(topic.label, () => void handleStart(topic))}
             onLesson={() => void handleLesson()}
             onWord={() => void handleWord()}
+            onNews={() => void handleNews()}
             onResume={(sessionId) => void handleResume(sessionId)}
             onLevels={openLevels}
             onAllTopics={() => setScreen("topics")}

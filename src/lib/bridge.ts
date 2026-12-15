@@ -168,12 +168,13 @@ function isTauriRuntime(): boolean {
 
 class TauriBridge implements EllaBridge {
   bootstrap = () => invoke<AppSnapshot>("bootstrap");
-  finishWordTalksLeftOpen = () => invoke<number>("finish_word_talks_left_open");
+  finishOwnTalksLeftOpen = () => invoke<number>("finish_own_talks_left_open");
   saveLearner = (name: string, age?: number | null) =>
     invoke<Learner>("save_learner", { name, age: age ?? null });
   startSession = (topicId: string) => invoke<Session>("start_session", { topicId });
   startLesson = () => invoke<Session>("start_lesson");
   startWord = () => invoke<Session>("start_word");
+  startNews = () => invoke<Session>("start_news");
   startPlacement = () => invoke<Session>("start_placement");
   /** The scores come back early on a channel of this call's own. */
   assessSession = (sessionId: string, onScored?: (scored: Assessment) => void) =>
@@ -487,6 +488,8 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
       // Word of the day's words and its talk are the backend's alone
       // (`words.rs`), so the preview offers none.
       word: null,
+      // Nor has it the day's news, which the proxy tells the app alone.
+      news: null,
       // Nor does it hear anyone, so no word is ever said aloud in it.
       words: null,
       // With no model to read a level, the backend never asks for the level
@@ -625,8 +628,8 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
     async bootstrap() {
       return snapshot(read());
     },
-    /** The preview has no word talk to leave open. */
-    async finishWordTalksLeftOpen() {
+    /** The preview has no word or news talk to leave open. */
+    async finishOwnTalksLeftOpen() {
       return 0;
     },
     async saveLearner(name, age) {
@@ -742,6 +745,9 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
     /** The preview has no word talk: Home never offers it one. */
     async startWord() {
       throw new Error("Word builder needs the Ella app.");
+    },
+    async startNews() {
+      throw new Error("News talk needs the Ella app.");
     },
     async startChore(choreId) {
       const state = read();

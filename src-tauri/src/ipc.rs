@@ -89,11 +89,11 @@ pub async fn bootstrap(state: State<'_, AppState>) -> Result<AppSnapshot, String
     off_main_thread(move || service.bootstrap()).await
 }
 
-/// Home is shown: the word talks left open on an earlier day are closed.
+/// Home is shown: the word and news talks left open on an earlier day are closed.
 #[tauri::command]
-pub async fn finish_word_talks_left_open(state: State<'_, AppState>) -> Result<usize, String> {
+pub async fn finish_own_talks_left_open(state: State<'_, AppState>) -> Result<usize, String> {
     let service = state.0.clone();
-    off_main_thread(move || service.finish_word_talks_left_open()).await
+    off_main_thread(move || service.finish_own_talks_left_open()).await
 }
 
 /// Where setup has got to, for a window that opened, or reloaded, after the
@@ -243,6 +243,13 @@ pub async fn start_lesson(state: State<'_, AppState>) -> Result<Session, String>
 pub async fn start_word(state: State<'_, AppState>) -> Result<Session, String> {
     let service = state.0.clone();
     off_main_thread(move || service.start_word()).await
+}
+
+/// News talk: the talk on the day's story, from Home's news card.
+#[tauri::command]
+pub async fn start_news(state: State<'_, AppState>) -> Result<Session, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.start_news()).await
 }
 
 /// The placement chat: onboarding's first talk, or the one the level map

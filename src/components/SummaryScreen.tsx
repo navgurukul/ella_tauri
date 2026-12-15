@@ -390,7 +390,8 @@ function tilesFor(
   const grew: TileKey[] = assessment && assessment.skills.length > 0 ? ["skills"] : [];
   if (summary.short) return [...word, "notice", ...grew];
   if (error) return [...word, "failed"];
-  if (!assessment) return summary.word ? ["word", "well", "fix"] : ["well", "fix", "skills"];
+  // Ella's own talks are never scored: no place kept for skills grown.
+  if (!assessment) return summary.unscored || summary.word ? [...word, "well", "fix"] : ["well", "fix", "skills"];
   const notes = assessment.notes;
   if (!notes) return [...word, ...grew, "notice"];
   const skills: TileKey[] = grew.length > 0 || aimToTry(assessment) ? ["skills"] : [];

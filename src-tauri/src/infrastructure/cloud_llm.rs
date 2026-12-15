@@ -77,6 +77,17 @@ pub const CLOUD_MAX_TOKENS: u32 = 4096;
 /// How long a batch of analytics may take to go; it waits for the next round
 /// otherwise.
 const ANALYTICS_LIMIT: Duration = Duration::from_secs(15);
+/// How long asking for the day's news story may take: the proxy waits up to
+/// six seconds for one being made.
+const NEWS_LIMIT: Duration = Duration::from_secs(15);
+/// The day's own story is asked for again after this long, so a new day's
+/// comes in soon after the old one's day is over...
+const NEWS_KEPT_FRESH: Duration = Duration::from_secs(60 * 60);
+/// ...and one that is not the day's own (made for an earlier day, or one of
+/// Ella's own while the day's is made) after this long.
+const NEWS_KEPT_STALE: Duration = Duration::from_secs(10 * 60);
+/// No sooner than this after asking, whatever came of it.
+const NEWS_ASK_GAP: Duration = Duration::from_secs(2 * 60);
 
 /// What one request asks for, beyond its messages.
 #[derive(Debug, Clone, Copy)]
@@ -175,6 +186,18 @@ pub struct CloudLlm {
     token: Mutex<Option<String>>,
     health: Mutex<Health>,
     probing: AtomicBool,
+    /// The day's news story as the proxy last told it, and when it was asked
+    /// for (`day_news`).
+    news: Mutex<NewsKept>,
+    asking_news: AtomicBool,
+}
+
+/// The news story kept between asks.
+#[derive(Debug, Default)]
+struct NewsKept {
+    told: Option<Value>,
+    told_at: Option<Instant>,
+    asked_at: Option<Instant>,
 }
 
 impl CloudLlm {
@@ -204,6 +227,9 @@ impl CloudLlm {
             .unwrap_or_else(|| models_root.join("cloud").join("install-token"));
         let cloud = Arc::new(Self::new(url, Some(token_file)));
         cloud.probe_now();
+        // Asked for now, while the model loads, so the story is here by the
+        // time the window re-reads Home as Ella is ready.
+        cloud.day_news();
         Some(cloud)
     }
 
@@ -229,7 +255,62 @@ impl CloudLlm {
                 looked_in_vain: None,
             }),
             probing: AtomicBool::new(false),
+            news: Mutex::new(NewsKept::default()),
+            asking_news: AtomicBool::new(false),
         }
+    }
+
+    /// The day's News talk story as the proxy last told it (`GET /v1/news`),
+    /// at once: Home never waits on the network for it. When it is missing
+    /// or old, it is asked for again on a thread of its own, for the next
+    /// look; `None` until a first answer comes. The day's own story is old
+    /// once India's day is no longer its day, however little time `Instant`
+    /// counted (it misses a laptop asleep overnight): it is asked for again,
+    /// and not offered meanwhile, so Home looks again for the new day's.
+    pub fn day_news(self: &Arc<Self>) -> Option<Value> {
+        let kept = self.news.lock().unwrap_or_else(PoisonError::into_inner);
+        let told = kept.told.clone();
+        let fresh = told.as_ref().and_then(|told| told["fresh"].as_bool()) == Some(true);
+        let today = crate::news::india_today();
+        let day_over = fresh && told.as_ref().and_then(|told| told["day"].as_str()) != Some(today.as_str());
+        let keep_for = if fresh { NEWS_KEPT_FRESH } else { NEWS_KEPT_STALE };
+        let old = day_over || kept.told_at.is_none_or(|at| at.elapsed() >= keep_for);
+        let asked_lately = kept.asked_at.is_some_and(|at| at.elapsed() < NEWS_ASK_GAP);
+        drop(kept);
+        if old && !asked_lately && !self.asking_news.swap(true, Ordering::AcqRel) {
+            let cloud = Arc::clone(self);
+            thread::spawn(move || {
+                let asked = cloud.ask_news();
+                let mut kept = cloud.news.lock().unwrap_or_else(PoisonError::into_inner);
+                kept.asked_at = Some(Instant::now());
+                match asked {
+                    Ok(told) => {
+                        kept.told = Some(told);
+                        kept.told_at = Some(Instant::now());
+                    }
+                    Err(why) => eprintln!("[news] could not ask for the day's story: {why}"),
+                }
+                drop(kept);
+                cloud.asking_news.store(false, Ordering::Release);
+            });
+        }
+        if day_over {
+            return None;
+        }
+        told
+    }
+
+    /// Asks the proxy for the day's story, under this install's token.
+    fn ask_news(&self) -> Result<Value, String> {
+        let token = self.token()?;
+        self.client
+            .get(format!("{}/v1/news", self.base_url))
+            .timeout(NEWS_LIMIT)
+            .bearer_auth(token)
+            .send()
+            .and_then(|response| response.error_for_status())
+            .and_then(|response| response.json())
+            .map_err(|error| short(&error))
     }
 
     /// The proxy's host, for the launch's telemetry.
@@ -504,7 +585,8 @@ impl CloudLlm {
     /// Sends a finished talk for review (`POST /v1/talks`), under this
     /// install's token. `Ok(false)` when the proxy has had this install's
     /// talks for today; an error when it could not be sent, to try later.
-    pub fn send_talk(&self, talk: &Value) -> Result<bool, String> {
+    pub fn send_talk(&self, talk: &Value) -> Result<super::engines::TalkSent, String> {
+        use super::engines::TalkSent;
         let token = self.token()?;
         let response = self
             .client
@@ -514,8 +596,9 @@ impl CloudLlm {
             .send()
             .map_err(|error| short(&error))?;
         match response.status().as_u16() {
-            200 => Ok(true),
-            429 => Ok(false),
+            200 => Ok(TalkSent::Kept),
+            429 => Ok(TalkSent::Enough),
+            400 => Ok(TalkSent::Refused),
             status => Err(format!("the proxy answered {status}")),
         }
     }
@@ -1300,6 +1383,48 @@ mod tests {
         assert!(!cloud.usable());
         settled(&cloud);
         assert!(cloud.usable());
+    }
+
+    #[test]
+    fn the_days_story_is_held_back_and_asked_for_again_once_indias_day_has_changed() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/ella-desktop", listener.local_addr().unwrap());
+        drop(listener);
+        let cloud = Arc::new(CloudLlm::new(url, None));
+        let today = crate::news::india_today();
+        let yesterday = (chrono::NaiveDate::parse_from_str(&today, "%Y-%m-%d").unwrap() - chrono::Duration::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
+        // Told a minute ago, as after a night asleep: `Instant` saw little time go.
+        let keep = |day: &str, fresh: bool, asked: bool| {
+            let mut kept = cloud.news.lock().unwrap();
+            kept.told = Some(json!({"news": {}, "day": day, "fresh": fresh}));
+            kept.told_at = Some(Instant::now());
+            kept.asked_at = asked.then(Instant::now);
+        };
+        keep(&today, true, true);
+        assert_eq!(cloud.day_news().unwrap()["day"], today.as_str(), "today's own: offered");
+        keep(&yesterday, true, true);
+        assert_eq!(cloud.day_news(), None, "yesterday's own, on a new day: held back");
+        // A story that is not the day's own was never today's: kept as before.
+        keep(&yesterday, false, true);
+        assert_eq!(cloud.day_news().unwrap()["day"], yesterday.as_str());
+        keep("", false, true);
+        assert!(cloud.day_news().is_some(), "one of Ella's own");
+
+        // Yesterday's own, not asked for lately: asked for again at once.
+        keep(&yesterday, true, false);
+        assert_eq!(cloud.day_news(), None);
+        let started = Instant::now();
+        while cloud.news.lock().unwrap().asked_at.is_none() && started.elapsed() < Duration::from_secs(10) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(cloud.news.lock().unwrap().asked_at.is_some(), "asked for again");
+        // Today's own, told a minute ago, is not.
+        keep(&today, true, false);
+        assert!(cloud.day_news().is_some());
+        thread::sleep(Duration::from_millis(300));
+        assert!(cloud.news.lock().unwrap().asked_at.is_none(), "not asked for again");
     }
 
     #[test]

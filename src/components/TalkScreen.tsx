@@ -8,6 +8,7 @@ import {
 } from "./EllaMascot";
 import { PartnerFigure } from "./CastScreen";
 import { MicGlyph } from "./HomeScreen";
+import { NewsCard } from "./NewsTalk";
 import { wordFormsAt, WordCard } from "./WordOfTheDay";
 import { bridge } from "../lib/bridge";
 import { castName } from "../lib/presentation";
@@ -999,6 +1000,7 @@ export function TalkScreen({
               onSay={() => void hearWord()}
             />
           )}
+          {session.news && <NewsCard news={session.news} />}
 
           <div className="talk-cue" aria-hidden="true">
             {micStarting ? (

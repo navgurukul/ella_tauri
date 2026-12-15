@@ -942,7 +942,7 @@ function showRecap(ended) {
 // ------------------------------------------------------------------ transcripts
 
 const talks = { rows: [], next: null, open: null, seen: new Set(), timer: null };
-const KINDS = { talk: "Free talk", lesson: "Lesson", chore: "Role-play", word: "Word of the day", placement: "First talk" };
+const KINDS = { talk: "Free talk", lesson: "Lesson", chore: "Role-play", word: "Word of the day", news: "News talk", placement: "First talk" };
 
 function showView(view) {
   for (const button of document.querySelectorAll("[data-view]")) {

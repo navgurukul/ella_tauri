@@ -148,6 +148,28 @@ export interface Session {
   messages: Message[];
   /** On a Word of the day talk, the word its card shows; absent otherwise. */
   word?: WordShown | null;
+  /** On a News talk, the story its card shows; absent otherwise. */
+  news?: NewsShown | null;
+}
+
+/** A day's story, as Home's news card and a News talk's card show it
+ * (`news.rs`). */
+export interface NewsShown {
+  /** "Pune opens a new metro line". */
+  headline: string;
+  /** What it is about: "Space news", or "India news" or "World news". */
+  category: string;
+  /** Whether it is the day's own news, not an earlier day's or Ella's own. */
+  fresh: boolean;
+  /** What the card's Meaning shows; absent when the story has none. */
+  headline_help?: HeadlineHelp | null;
+}
+
+/** Help with a headline: it said simply, its hard words, and in Hindi. */
+export interface HeadlineHelp {
+  simple: string;
+  words: { word: string; meaning: string }[];
+  hindi: string;
 }
 
 /** Today's word, as Home's daily card, the word talk's card and its recap
@@ -266,6 +288,10 @@ export interface AppSnapshot {
   /** Today's Word of the day, for Home's daily card under Today's talk. Null
    * once the learner has played it today, and when signed out. */
   word?: WordShown | null;
+  /** The day's story, for Home's News talk card. Null before the laptop has
+   * had one from the proxy, once the learner has talked about the news
+   * today, below A2, and when signed out. */
+  news?: NewsShown | null;
   /** How far the learner is through their level's words, for Home's Word
    * builder card and My words. Null when signed out. */
   word_builder?: WordBuilder | null;
@@ -382,7 +408,7 @@ export interface Assessment {
   session_id: string;
   /** `word` for Word of the day, which is never scored: it counts for the
    * streak alone. */
-  kind: "placement" | "talk" | "word";
+  kind: "placement" | "talk" | "word" | "news";
   /** Where the learner stands after this talk. */
   standing: Standing;
   /** A placement's closing line, for its result. */
@@ -613,6 +639,9 @@ export interface SessionSummary {
   went_well?: string[];
   /** On a Word of the day talk, its word, for the recap's card. */
   word?: WordShown | null;
+  /** One of Ella's own talks, Word builder or News talk: never scored, so
+   * the recap keeps no place for skills grown. */
+  unscored?: boolean;
   /** On a word talk that revised earlier words, today's words by how they
    * went, for the recap's Today's words. */
   words_recap?: WordsRecap | null;
@@ -657,9 +686,9 @@ export interface VoiceStreamFinishInput {
 
 export interface EllaBridge {
   bootstrap(): Promise<AppSnapshot>;
-  /** Home is shown: closes the learner's word talks left open on an earlier
-   * day, and says how many it closed. */
-  finishWordTalksLeftOpen(): Promise<number>;
+  /** Home is shown: closes the learner's word and news talks left open on an
+   * earlier day, and says how many it closed. */
+  finishOwnTalksLeftOpen(): Promise<number>;
   /** Saves the open learner and signs them in. To save somebody new
    * alongside the learners already here, `newProfile` first. */
   saveLearner(name: string, age?: number | null): Promise<Learner>;
@@ -688,6 +717,7 @@ export interface EllaBridge {
   /** Word of the day: a short talk on today's word, from Home's daily card.
    * Its last answer closes the session, as a conversation's last turn does. */
   startWord(): Promise<Session>;
+  startNews(): Promise<Session>;
   /** The placement chat: a friendly first talk that ends once Ella has heard
    * enough to read a level, between five answers and twelve. Its last turn
    * closes the session, as a conversation's last turn does. */

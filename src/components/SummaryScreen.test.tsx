@@ -381,6 +381,15 @@ describe("the recap", () => {
   });
 });
 
+describe("News talk's recap", () => {
+  it("holds no place for skills while its notes come, since it is never scored", () => {
+    const summary = summaryOf({ topic_label: "News talk", went_well: ["Said what you think"], unscored: true });
+    renderRecap({ summary });
+    expect(screen.getByRole("region", { name: "Went well" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Skills grew" })).not.toBeInTheDocument();
+  });
+});
+
 describe("Word of the day's recap", () => {
   const BRAVE = {
     text: "brave",

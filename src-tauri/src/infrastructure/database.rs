@@ -42,6 +42,8 @@ pub struct SessionCurriculum {
     pub lesson_strengths: Option<Vec<String>>,
     /// On a Word of the day talk, where it is (`words::WordTalk`), as JSON.
     pub word_talk: Option<String>,
+    /// On a News talk, where it is (`news::NewsTalk`), as JSON.
+    pub news_talk: Option<String>,
 }
 
 /// The learner's curriculum as an assessment's transaction sees it.
@@ -129,13 +131,24 @@ impl Database {
         Ok(())
     }
 
-    /// Makes closing a word talk fail, as a database that cannot be written
-    /// would, for tests of what still works then.
+    /// Makes closing a word or news talk fail, as a database that cannot be
+    /// written would, for tests of what still works then.
     #[cfg(test)]
-    pub fn refuse_closing_word_talks(&self) -> EllaResult<()> {
+    pub fn refuse_closing_own_talks(&self) -> EllaResult<()> {
         self.connection()?.execute_batch(
-            "CREATE TRIGGER refuse_closing_word_talks BEFORE UPDATE OF status ON sessions
-             WHEN OLD.kind = 'word' BEGIN SELECT RAISE(FAIL, 'the database cannot be written'); END;",
+            "CREATE TRIGGER refuse_closing_own_talks BEFORE UPDATE OF status ON sessions
+             WHEN OLD.kind IN ('word', 'news') BEGIN SELECT RAISE(FAIL, 'the database cannot be written'); END;",
+        )?;
+        Ok(())
+    }
+
+    /// Moves the start of talk review sending `days` back, for tests of what
+    /// a talk closed on a later day sends.
+    #[cfg(test)]
+    pub fn reviews_began_days_ago(&self, days: i64) -> EllaResult<()> {
+        self.connection()?.execute(
+            "UPDATE talk_reviews_since SET since = ?1",
+            [(chrono::Utc::now() - chrono::Duration::days(days)).to_rfc3339()],
         )?;
         Ok(())
     }
@@ -260,6 +273,7 @@ fn migrate_connection(connection: &Connection) -> EllaResult<()> {
     add_spoken_time(connection)?;
     add_lessons(connection)?;
     add_words(connection)?;
+    add_news(connection)?;
     add_talk_reviews(connection)?;
     add_learner_pin(connection)?;
     Ok(())
@@ -529,7 +543,7 @@ impl Database {
     pub fn session_curriculum(&self, session_id: &str) -> EllaResult<SessionCurriculum> {
         self.connection()?
             .query_row(
-                "SELECT kind, target_skill, assessment, level_code, lesson_strengths, word_talk
+                "SELECT kind, target_skill, assessment, level_code, lesson_strengths, word_talk, news_talk
                  FROM sessions WHERE id = ?1",
                 [session_id],
                 |row| {
@@ -541,6 +555,7 @@ impl Database {
                         level_code: row.get(3)?,
                         lesson_strengths: strengths.as_deref().map(labels),
                         word_talk: row.get(5)?,
+                        news_talk: row.get(6)?,
                     })
                 },
             )
@@ -670,6 +685,7 @@ impl Database {
                         completed_at: row.get(5)?,
                         messages: Vec::new(),
                         word: None,
+                        news: None,
                     })
                 },
             )
@@ -727,7 +743,7 @@ impl Database {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
             "SELECT topic_id FROM sessions s
-             WHERE topic_id != 'placement' AND COALESCE(kind, '') <> 'word'
+             WHERE topic_id != 'placement' AND COALESCE(kind, '') NOT IN ('word', 'news')
                AND EXISTS (
                  SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner'
                )
@@ -769,7 +785,7 @@ impl Database {
                SELECT day, COUNT(*) AS talks FROM (
                  SELECT date(MIN(julianday(created_at)), 'localtime') AS day
                  FROM answers
-                 WHERE session_id NOT IN (SELECT id FROM sessions WHERE kind = 'word')
+                 WHERE session_id NOT IN (SELECT id FROM sessions WHERE kind IN ('word', 'news'))
                  GROUP BY session_id
                ) GROUP BY day
              )
@@ -832,7 +848,7 @@ impl Database {
                         AS ended_at,
                       l.current, l.agreed
                FROM sessions s LEFT JOIN ledger_state l ON l.session_id = s.id
-               WHERE s.status = 'complete' AND COALESCE(s.kind, '') <> 'word'
+               WHERE s.status = 'complete' AND COALESCE(s.kind, '') NOT IN ('word', 'news')
                  AND EXISTS (
                    SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner'
                  )
@@ -1122,6 +1138,100 @@ impl Database {
         )?)
     }
 
+    /// A News talk and its opening line: a session of kind `news`, pitched at
+    /// `level_code`, with where it is (`news_talk`). Like a word talk, it aims
+    /// at no skill and goes past no lesson.
+    pub fn create_news_session(
+        &self,
+        session: &Session,
+        opening: &Message,
+        level_code: &str,
+        news_talk: &str,
+    ) -> EllaResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        transaction.execute(
+            "INSERT INTO sessions(id, topic_id, topic_label, status, started_at, kind, level_code, news_talk)
+             VALUES(?1, ?2, ?3, 'active', ?4, 'news', ?5, ?6)",
+            params![
+                session.id,
+                session.topic_id,
+                session.topic_label,
+                session.started_at,
+                level_code,
+                news_talk
+            ],
+        )?;
+        insert_message(&transaction, &session.id, opening)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// One exchange of a News talk, and where the talk is after it, together.
+    pub fn persist_news_turn(
+        &self,
+        session_id: &str,
+        learner: &Message,
+        ella: &Message,
+        spoken_ms: Option<u64>,
+        news_talk: &str,
+    ) -> EllaResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        insert_message(&transaction, session_id, learner)?;
+        insert_message(&transaction, session_id, ella)?;
+        if let Some(spoken_ms) = spoken_ms {
+            transaction.execute(
+                "UPDATE messages SET spoken_ms = ?2 WHERE id = ?1",
+                params![learner.id, spoken_ms as i64],
+            )?;
+        }
+        transaction.execute(
+            "UPDATE sessions SET news_talk = ?2 WHERE id = ?1",
+            params![session_id, news_talk],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// The days of the stories the learner has talked about in a News talk,
+    /// `YYYY-MM-DD`: one of Ella's own, with no day, is left out.
+    pub fn news_days_talked(&self) -> EllaResult<std::collections::HashSet<String>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT news_talk FROM sessions s
+             WHERE kind = 'news' AND news_talk IS NOT NULL
+               AND EXISTS (
+                 SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner'
+               )",
+        )?;
+        let kept = statement
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(kept
+            .iter()
+            .filter_map(|kept| crate::news::read_news_talk(kept))
+            .map(|talk| talk.day)
+            .filter(|day| !day.is_empty())
+            .collect())
+    }
+
+    /// Whether the learner has talked about the news on `today`: a news talk
+    /// begun that day that they spoke in.
+    pub fn news_played_on(&self, today: &str) -> EllaResult<bool> {
+        Ok(self.connection()?.query_row(
+            "SELECT EXISTS (
+               SELECT 1 FROM sessions s
+               WHERE kind = 'news' AND date(started_at, 'localtime') = ?1
+                 AND EXISTS (
+                   SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner'
+                 )
+             )",
+            [today],
+            |row| row.get(0),
+        )?)
+    }
+
     /// A chore session: the same row as a free conversation plus the chore and
     /// character it belongs to, and — for ledger chores — the opening figure.
     #[allow(clippy::too_many_arguments)]
@@ -1264,7 +1374,9 @@ impl Database {
     /// Finished talks still to send for review, oldest first, at most
     /// `limit`: those never sent, and those whose assessment changed since
     /// they were. Only talks finished since this laptop first had review
-    /// sending (`talk_reviews_since`): nothing from before leaves it.
+    /// sending (`talk_reviews_since`): nothing from before leaves it. A word
+    /// or news talk nobody answered in, closed on a later day
+    /// (`finish_own_talks_before`), has nothing to review and is never sent.
     pub fn talks_to_review(&self, limit: u32) -> EllaResult<Vec<String>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
@@ -1275,6 +1387,10 @@ impl Database {
               WHERE s.status = 'complete'
                 AND s.completed_at >= since.since
                 AND (sent.session_id IS NULL OR sent.assessment IS NOT s.assessment)
+                AND (
+                  COALESCE(s.kind, '') NOT IN ('word', 'news')
+                  OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner')
+                )
               ORDER BY s.completed_at
               LIMIT ?1",
         )?;
@@ -1294,21 +1410,20 @@ impl Database {
         Ok(())
     }
 
-    /// Closes every word talk still open that began before `today` and that
-    /// the learner answered in, as of its last line, and says how many it
-    /// closed. One closed this way ended when it was last spoken in: a talk
-    /// from before talk reviews began is never sent for one. A talk nobody
-    /// answered in, a card opened and backed out of, is left as it is.
-    pub fn finish_word_talks_before(&self, today: &str) -> EllaResult<usize> {
+    /// Closes every word or news talk still open that began before `today`,
+    /// as of its last line, and says how many it closed. One closed this way
+    /// ended when it was last spoken in: a talk from before talk reviews
+    /// began is never sent for one. A talk nobody answered in, a card opened
+    /// and backed out of, closes too, so Continue never opens an earlier
+    /// day's word or story: it counts for nothing, as it never did, and is
+    /// never sent for review (`talks_to_review`).
+    pub fn finish_own_talks_before(&self, today: &str) -> EllaResult<usize> {
         Ok(self.connection()?.execute(
-            "UPDATE sessions SET status = 'complete', completed_at = (
+            "UPDATE sessions SET status = 'complete', completed_at = COALESCE((
                SELECT m.created_at FROM messages m WHERE m.session_id = sessions.id
                ORDER BY julianday(m.created_at) DESC, m.rowid DESC LIMIT 1
-             )
-             WHERE kind = 'word' AND status = 'active' AND date(started_at, 'localtime') < ?1
-               AND EXISTS (
-                 SELECT 1 FROM messages m WHERE m.session_id = sessions.id AND m.speaker = 'learner'
-               )",
+             ), started_at)
+             WHERE kind IN ('word', 'news') AND status = 'active' AND date(started_at, 'localtime') < ?1",
             params![today],
         )?)
     }
@@ -1730,6 +1845,16 @@ fn add_spoken_time(connection: &Connection) -> EllaResult<()> {
 fn add_words(connection: &Connection) -> EllaResult<()> {
     if !has_column(connection, "sessions", "word_talk")? {
         connection.execute("ALTER TABLE sessions ADD COLUMN word_talk TEXT", [])?;
+    }
+    Ok(())
+}
+
+/// Where each News talk is (`news::NewsTalk`, as JSON): a copy of its story
+/// and which question Ella asked last. Added the way `word_talk` was. Only a
+/// news talk (`kind = 'news'`) has one.
+fn add_news(connection: &Connection) -> EllaResult<()> {
+    if !has_column(connection, "sessions", "news_talk")? {
+        connection.execute("ALTER TABLE sessions ADD COLUMN news_talk TEXT", [])?;
     }
     Ok(())
 }
@@ -2921,6 +3046,7 @@ mod tests {
             completed_at: None,
             messages: Vec::new(),
             word: None,
+            news: None,
         };
         database
             .create_session(&session, &message(Speaker::Ella, 0, at), None, None, None, &LessonMark::default())
@@ -3842,6 +3968,7 @@ mod tests {
             completed_at: None,
             messages: Vec::new(),
             word: None,
+            news: None,
         };
         let praised = LessonMark {
             ready: true,

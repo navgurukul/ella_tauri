@@ -2329,6 +2329,17 @@ pub enum NextRecap {
     Placement,
 }
 
+/// What the proxy made of a talk sent for review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TalkSent {
+    /// It kept it.
+    Kept,
+    /// It has had enough of this laptop's talks for today.
+    Enough,
+    /// It will never keep it as it is (a 400): sending it again is no use.
+    Refused,
+}
+
 pub trait TutorEngine: Send + Sync {
     fn status(&self) -> EngineStatus;
 
@@ -2347,10 +2358,10 @@ pub trait TutorEngine: Send + Sync {
     /// it down can go ahead. Nothing by default.
     fn talk_over(&self) {}
 
-    /// Sends a finished talk for reviewers (`CloudLlm::send_talk`):
-    /// `Ok(false)` when the proxy has had enough of this laptop's for today,
-    /// an error when it cannot be sent now. Without a cloud, never.
-    fn send_talk_for_review(&self, _talk: &Value) -> Result<bool, String> {
+    /// Sends a finished talk for reviewers (`CloudLlm::send_talk`): what the
+    /// proxy made of it (`TalkSent`), or an error when it cannot be sent now.
+    /// Without a cloud, never.
+    fn send_talk_for_review(&self, _talk: &Value) -> Result<TalkSent, String> {
         Err("no cloud to send it to".into())
     }
 
@@ -2476,6 +2487,13 @@ pub trait TutorEngine: Send + Sync {
     /// laptop's model: a word talk leaves its prompt cache, its warm-ups and
     /// its errands alone.
     fn cloud_json(&self, _messages: &[Value], _why: &'static str) -> Option<CloudJson> {
+        None
+    }
+
+    /// The day's News talk story as the proxy last told it, as JSON
+    /// (`CloudLlm::day_news`), at once; `None` without the cloud, or before
+    /// it has told one. Asking again when it is old happens out of sight.
+    fn day_news(&self) -> Option<Value> {
         None
     }
 
@@ -4240,7 +4258,7 @@ impl TutorEngine for LocalEngine {
         self.queue.talk_over();
     }
 
-    fn send_talk_for_review(&self, talk: &Value) -> Result<bool, String> {
+    fn send_talk_for_review(&self, talk: &Value) -> Result<TalkSent, String> {
         match self.cloud.as_ref().filter(|cloud| cloud.usable()) {
             Some(cloud) => cloud.send_talk(talk),
             None => Err("the cloud is not up".into()),
@@ -4397,6 +4415,10 @@ impl TutorEngine for LocalEngine {
             ..JudgeTiming::default()
         });
         judged.ok().map(|(lines, _)| Corrections { lines, cloud: true })
+    }
+
+    fn day_news(&self) -> Option<Value> {
+        self.cloud.as_ref().and_then(CloudLlm::day_news)
     }
 
     fn cloud_json(&self, messages: &[Value], why: &'static str) -> Option<CloudJson> {
