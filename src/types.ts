@@ -657,6 +657,9 @@ export interface VoiceStreamFinishInput {
 
 export interface EllaBridge {
   bootstrap(): Promise<AppSnapshot>;
+  /** Home is shown: closes the learner's word talks left open on an earlier
+   * day, and says how many it closed. */
+  finishWordTalksLeftOpen(): Promise<number>;
   /** Saves the open learner and signs them in. To save somebody new
    * alongside the learners already here, `newProfile` first. */
   saveLearner(name: string, age?: number | null): Promise<Learner>;

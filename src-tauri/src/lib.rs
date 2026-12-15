@@ -219,6 +219,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ipc::bootstrap,
+            ipc::finish_word_talks_left_open,
             ipc::setup_state,
             ipc::retry_setup,
             ipc::save_learner,

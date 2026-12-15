@@ -67,7 +67,7 @@ export function XpSheet({ xp, onClose }: { xp: XpView; onClose: () => void }) {
           <li>
             <strong>+1 XP</strong> {per(xp.ms_per_xp)} you speak
           </li>
-          <li>Every talk counts: lessons, talk partners and Word of the day</li>
+          <li>Every talk counts: lessons, talk partners and Word builder</li>
           <li className="is-muted">Typed answers don’t count</li>
         </ul>
         <button className="btn btn--violet xp-sheet__done" onClick={onClose}>

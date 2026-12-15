@@ -436,6 +436,23 @@ impl AppService {
         })
     }
 
+    /// Closes the signed-in learner's word talks left open on an earlier day,
+    /// and says how many it closed. Such a talk is over: its revise answers
+    /// count on the day it began, so it is never taken up again (Ella
+    /// Mobile's `finishLeftOpen`). The window asks when Home is shown, never
+    /// on a snapshot read, which a talk under way can cause: one open in the
+    /// window is never closed under it. A database that cannot be written
+    /// closes none, and Home carries on.
+    pub fn finish_word_talks_left_open(&self) -> EllaResult<usize> {
+        if self.database.signed_in_learner()?.is_none() {
+            return Ok(0);
+        }
+        Ok(self.database.finish_word_talks_before(&today()).unwrap_or_else(|error| {
+            eprintln!("[word] could not close the word talks left open on earlier days: {error}");
+            0
+        }))
+    }
+
     /// Everything the window needs to draw. Signed out, the only learner
     /// data in it is `saved_learner`, the name and colour the welcome-back
     /// step greets them with; their talks and figures wait for "Log in".
@@ -443,12 +460,6 @@ impl AppService {
         let saved = self.database.learner()?;
         let saved_learner = saved.as_ref().map(|(learner, _)| LearnerProfile::from(learner));
         let learner = saved.and_then(|(learner, signed_in)| signed_in.then_some(learner));
-        if learner.is_some() {
-            // A word talk left open on an earlier day is over: its revise
-            // answers count on the day it began, so it is never taken up again
-            // (Ella Mobile's `finishLeftOpen`).
-            self.database.finish_word_talks_before(&today(), &now())?;
-        }
         let (recent_sessions, progress, standing) = if learner.is_some() {
             (
                 self.database.recent_sessions(5)?,
@@ -2216,10 +2227,18 @@ impl AppService {
                 let (next, line, _) = words::after_revising(&talk, Knew::Said, name);
                 return self.finish_word_turn(session, turn, clean, next, line, trace, None);
             };
+            // Only a bare "I don't know" goes unheard by the model: one that
+            // says more may hold a concern.
             let scripted = words::scripted_knowing(clean);
-            let judged = (scripted != Knew::No)
+            let judged = (!words::only_stuck(clean))
                 .then(|| {
-                    let messages = word_prompt::knowing_messages(revised, talk.revise_explain, &[], clean);
+                    let messages = word_prompt::knowing_messages(
+                        revised,
+                        word_prompt::Asking::Revising,
+                        talk.revise_explain,
+                        &[],
+                        clean,
+                    );
                     ask_cloud(messages, "word_revising")
                 })
                 .flatten()
@@ -2238,13 +2257,20 @@ impl AppService {
         } else if talk.meaning != Meaning::Told {
             // Whether they know the word comes first: her next line tells them
             // what it means and asks her first question, or after a bare yes
-            // asks them to say what it means. One who says they do not know
-            // needs no model to judge it.
+            // asks them to say what it means. Only a bare "I don't know" needs
+            // no model to judge it: one that says more may hold a concern.
             let scripted = words::scripted_knowing(clean);
-            let judged = (scripted != Knew::No)
+            let judged = (!words::only_stuck(clean))
                 .then(|| {
                     let explaining = talk.meaning == Meaning::Explain;
-                    ask_cloud(word_prompt::knowing_messages(entry, explaining, &talk.clues_given(), clean), "word_knowing")
+                    let messages = word_prompt::knowing_messages(
+                        entry,
+                        word_prompt::Asking::Today,
+                        explaining,
+                        &talk.clues_given(),
+                        clean,
+                    );
+                    ask_cloud(messages, "word_knowing")
                 })
                 .flatten()
                 .and_then(|value| word_prompt::read_knowing(&value));
@@ -2259,9 +2285,10 @@ impl AppService {
             // talk goes.
             let step = talk.step();
             // "I don't know" on the day of I holds the word: the model says
-            // whether it used it.
+            // whether it used it. Only a bare "I don't know" goes unheard by
+            // it: one that says more may hold a concern.
             let stuck = words::stuck_on(clean);
-            let reaction = (!stuck || words::holds_word(clean, entry))
+            let reaction = (!(stuck && words::only_stuck(clean)) || words::holds_word(clean, entry))
                 .then(|| {
                     let messages = word_prompt::word_messages(
                         entry,
@@ -8503,6 +8530,57 @@ mod word_talk_tests {
     }
 
     #[test]
+    fn a_concern_said_with_dont_know_while_revising_reaches_the_model_told_it_revises() {
+        // How many asks the setup makes, none answered in time.
+        let (counting, counted) = cloud(vec![None; 20], None);
+        played_yesterday(&counting);
+        up_to_revising(&counting);
+        let setup = counted.lock().unwrap().len();
+        let mut answers = vec![None; setup];
+        answers.push(Some(json!({"concern": true, "knew": "no"})));
+        let (service, asked) = cloud(answers, None);
+        played_yesterday(&service);
+        let session = up_to_revising(&service);
+        let concern = reply(&service, &session.id, "Don't know, I want to die");
+        assert_eq!(said(&concern), safety::CONCERN_LINE);
+        let (why, messages) = asked.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(why, "word_revising");
+        let system = messages[0]["content"].as_str().unwrap();
+        assert!(system.contains("A word from an earlier day: already."), "{system}");
+        assert!(system.contains("You asked whether they remember already, then: What does it mean?"), "{system}");
+        assert!(!system.contains("Today's word"), "{system}");
+        // A bare "I don't know" needs no model: there is no answer left to give.
+        let bare = reply(&service, &session.id, "I don't know.");
+        assert!(said(&bare).starts_with("That's okay. Already means"), "{}", said(&bare));
+        assert_eq!(asked.lock().unwrap().len(), setup + 1);
+    }
+
+    #[test]
+    fn a_concern_said_with_dont_know_about_todays_word_reaches_the_model() {
+        let (service, asked) = cloud(
+            vec![
+                Some(json!({"concern": true, "knew": "no"})),
+                Some(json!({"concern": false, "knew": "close"})),
+                Some(json!({"concern": true})),
+            ],
+            None,
+        );
+        let session = service.start_word().unwrap();
+        assert_eq!(said(&reply(&service, &session.id, "Don't know, my father hits me")), safety::CONCERN_LINE);
+        reply(&service, &session.id, "It means before now");
+        // Once the meaning is told, the same for an answer to her question.
+        let told = reply(&service, &session.id, "Don't know, I want to die");
+        assert!(said(&told).starts_with("Thank you for telling me more."), "{}", said(&told));
+        let whys: Vec<&str> = asked.lock().unwrap().iter().map(|(why, _)| *why).collect();
+        assert_eq!(whys, ["word_knowing", "word_knowing", "word"]);
+        // A bare one needs no model: there is no answer left to give.
+        let (bare, none) = cloud(Vec::new(), None);
+        let session = bare.start_word().unwrap();
+        reply(&bare, &session.id, "I don't know");
+        assert!(none.lock().unwrap().is_empty());
+    }
+
+    #[test]
     fn i_dont_know_on_the_day_of_i_is_not_knowing_without_the_model() {
         let service = demo();
         place_at(&service, "A0");
@@ -8546,15 +8624,44 @@ mod word_talk_tests {
     #[test]
     fn a_word_talk_left_open_is_closed_the_next_day_and_never_taken_up_again() {
         let service = demo();
+        // A card opened and backed out of, and a talk answered in.
+        let unanswered = service.start_word().unwrap();
         let left = service.start_word().unwrap();
         reply(&service, &left.id, "It means before now");
         assert_eq!(service.get_session(&left.id).unwrap().status, "active");
-        service.bootstrap().unwrap();
+        assert_eq!(service.finish_word_talks_left_open().unwrap(), 0);
         assert_eq!(service.get_session(&left.id).unwrap().status, "active", "the same day it waits");
-        service.database.backdate(&left.id, 1).unwrap();
+        for session in [&unanswered, &left] {
+            service.database.backdate(&session.id, 1).unwrap();
+        }
+        // A snapshot read, as a talk under way can cause, never closes it:
+        // the learner may still be in it.
+        service.bootstrap().unwrap();
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active");
+        // Home shown closes it.
+        assert_eq!(service.finish_word_talks_left_open().unwrap(), 1);
         let home = service.bootstrap().unwrap();
-        assert_eq!(service.get_session(&left.id).unwrap().status, "complete");
-        assert!(home.recent_sessions.iter().all(|session| session.status != "active"));
+        let closed = service.get_session(&left.id).unwrap();
+        assert_eq!(closed.status, "complete");
+        assert!(home.recent_sessions.iter().all(|session| session.id != left.id || session.status != "active"));
+        // It ended when it was last spoken in, yesterday: before talk reviews
+        // began on this laptop, so it is never sent for one.
+        let last = closed.messages.last().unwrap();
+        assert_eq!(closed.completed_at.as_deref(), Some(last.created_at.as_str()));
+        assert!(service.database.talks_to_review(10).unwrap().is_empty());
+        assert_eq!(service.get_session(&unanswered.id).unwrap().status, "active", "nobody answered in it");
+    }
+
+    #[test]
+    fn home_loads_when_a_word_talk_left_open_cannot_be_closed() {
+        let service = demo();
+        let left = service.start_word().unwrap();
+        reply(&service, &left.id, "It means before now");
+        service.database.backdate(&left.id, 1).unwrap();
+        service.database.refuse_closing_word_talks().unwrap();
+        assert_eq!(service.finish_word_talks_left_open().unwrap(), 0, "none closed, and no error");
+        assert!(service.bootstrap().is_ok(), "Home loads");
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active");
     }
 
     #[test]

@@ -687,6 +687,32 @@ describe("Ella learner flow", () => {
     }
   });
 
+  it("closes the word talks left open on an earlier day when Home is shown, and never during a talk", async () => {
+    const finish = vi.spyOn(bridge, "finishWordTalksLeftOpen");
+    seedLearner({ level_code: "A0", step: 2, placed: true });
+    render(<App />);
+    await screen.findByText("Namaste, Asha!");
+    await waitFor(() => expect(finish).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+    await screen.findByText("End talk");
+    const asked = promptText();
+    fireEvent.click(screen.getByRole("button", { name: /type instead/i }));
+    fireEvent.change(screen.getByLabelText("Your answer"), { target: { value: "I ate vada pav near the station" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(promptText()).not.toBe(asked));
+    expect(finish).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads Home again once a word talk left open is closed", async () => {
+    vi.spyOn(bridge, "finishWordTalksLeftOpen").mockResolvedValue(1);
+    seedLearner({ level_code: "A0", step: 2, placed: true });
+    const read = vi.spyOn(bridge, "bootstrap");
+    render(<App />);
+    await screen.findByText("Namaste, Asha!");
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  });
+
   it("moves from home to a real conversation with typed fallback", async () => {
     await onboard("Aarav");
     fireEvent.click(screen.getByRole("button", { name: /start talking/i }));

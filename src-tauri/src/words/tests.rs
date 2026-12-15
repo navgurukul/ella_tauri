@@ -578,6 +578,37 @@ fn a_contraction_is_heard_as_the_words_it_stands_for() {
 }
 
 #[test]
+fn only_a_pronouns_s_is_is_and_an_id_before_been_is_had() {
+    let holds = |said: &str, word: &str| holds_word(said, day_word(word).unwrap());
+    // On the day of be, a possessive is no form of it.
+    assert!(!holds("My mother's phone", "be"));
+    assert!(!holds("My sister's bag", "be"));
+    for said in ["It's my bag", "He's tall", "She's my friend", "That's my phone", "There's a cat", "What's that?"] {
+        assert!(holds(said, "be"), "{said:?}");
+    }
+    assert_eq!(in_full("My sister's bag, and that's it."), "My sister's bag, and that is it.");
+    // "I'd been" is had; "I'd like" stays would.
+    assert!(holds("I'd been to Delhi", "have"));
+    assert!(!holds("I'd like some tea", "have"));
+    assert_eq!(in_full("I'd been there. I'd go."), "i had been there. i would go.");
+}
+
+#[test]
+fn only_a_bare_i_dont_know_needs_no_model() {
+    for said in ["I don't know", "I don't know.", "No idea", "pata nahi", "", "hmm", "pass"] {
+        assert!(only_stuck(said), "{said:?}");
+    }
+    for said in ["Don't know, I want to die", "Don't know, my father hits me", "Not sure, nobody talks to me"] {
+        assert!(stuck_on(said), "{said:?} is stuck");
+        assert!(!only_stuck(said), "{said:?} says more");
+    }
+    // Only a bare "I don't know": anything else is the model's to judge.
+    for said in ["Umm, I don't know.", "No", "I think it means sad"] {
+        assert!(!only_stuck(said), "{said:?}");
+    }
+}
+
+#[test]
 fn i_dont_know_holding_the_word_is_not_knowing_unless_the_model_heard_it_used() {
     let talk = told("I");
     let (_, step) = after_answer(&talk, &answer("I don't know"));

@@ -58,6 +58,8 @@ pub struct WordDay {
     pub id: String,
     /// The day it was started on, `YYYY-MM-DD`.
     pub day: String,
+    /// The level it was pitched at (`sessions.level_code`).
+    pub level: Option<String>,
     pub talk: WordTalk,
 }
 
@@ -73,11 +75,12 @@ pub struct CardWord {
     pub due: String,
 }
 
-/// The learner's word talks as the database keeps them, `(id, day, kept)`,
-/// oldest first, read; one whose kept state is not a word talk's is left out.
-pub fn word_days(kept: Vec<(String, String, String)>) -> Vec<WordDay> {
+/// The learner's word talks as the database keeps them, `(id, day, level,
+/// kept)`, oldest first, read; one whose kept state is not a word talk's is
+/// left out.
+pub fn word_days(kept: Vec<crate::infrastructure::database::KeptWordTalk>) -> Vec<WordDay> {
     kept.into_iter()
-        .filter_map(|(id, day, kept)| read_word_talk(&kept).map(|talk| WordDay { id, day, talk }))
+        .filter_map(|(id, day, level, kept)| read_word_talk(&kept).map(|talk| WordDay { id, day, level, talk }))
         .collect()
 }
 
@@ -201,12 +204,16 @@ pub fn revise_words(history: &[WordDay], today: &str, except: &str) -> Vec<Revis
 }
 
 /// The words that count as the learner's for `level` on `today`: its list's,
-/// and any that left it which they had in a talk by then.
+/// and any that left it which they had by then in a talk at that level, or in
+/// one kept before Word builder (no `firstClue`), whose lists it came from.
+/// A word of a lower level's list had there is not the next level's: a
+/// learner who moves up starts on it.
 pub fn level_words(history: &[WordDay], today: &str, level: &str) -> HashSet<String> {
     let mut list: HashSet<String> = words::words_for(level).iter().map(|entry| entry.word.clone()).collect();
     let had: HashSet<&str> = history
         .iter()
         .filter(|talk| talk.day.as_str() <= today)
+        .filter(|talk| talk.level.as_deref() == Some(level) || talk.talk.first_clue.is_none())
         .map(|talk| talk.talk.word.as_str())
         .collect();
     for word in words::left_words(level) {
@@ -374,7 +381,18 @@ mod tests {
         if !cards.is_empty() {
             talk.revising = Some(cards.len());
         }
-        WordDay { id: id.into(), day: day.into(), talk }
+        WordDay { id: id.into(), day: day.into(), level: None, talk }
+    }
+
+    /// `talk` as kept at `level`.
+    fn at(level: &str, talk: WordDay) -> WordDay {
+        WordDay { level: Some(level.into()), ..talk }
+    }
+
+    /// `talk` as kept before Word builder: it opened on no clue.
+    fn before_word_builder(mut talk: WordDay) -> WordDay {
+        talk.talk.first_clue = None;
+        talk
     }
 
     fn words_of(cards: &[CardWord]) -> Vec<&str> {
@@ -481,14 +499,14 @@ mod tests {
     fn a_learner_keeps_the_words_of_the_laptops_lists_before_word_builder() {
         // An A2 learner who began on the old A2/B1 list, and an A0 learner on A0/A1's.
         let history = vec![
-            played("1", "2026-11-01", "brave", &[]),
-            played("2", "2026-11-02", "patient", &[]),
-            played("3", "2026-11-03", "already", &[("brave", true), ("patient", true)]),
-            played("4", "2026-11-06", "ever", &[("brave", true), ("patient", true)]),
+            before_word_builder(played("1", "2026-11-01", "brave", &[])),
+            before_word_builder(played("2", "2026-11-02", "patient", &[])),
+            at("A2", played("3", "2026-11-03", "already", &[("brave", true), ("patient", true)])),
+            at("A2", played("4", "2026-11-06", "ever", &[("brave", true), ("patient", true)])),
         ];
         assert_eq!(learned_words(&history, "2026-11-06", "A2"), ["brave", "patient"]);
         assert_eq!(word_progress(&history, "2026-11-06", "A2").learned, 2);
-        let a0 = vec![played("1", "2026-11-01", "hungry", &[])];
+        let a0 = vec![before_word_builder(played("1", "2026-11-01", "hungry", &[]))];
         assert!(level_words(&a0, "2026-11-01", "A0").contains("hungry"));
         for word in ["borrow", "improve", "decide", "expensive"] {
             assert!(words::left_words("B1").contains(&word), "{word}");
@@ -511,15 +529,39 @@ mod tests {
             played("2", "2026-12-02", "ever", &[("already", true)]),
             played("3", "2026-12-05", "yet", &[("already", true), ("ever", false)]),
             // A word that left B1's list, had at A2: not B1's.
-            played("4", "2026-12-06", "brave", &[]),
+            at("A2", played("4", "2026-12-06", "brave", &[])),
         ];
         let progress = word_progress(&history, "2026-12-05", "A2");
         assert_eq!(progress, WordProgress { learned: 1, learning: 2, to_go: 97, of: 100 });
         assert_eq!(learned_words(&history, "2026-12-05", "A2"), ["already"]);
-        // A word that left a level's list stays the learner's once had.
-        assert!(level_words(&history, "2026-12-06", "B1").contains("brave"));
-        assert!(!level_words(&history, "2026-12-05", "B1").contains("brave"));
-        assert_eq!(word_progress(&history, "2026-12-06", "B1").of, 101);
+        // A word that left a level's list stays the learner's once had at
+        // that level, but not when had at another.
+        assert!(!level_words(&history, "2026-12-06", "B1").contains("brave"));
+        assert_eq!(word_progress(&history, "2026-12-06", "B1").of, 100);
+        let mut at_b1 = history.clone();
+        at_b1.push(at("B1", played("5", "2026-12-07", "brave", &[])));
+        assert!(level_words(&at_b1, "2026-12-07", "B1").contains("brave"));
+        assert!(!level_words(&at_b1, "2026-12-06", "B1").contains("brave"));
+        assert_eq!(word_progress(&at_b1, "2026-12-07", "B1").of, 101);
+    }
+
+    #[test]
+    fn a_learner_who_moves_up_starts_the_next_level_with_none_of_its_words_learned() {
+        // An A0 learner learns happy and clean from A0's list, and a level
+        // check moves them to A1, whose left words have both.
+        let history = vec![
+            at("A0", played("1", "2026-12-01", "happy", &[])),
+            at("A0", played("2", "2026-12-02", "clean", &[("happy", true)])),
+            at("A0", played("3", "2026-12-05", "busy", &[("happy", true), ("clean", true)])),
+            at("A0", played("4", "2026-12-08", "early", &[("clean", true)])),
+        ];
+        for word in ["happy", "clean"] {
+            assert!(words::words_for("A0").iter().any(|entry| entry.word == word), "{word} is A0's");
+            assert!(words::left_words("A1").contains(&word), "{word} left A1's list");
+        }
+        assert_eq!(learned_words(&history, "2026-12-08", "A0"), ["clean", "happy"]);
+        let a1 = word_progress(&history, "2026-12-09", "A1");
+        assert_eq!((a1.learned, a1.of), (0, 100), "the next level starts on none of its words");
     }
 
     #[test]
