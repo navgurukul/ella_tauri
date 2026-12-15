@@ -29,7 +29,9 @@ import type {
   Standing,
   TalkWords,
   WordShown,
+  WordsRecap,
 } from "../types";
+import { progressLine, WordProgressBar } from "./WordOfTheDay";
 
 /**
  * The recap, as the Ella Desktop Recap design draws it: a band that celebrates
@@ -134,7 +136,15 @@ export function SummaryScreen({
             <Tile
               key={tile}
               kind={tile}
-              label={tile === "fix" ? fixesTitle(fixes.length) : tile === "skills" && aim ? TRY_NEXT : TILE_LABEL[tile]}
+              label={
+                tile === "fix"
+                  ? fixesTitle(fixes.length)
+                  : tile === "skills" && aim
+                    ? TRY_NEXT
+                    : tile === "word" && summary.words_recap
+                      ? "Today’s words"
+                      : TILE_LABEL[tile]
+              }
               span={isNotice(tile) ? noticeSpan : 1}
             >
               {tile === "well" ? (
@@ -144,6 +154,8 @@ export function SummaryScreen({
                 <Fixes fixes={fixes} ready={fixReady} sessionId={summary.session_id} />
               ) : tile === "skills" ? (
                 aim ? <TryNext aim={aim} /> : <SkillsGrew skills={assessment?.skills ?? null} />
+              ) : tile === "word" && summary.words_recap ? (
+                <WordsRecapTile recap={summary.words_recap} />
               ) : tile === "word" && summary.word ? (
                 <WordTile word={summary.word} />
               ) : tile === "failed" ? (
@@ -677,6 +689,51 @@ function WordTile({ word }: { word: WordShown }) {
       <p className="display recap-word__try">Try to use it today.</p>
     </>
   );
+}
+
+/** Word builder's Today's words, for a talk that revised earlier ones (Ella
+ * Mobile's `words_recap_card.dart`): the new word, those known and those back
+ * tomorrow, and how far the learner is through their level's words, with
+ * what this talk made learned. */
+function WordsRecapTile({ recap }: { recap: WordsRecap }) {
+  const revised = recap.knew.length + recap.again.length;
+  const sections: { label: string; kind: string; words: string[] }[] = [
+    { label: "New today", kind: "new", words: [recap.word] },
+    { label: "You knew", kind: "knew", words: recap.knew },
+    { label: "Back tomorrow", kind: "again", words: recap.again },
+  ].filter((section) => section.words.length > 0);
+  return (
+    <>
+      <p className="word-label">Word builder</p>
+      <p className="recap-today__summary">{wordsSummary(revised)}</p>
+      {sections.map((section) => (
+        <div key={section.kind} className={`recap-today__section is-${section.kind}`}>
+          <p className="recap-today__label">{section.label}</p>
+          <ul className="recap-today__list">
+            {section.words.map((word) => (
+              <li key={word} className="recap-today__word">
+                {word}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <div className="recap-today__progress">
+        <p className="recap-today__level">
+          {recap.level_name}
+          {recap.new_learned > 0 && <span className="recap-today__added"> +{recap.new_learned} learned</span>}
+        </p>
+        <WordProgressBar progress={recap} />
+        <p className="recap-today__count">{progressLine(recap)}</p>
+      </div>
+    </>
+  );
+}
+
+/** "One new, two revised.", as the recap says how many words there were. */
+export function wordsSummary(revised: number): string {
+  const count = ["no", "one", "two", "three"][revised] ?? String(revised);
+  return revised === 0 ? "One new word." : `One new, ${count} revised.`;
 }
 
 function Notice({ line }: { line: string }) {

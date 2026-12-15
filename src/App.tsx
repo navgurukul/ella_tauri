@@ -234,6 +234,21 @@ export default function App() {
   useEffect(() => {
     if (shown) analytics.screen(onScreen);
   }, [onScreen, shown]);
+
+  // A word talk left open on an earlier day is closed when Home is shown,
+  // never on a snapshot read, which a talk under way can cause: one open on
+  // screen is never closed under the learner. Home then shows it closed.
+  const homeShown = shown && screen === "home" && Boolean(snapshot?.learner);
+  useEffect(() => {
+    if (!homeShown) return;
+    bridge
+      .finishWordTalksLeftOpen()
+      .then((closed) => {
+        if (closed > 0) void refreshSnapshot();
+      })
+      .catch(() => {});
+  }, [homeShown]);
+
   /** The kind of the talk under way, for its end. */
   const talkKind = useRef<string>("talk");
   function talkStarted(kind: string, created: Session) {
@@ -899,6 +914,7 @@ export default function App() {
         {screen === "words" && (
           <WordsScreen
             words={snapshot.words ?? null}
+            builder={snapshot.word_builder ?? null}
             onBack={() => setScreen("profile")}
             onSeen={handleWordsSeen}
           />

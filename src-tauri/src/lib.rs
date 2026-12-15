@@ -24,6 +24,7 @@ mod telemetry_switch;
 pub mod topics;
 mod tray;
 pub mod vocab;
+pub mod word_cards;
 pub mod words;
 pub mod xp;
 mod window_fit;
@@ -218,6 +219,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ipc::bootstrap,
+            ipc::finish_word_talks_left_open,
             ipc::setup_state,
             ipc::retry_setup,
             ipc::save_learner,

@@ -158,6 +158,32 @@ pub struct WordShown {
     /// The word as it is heard in a line, lower case: "brave", "bravely",
     /// "bravery"; the talk shows each in bold where Ella says it.
     pub forms: Vec<String>,
+    /// While Ella revises earlier words, which of them the card shows: the
+    /// `at`th of `of`, had on `had` (`YYYY-MM-DD`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revising: Option<WordRevising>,
+    /// Today's words in a talk that revises earlier ones, the new word
+    /// first, each with where the talk is with it; empty otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub today: Vec<TodayWord>,
+}
+
+/// Where a word talk is in the earlier words it revises.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WordRevising {
+    pub at: usize,
+    pub of: usize,
+    pub had: String,
+}
+
+/// One of today's words, on the word talk's row of them.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TodayWord {
+    pub text: String,
+    /// Today's new word, rather than one revised.
+    pub new: bool,
+    /// `now`, `next`, `done`, `knew` or `again`.
+    pub state: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -221,6 +247,10 @@ pub struct AppSnapshot {
     /// Today's Word of the day, for Home's daily card under Today's talk.
     /// `None` once the learner has played it today, and when signed out.
     pub word: Option<WordShown>,
+    /// How far the learner is through their level's words, for Home's Word
+    /// builder card and My words (`crate::word_cards`). `None` when signed out.
+    #[serde(default)]
+    pub word_builder: Option<crate::word_cards::WordBuilder>,
     /// The learner's words, for Profile's "My words" card (`crate::vocab`).
     /// `None` when signed out.
     #[serde(default)]
@@ -588,6 +618,10 @@ pub struct TurnResult {
     /// the turn twice.
     #[serde(default)]
     pub streamed_segments: u32,
+    /// On a word talk, the card after this turn: the word revised next, and
+    /// the row of today's words as it now stands. Left out of every other talk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word: Option<WordShown>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -612,6 +646,11 @@ pub struct SessionSummary {
     /// every other talk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub word: Option<WordShown>,
+    /// On a word talk that revised earlier words, today's words by how they
+    /// went and how far the learner is through their level's
+    /// (`word_cards::words_recap`); left out of every other talk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words_recap: Option<crate::word_cards::WordsRecap>,
     /// The words this talk made the learner's, and those it first said, for
     /// the recap's "New words" tile (`vocab::talk_words`). `None` before
     /// three talks, and when it made nothing new.

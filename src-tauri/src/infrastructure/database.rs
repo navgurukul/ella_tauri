@@ -107,6 +107,10 @@ pub struct Database {
     connection: Mutex<Connection>,
 }
 
+/// A word talk as [`Database::word_history`] reads it: its id, the day it
+/// began, the level it was pitched at, and where it is (`sessions.word_talk`).
+pub type KeptWordTalk = (String, String, Option<String>, String);
+
 impl Database {
     pub fn open(path: &Path) -> EllaResult<Self> {
         let connection = Connection::open(path)?;
@@ -115,6 +119,25 @@ impl Database {
         };
         database.migrate()?;
         Ok(database)
+    }
+
+    /// Keeps `kept` as a word talk's state, as an older build could have left it.
+    #[cfg(test)]
+    pub fn set_word_talk(&self, session_id: &str, kept: &str) -> EllaResult<()> {
+        self.connection()?
+            .execute("UPDATE sessions SET word_talk = ?2 WHERE id = ?1", params![session_id, kept])?;
+        Ok(())
+    }
+
+    /// Makes closing a word talk fail, as a database that cannot be written
+    /// would, for tests of what still works then.
+    #[cfg(test)]
+    pub fn refuse_closing_word_talks(&self) -> EllaResult<()> {
+        self.connection()?.execute_batch(
+            "CREATE TRIGGER refuse_closing_word_talks BEFORE UPDATE OF status ON sessions
+             WHEN OLD.kind = 'word' BEGIN SELECT RAISE(FAIL, 'the database cannot be written'); END;",
+        )?;
+        Ok(())
     }
 
     /// Moves a talk, and everything said in it, `days` back, for tests of
@@ -1064,6 +1087,25 @@ impl Database {
         Ok(kept)
     }
 
+    /// Every word talk the learner spoke in, `(id, day, kept)`, oldest first,
+    /// today's too: what `word_cards` reads which words come back, and when,
+    /// from. A talk is dated by the laptop's own day it began on.
+    pub fn word_history(&self) -> EllaResult<Vec<KeptWordTalk>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT id, date(started_at, 'localtime'), level_code, word_talk FROM sessions s
+             WHERE kind = 'word' AND word_talk IS NOT NULL
+               AND EXISTS (
+                 SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner'
+               )
+             ORDER BY julianday(started_at), rowid",
+        )?;
+        let kept = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
+            .collect::<Result<Vec<KeptWordTalk>, _>>()?;
+        Ok(kept)
+    }
+
     /// Whether the learner has played Word of the day on `today`: a word talk
     /// begun that day that they spoke in.
     pub fn word_played_on(&self, today: &str) -> EllaResult<bool> {
@@ -1250,6 +1292,25 @@ impl Database {
             params![session_id, assessment, at],
         )?;
         Ok(())
+    }
+
+    /// Closes every word talk still open that began before `today` and that
+    /// the learner answered in, as of its last line, and says how many it
+    /// closed. One closed this way ended when it was last spoken in: a talk
+    /// from before talk reviews began is never sent for one. A talk nobody
+    /// answered in, a card opened and backed out of, is left as it is.
+    pub fn finish_word_talks_before(&self, today: &str) -> EllaResult<usize> {
+        Ok(self.connection()?.execute(
+            "UPDATE sessions SET status = 'complete', completed_at = (
+               SELECT m.created_at FROM messages m WHERE m.session_id = sessions.id
+               ORDER BY julianday(m.created_at) DESC, m.rowid DESC LIMIT 1
+             )
+             WHERE kind = 'word' AND status = 'active' AND date(started_at, 'localtime') < ?1
+               AND EXISTS (
+                 SELECT 1 FROM messages m WHERE m.session_id = sessions.id AND m.speaker = 'learner'
+               )",
+            params![today],
+        )?)
     }
 
     pub fn complete_session(&self, id: &str, completed_at: &str) -> EllaResult<()> {

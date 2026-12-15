@@ -688,6 +688,32 @@ describe("Ella learner flow", () => {
     }
   });
 
+  it("closes the word talks left open on an earlier day when Home is shown, and never during a talk", async () => {
+    const finish = vi.spyOn(bridge, "finishWordTalksLeftOpen");
+    seedLearner({ level_code: "A0", step: 2, placed: true });
+    render(<App />);
+    await screen.findByText("Namaste, Asha!");
+    await waitFor(() => expect(finish).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+    await screen.findByText("End talk");
+    const asked = promptText();
+    fireEvent.click(screen.getByRole("button", { name: /type instead/i }));
+    fireEvent.change(screen.getByLabelText("Your answer"), { target: { value: "I ate vada pav near the station" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(promptText()).not.toBe(asked));
+    expect(finish).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads Home again once a word talk left open is closed", async () => {
+    vi.spyOn(bridge, "finishWordTalksLeftOpen").mockResolvedValue(1);
+    seedLearner({ level_code: "A0", step: 2, placed: true });
+    const read = vi.spyOn(bridge, "bootstrap");
+    render(<App />);
+    await screen.findByText("Namaste, Asha!");
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  });
+
   it("moves from home to a real conversation with typed fallback", async () => {
     await onboard("Aarav");
     fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
@@ -2583,7 +2609,7 @@ describe("Word of the day", () => {
     try {
       render(<App />);
       await screen.findByText("Namaste, Asha!");
-      const card = screen.getByRole("button", { name: "Today’s word: brave, 2 min" });
+      const card = screen.getByRole("button", { name: "Word builder: brave, 2 min" });
       expect(card).toHaveTextContent("brave");
       expect(screen.queryByText(/Brave means/)).not.toBeInTheDocument();
       expect(document.querySelector(".today")?.nextElementSibling).toBe(card);
@@ -2604,6 +2630,81 @@ describe("Word of the day", () => {
     }
   });
 
+  it("says on Home what it revises and how far the level is, and the talk's card follows the words revised", async () => {
+    await saveLearner("Asha", 14);
+    const today = [
+      { text: "brave", new: true, state: "now" as const },
+      { text: "busy", new: false, state: "next" as const },
+      { text: "happy", new: false, state: "next" as const },
+    ];
+    const read = bridge.bootstrap.bind(bridge);
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      if (!snapshot.learner) return snapshot;
+      return {
+        ...snapshot,
+        word: { ...BRAVE, today },
+        word_builder: {
+          level_name: "Finding My Voice",
+          learned: 12,
+          learning: 8,
+          to_go: 80,
+          of: 100,
+          learned_words: ["calm"],
+        },
+      };
+    });
+    const start = vi.spyOn(bridge, "startWord").mockImplementation(async () => ({
+      id: "word-1",
+      topic_id: "word-of-the-day",
+      topic_label: "Word builder",
+      status: "active",
+      started_at: new Date().toISOString(),
+      messages: [
+        {
+          id: "opening",
+          speaker: "ella",
+          content: "Now, two words from before. Do you remember busy? What does it mean?",
+          turn: 0,
+          created_at: new Date().toISOString(),
+        },
+      ],
+      word: {
+        text: "busy",
+        meaning: "Busy means you have a lot of work and no free time.",
+        forms: ["busy", "busier"],
+        revising: { at: 1, of: 2, had: "2026-12-01" },
+        today: [
+          { text: "brave", new: true, state: "done" as const },
+          { text: "busy", new: false, state: "now" as const },
+          { text: "happy", new: false, state: "next" as const },
+        ],
+      },
+    }));
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      const card = screen.getByRole("button", {
+        name: "Word builder: brave, 2 min. Revise: busy, happy. 12 learned · 80 to go",
+      });
+      expect(card).toHaveTextContent("Revise: busy, happy");
+
+      fireEvent.click(card);
+      await screen.findByText("End talk");
+      const onCard = screen.getByRole("region", { name: "Revise · 1 of 2: busy" });
+      expect(within(onCard).getByRole("button", { name: "Hear “busy”" })).toBeInTheDocument();
+      const row = screen.getByRole("list", { name: "Today’s words" });
+      expect(within(row).getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual([
+        "brave: done",
+        "busy: now",
+        "happy: next",
+      ]);
+    } finally {
+      home.mockRestore();
+      start.mockRestore();
+    }
+  });
+
   it("opens straight away even when Ella's lesson was gone past: it is practice of another kind", async () => {
     await saveLearner("Asha", 14);
     const home = withWord(true);
@@ -2611,7 +2712,7 @@ describe("Word of the day", () => {
     try {
       render(<App />);
       await screen.findByText("Namaste, Asha!");
-      fireEvent.click(screen.getByRole("button", { name: "Today’s word: brave, 2 min" }));
+      fireEvent.click(screen.getByRole("button", { name: "Word builder: brave, 2 min" }));
       await screen.findByText("End talk");
       expect(start).toHaveBeenCalledTimes(1);
       expect(screen.queryByText(/chat first/i)).not.toBeInTheDocument();
