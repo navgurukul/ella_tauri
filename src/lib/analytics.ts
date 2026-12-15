@@ -2,7 +2,10 @@
  * Google Analytics for Ella Desktop, into the same property as Ella Mobile:
  * the same event and user-property names as `ella_mobile/app/lib/analytics/`,
  * with `platform` set to `desktop`, so one report can show both apps or
- * either.
+ * either. One name differs: a screen is `page_view` here, where Mobile's is
+ * `screen_view`, since Desktop sends to a web stream, which does not take
+ * `screen_view` ([Analytics.screen]). A report on screens reads both names;
+ * earlier builds of Ella Desktop sent `screen_view` too.
  *
  * Events wait in local storage and go in batches through the backend
  * (`send_analytics` in `src-tauri/src/ipc.rs`) to Ella Desktop's proxy, which
@@ -119,9 +122,25 @@ export class Analytics {
     if (stored.events.length >= FLUSH_AT) void this.flush();
   }
 
-  /** A screen, as GA4 shows a page: `screen_view` is Ella Mobile's name. */
+  /** A screen, as GA4 counts a page. Ella Desktop sends to a web stream,
+   * which takes `page_view` (Ella Mobile's `screen_view` is for app streams
+   * only), and its "Page title and screen name" report reads `page_title`.
+   * `page_location` is the screen as an address of the app's own. */
   screen(name: string): void {
-    this.event("screen_view", { screen_name: name, screen_class: name });
+    this.event("page_view", { page_title: name, page_location: `app://ella-desktop/${name}`, screen_name: name });
+  }
+
+  /** Sends `tutorial_complete` for `learner` (`learnerKey`) the first time
+   * only: a learner's tutorial is done once, on this laptop. */
+  tutorialComplete(learner: string): void {
+    const key = `ella_tutorial_counted_${learner}`;
+    try {
+      if (this.storage?.getItem(key) === "1") return;
+      this.storage?.setItem(key, "1");
+    } catch {
+      // A window that cannot keep it still counts this one.
+    }
+    this.event("tutorial_complete");
   }
 
   /** The user properties sent with every batch; a null one is unset. */
