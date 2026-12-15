@@ -1,4 +1,11 @@
 {
+  "0.1.31": [
+    "Word of the day is now Word builder. Guess the day's word from its clues, and Ella brings back earlier words so you remember them.",
+    "Home shows the words you will revise and how far you are in your level. My words shows the words you have learned.",
+    "New on Home from level A2: News talk. Ella tells you a short story from today's news and asks what you think.",
+    "In News talk, tap Meaning to see the headline in simple words, and Translate for Hindi. You can also ask Ella what a word means.",
+    "When you say \"Delhi\", Ella no longer thinks you said a bad word."
+  ],
   "0.1.30": [
     "More than one learner can now use Ella on the same laptop. Each learner has their own name, picture and talks.",
     "Each learner has a 4-number PIN, so only they can open their talks.",

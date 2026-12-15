@@ -1,6 +1,6 @@
 [package]
 name = "ella-tauri"
-version = "0.1.30"
+version = "0.1.31"
 description = "ZoSpeak desktop proof of concept"
 authors = ["NavGurukul"]
 edition = "2021"
