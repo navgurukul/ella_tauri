@@ -1018,6 +1018,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "ella-prompts",
+ "finl_unicode",
  "hound",
  "libc",
  "num_cpus",
@@ -1038,6 +1039,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.20",
  "transcribe-cpp",
+ "unicode-normalization",
  "uuid",
  "windows-sys 0.59.0",
 ]
