@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App, { NEWS_LOOKS_MS } from "./App";
+import { analytics } from "./lib/analytics";
 import { AVATARS } from "./lib/avatar";
 import { bridge, previewPinHash } from "./lib/bridge";
 import { levelsAt } from "./lib/curriculum";
@@ -685,6 +686,34 @@ describe("Ella learner flow", () => {
       delete (bridge as EllaBridge).speakOpening;
       Reflect.deleteProperty(window, "AudioContext");
     }
+  });
+
+  it("closes the word talks left open on an earlier day when Home is shown, and never during a talk", async () => {
+    const finish = vi.spyOn(bridge, "finishWordTalksLeftOpen");
+    seedLearner({ level_code: "A0", step: 2, placed: true });
+    render(<App />);
+    await screen.findByText("Namaste, Asha!");
+    await waitFor(() => expect(finish).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+    await screen.findByText("End talk");
+    const asked = promptText();
+    fireEvent.click(screen.getByRole("button", { name: /type instead/i }));
+    fireEvent.change(screen.getByLabelText("Your answer"), { target: { value: "I ate vada pav near the station" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(promptText()).not.toBe(asked));
+    expect(finish).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads Home again once a word talk left open is closed", async () => {
+    vi.spyOn(bridge, "finishWordTalksLeftOpen").mockResolvedValue(1);
+    seedLearner({ level_code: "A0", step: 2, placed: true });
+    const read = vi.spyOn(bridge, "bootstrap");
+    render(<App />);
+    await screen.findByText("Namaste, Asha!");
+    // Read as the window opens, again once Ella is ready, and once more for
+    // the talk closed.
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
   });
 
   it("moves from home to a real conversation with typed fallback", async () => {
@@ -1457,6 +1486,94 @@ describe("Ella levels", () => {
     expect(card).toHaveTextContent("Step 1 of 5");
     expect(card).toHaveTextContent("0% to level 4");
     expect((await bridge.bootstrap()).standing?.placed).toBe(true);
+  });
+
+  it("counts the tutorial done when onboarding's placement chat is skipped, and never again from Find my level", async () => {
+    const sent = vi.spyOn(analytics, "event");
+    const tutorials = () => sent.mock.calls.filter(([name]) => name === "tutorial_complete");
+    try {
+      await reachPlacement("Riya");
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await screen.findByText("Namaste, Riya!");
+      expect(tutorials()).toHaveLength(1);
+
+      // The chat taken later from the level map places her, and counts nothing more.
+      fireEvent.click(screen.getByRole("button", { name: /my level: finding my voice/i }));
+      fireEvent.click(await screen.findByRole("button", { name: "Not sure? Find my level" }));
+      await typeAnswers(5);
+      fireEvent.click(await screen.findByRole("button", { name: /let’s go/i }));
+      await screen.findByText("Namaste, Riya!");
+      expect((await bridge.bootstrap()).standing?.placed).toBe(true);
+      expect(tutorials()).toHaveLength(1);
+    } finally {
+      sent.mockRestore();
+    }
+  });
+
+  it("counts the tutorial done once a new learner's placement chat is over", async () => {
+    const sent = vi.spyOn(analytics, "event");
+    try {
+      await reachPlacement("Aarav");
+      await typeAnswers(5);
+      fireEvent.click(await screen.findByRole("button", { name: /let’s go/i }));
+      await screen.findByText("Namaste, Aarav!");
+      expect(sent.mock.calls.filter(([name]) => name === "tutorial_complete")).toHaveLength(1);
+    } finally {
+      sent.mockRestore();
+    }
+  });
+
+  it("does not count the tutorial when the picker switches from an unplaced learner to a placed one", async () => {
+    // Kavya is placed through her own placement chat.
+    await reachPlacement("Kavya");
+    await typeAnswers(5);
+    fireEvent.click(await screen.findByRole("button", { name: /let’s go/i }));
+    await screen.findByText("Namaste, Kavya!");
+    expect((await bridge.bootstrap()).standing?.placed).toBe(true);
+    cleanup();
+    // Riya is saved beside her, and never placed.
+    await bridge.newProfile();
+    await saveLearner("Riya", 14);
+    await bridge.logOut();
+
+    const sent = vi.spyOn(analytics, "event");
+    try {
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "Riya" }));
+      await typePin("Riya");
+      await screen.findByText("Namaste, Riya!");
+      expect((await bridge.bootstrap()).standing?.placed).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
+      await screen.findByText("My profile");
+      fireEvent.click(screen.getByRole("button", { name: /switch learner/i }));
+      fireEvent.click(await screen.findByRole("button", { name: "Kavya" }));
+      await typePin("Kavya");
+      await screen.findByText("Namaste, Kavya!");
+      expect(sent).toHaveBeenCalledWith("login", expect.anything());
+      expect(sent.mock.calls.filter(([name]) => name === "tutorial_complete")).toHaveLength(0);
+    } finally {
+      sent.mockRestore();
+    }
+  });
+
+  it("reports the PIN gate as its own screen, and Home once the PIN is chosen", async () => {
+    const shown = vi.spyOn(analytics, "screen");
+    try {
+      // Log in on a laptop nobody has used: a name, then the PIN to choose.
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
+      fireEvent.change(screen.getByLabelText("Welcome back! What is your name?"), { target: { value: "Meera" } });
+      fireEvent.click(screen.getByRole("button", { name: "Take me in" }));
+      await screen.findByRole("heading", { name: "Choose your PIN, Meera" });
+      await waitFor(() => expect(shown).toHaveBeenLastCalledWith("pin_gate"));
+      expect(shown).not.toHaveBeenCalledWith("home");
+
+      await choosePin("Choose your PIN, Meera");
+      await screen.findByText("Namaste, Meera!");
+      await waitFor(() => expect(shown).toHaveBeenLastCalledWith("home"));
+    } finally {
+      shown.mockRestore();
+    }
   });
 
   it("goes straight home when the placement chat is skipped, placing nobody", async () => {

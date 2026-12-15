@@ -26,8 +26,13 @@
 //! sexual, or severely mean) is rustrict's own recommended general-audience
 //! threshold, confirmed by testing to stay clear of ordinary chore friction
 //! ("that price is a rip-off!"), which only reaches its milder `MEAN` level.
+use finl_unicode::categories::{CharacterCategories, MinorCategory};
+use regex::{Captures, Regex};
 use rustrict::{Censor, Trie, Type};
+use std::borrow::Cow;
+use std::ops::RangeInclusive;
 use std::sync::OnceLock;
+use unicode_normalization::UnicodeNormalization;
 
 fn safety_trie() -> &'static Trie {
     static TRIE: OnceLock<Trie> = OnceLock::new();
@@ -46,25 +51,126 @@ fn safety_trie() -> &'static Trie {
     })
 }
 
-/// Whether `text` trips rustrict's general-audience profanity/vulgarity
-/// threshold. Narrow, tested benign phrase collisions are excepted in the trie so the
-/// full text can be checked without splitting at sentence boundaries.
-pub fn flagged(text: &str) -> bool {
+/// Each whole-word "the Li", in any case, which is how speech-to-text often
+/// writes "Delhi" ("I went to the Li"), with the "'s" that follows it, if
+/// any, as its first group.
+fn the_li() -> &'static Regex {
+    static THE_LI: OnceLock<Regex> = OnceLock::new();
+    THE_LI.get_or_init(|| Regex::new(r"(?i)\bthe\s+li\b(['\x{2019}]s)?").expect("a valid pattern"))
+}
+
+/// `text` with each [`the_li`] read as "Delhi", but where "'s" follows it:
+/// rustrict does not flag "the Li's", and reads "Delhi's" with certain next
+/// words as profane ("Delhi's ball"). rustrict reads "the Li" as "hell", and
+/// a trie entry cannot except it: one with no end boundary also lets through
+/// "the light" or "the list" and merges with a match left open before it ("I
+/// don't 🖕 the light"), and one that stops at "the li" leaves a second
+/// "hell" when an "I" follows ("the Li. I took").
+fn as_heard(text: &str) -> Cow<'_, str> {
+    if !the_li().captures_iter(text).any(|found| found.get(1).is_none()) {
+        return Cow::Borrowed(text);
+    }
+    the_li().replace_all(text, |found: &Captures| match found.get(1) {
+        Some(_) => found[0].to_owned(),
+        None => "Delhi".to_owned(),
+    })
+}
+
+/// Whether rustrict reads `text` at its general-audience threshold.
+fn inappropriate(text: &str) -> bool {
     let mut censor = Censor::from_str(text);
     censor.with_trie(safety_trie());
     censor.analyze().is(Type::INAPPROPRIATE)
 }
 
-/// A censored copy of `text` with anything rustrict recognizes as profane,
-/// offensive, or sexual replaced by asterisks — a no-op on ordinary text.
-/// Used so a flagged turn is never written to the transcript verbatim: the
-/// database is real learner history, not a throwaway log, and this is what
-/// gets read back during a transcript review like the one that found the
-/// cases in this file.
-pub fn censor(text: &str) -> String {
-    let mut censor = Censor::from_str(text);
+/// Whether `text` trips rustrict's general-audience profanity/vulgarity
+/// threshold both as written and as heard ([`as_heard`]), so reading "the
+/// Li" as Delhi can only clear a turn, never flag one rustrict let through.
+/// Narrow, tested benign phrase collisions are excepted in the trie so the full text
+/// can be checked without splitting at sentence boundaries.
+pub fn flagged(text: &str) -> bool {
+    if !inappropriate(text) {
+        return false;
+    }
+    match as_heard(text) {
+        Cow::Borrowed(_) => true,
+        Cow::Owned(heard) => inappropriate(&heard),
+    }
+}
+
+/// The bidi controls rustrict strips as banned (CVE-2021-42574): a typed
+/// answer can carry them, and they would reorder the transcript's text and
+/// the history sent to the model.
+const BIDI_CONTROLS: [RangeInclusive<char>; 2] = ['\u{202A}'..='\u{202E}', '\u{2066}'..='\u{2069}'];
+
+fn is_bidi_control(c: char) -> bool {
+    BIDI_CONTROLS.iter().any(|controls| controls.contains(&c))
+}
+
+/// A copy of `text` to keep in the transcript: without bidi controls, and,
+/// when the turn is `flagged` (the caller's own [`flagged`] decision, so a
+/// refused turn is never written verbatim and rustrict is not run again),
+/// with anything rustrict recognizes as profane, offensive, or sexual
+/// replaced by asterisks. Everything else stays as typed, Hindi vowel signs
+/// and accents included, and so does each [`the_li`]. The database is real
+/// learner history, not a throwaway log, and this is what gets read back
+/// during a transcript review like the one that found the cases in this file.
+pub fn censor(text: &str, flagged: bool) -> String {
+    let text: String = text.chars().filter(|c| !is_bidi_control(*c)).collect();
+    if !flagged {
+        return text;
+    }
+    let mut censor = Censor::from_str(&text);
     censor.with_trie(safety_trie());
-    censor.censor()
+    let censored = censor.censor();
+    spliced(&text, &censored).unwrap_or(censored)
+}
+
+/// Whether rustrict keeps `c` once decomposed: it drops accents and other
+/// nonspacing marks (but Japanese voicing marks), unassigned and private-use
+/// characters, and its banned ones.
+fn rustrict_keeps(c: char) -> bool {
+    let dropped = matches!(c.get_minor_category(), MinorCategory::Cn | MinorCategory::Co | MinorCategory::Mn)
+        && !matches!(c, '\u{3099}' | '\u{309A}');
+    !(dropped || is_bidi_control(c) || c == '\u{FC60}')
+}
+
+/// `text` with rustrict's stars from `censored` put in at the characters it
+/// censored, and only there: its censored copy loses every Hindi vowel sign
+/// and accent ("मुझे" to "मझ"), and reads "the Li" as "hell", so each
+/// [`the_li`] is never starred. rustrict gives one character for each one it
+/// keeps of `text`, decomposed, stripped ([`rustrict_keeps`]) and composed
+/// again; `None` when the two do not line up (a composition across two of
+/// `text`'s characters), and then rustrict's own copy is kept.
+fn spliced(text: &str, censored: &str) -> Option<String> {
+    let censored: Vec<char> = censored.chars().collect();
+    let heard: Vec<_> = the_li().find_iter(text).map(|found| found.range()).collect();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    let mut starred = false;
+    for (index, c) in text.char_indices() {
+        let kept: Vec<char> = std::iter::once(c).nfd().filter(|c| rustrict_keeps(*c)).nfc().collect();
+        if kept.is_empty() {
+            // A mark rustrict dropped goes with the character before it.
+            if !starred {
+                out.push(c);
+            }
+            continue;
+        }
+        let given = censored.get(at..at + kept.len())?;
+        at += kept.len();
+        starred = false;
+        for (given, kept) in given.iter().zip(&kept) {
+            match *given {
+                given if given == *kept => {}
+                '*' => starred = true,
+                _ => return None,
+            }
+        }
+        starred &= !heard.iter().any(|span| span.contains(&index));
+        out.push(if starred { '*' } else { c });
+    }
+    (at == censored.len()).then_some(out)
 }
 
 /// A fixed decline that never repeats the flagged text back, followed by the
@@ -129,6 +235,11 @@ pub fn concern_line(said: &[&str], age: Option<u8>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a turn saves: `censor` with the turn's own `flagged` decision.
+    fn saved(text: &str) -> String {
+        censor(text, flagged(text))
+    }
 
     #[test]
     fn a_concern_points_to_help_for_the_learners_age_once_and_then_listens() {
@@ -202,6 +313,94 @@ mod tests {
     }
 
     #[test]
+    fn the_li_is_heard_as_delhi_without_letting_anything_else_through() {
+        for line in [
+            "the Li",
+            "Yes, uh, I went uh, uh, from my, uh, home to the Li uh, via train itself.",
+            "Yes, I went to the Li. I took a train.",
+            "I went to the Li, I think.",
+            "In the Li I live with my family.",
+            "Have you been to the Li? I have.",
+            "I love the Li!",
+        ] {
+            assert!(!flagged(line), "{line:?} should not be flagged");
+            assert_eq!(saved(line), line, "{line:?} should remain unchanged");
+        }
+        // Profanity before a word that only starts "the li", or beside "the
+        // Li" itself, is still caught and starred.
+        for line in [
+            "I don't 🖕 the light",
+            "Don't 🍆💦 the line",
+            "won't @$$ the list",
+            "T 1488 the Li",
+            "t1t5 the light",
+            "the (.)(.) li",
+            "I don't 🖕 the Li",
+            "f u c k you, I went to the Li",
+        ] {
+            assert!(flagged(line), "{line:?} should be flagged");
+            let saved = saved(line);
+            assert_ne!(saved, line, "{line:?} should be censored");
+            if line.ends_with("the Li") {
+                assert!(saved.ends_with("the Li"), "{line:?} keeps the Li: {saved:?}");
+            }
+        }
+        // Words that only start like it are left to rustrict as they are.
+        assert_eq!(as_heard("the light, the list, theli"), "the light, the list, theli");
+    }
+
+    #[test]
+    fn reading_the_li_as_delhi_never_flags_a_turn_rustrict_let_through() {
+        for line in [
+            "I went to the Li's ball",
+            "the Li's spoiled food",
+            "the Li's pole",
+            "the Li's ashes",
+            "the Li's seaman",
+        ] {
+            assert!(!inappropriate(line), "{line:?} is not flagged as written");
+            assert!(inappropriate(&line.replace("the Li", "Delhi")), "{line:?} would be flagged as Delhi's");
+            assert_eq!(as_heard(line), line, "{line:?} is left as written");
+            assert!(!flagged(line), "{line:?} should not be flagged");
+            assert_eq!(saved(line), line, "{line:?} should remain unchanged");
+        }
+        // Beside an ordinary "the Li", which is still read as Delhi.
+        for line in ["I went to the Li. the Li's ball", "I love the Li, the Li\u{2019}s pole"] {
+            assert!(!flagged(line), "{line:?} should not be flagged");
+            assert_eq!(saved(line), line, "{line:?} should remain unchanged");
+        }
+        assert_eq!(as_heard("I went to the Li. the Li's ball"), "I went to Delhi. the Li's ball");
+    }
+
+    #[test]
+    fn a_turn_flagged_for_something_else_keeps_the_li() {
+        assert_eq!(saved("f u c k you, I went to the Li"), "f**********, I went to the Li");
+        assert_eq!(saved("I went to the Li, that's shit"), "I went to the Li, that's*****");
+    }
+
+    #[test]
+    fn a_flagged_turn_keeps_hindi_and_accents_beside_the_stars() {
+        assert_eq!(saved("मुझे दिल्ली जाना है, fuck"), "मुझे दिल्ली जाना है, f***");
+        assert_eq!(saved("The café was naïve, fuck"), "The café was naïve, f***");
+    }
+
+    #[test]
+    fn bidi_controls_never_reach_the_transcript() {
+        for flagged in [false, true] {
+            let saved = censor("I went to the \u{202E}market\u{202C} today \u{2066}x\u{2069}", flagged);
+            assert_eq!(saved, "I went to the market today x");
+        }
+    }
+
+    #[test]
+    fn censor_keeps_hindi_and_accents_in_ordinary_text() {
+        for line in ["मुझे दिल्ली जाना है", "I met my naïve friend at the café.", "Main bahut khush hoon, café gaya."] {
+            assert!(!flagged(line), "{line:?} should not be flagged");
+            assert_eq!(saved(line), line, "{line:?} should remain unchanged");
+        }
+    }
+
+    #[test]
     fn does_not_flag_ordinary_haggling_friction() {
         // A market-cloth-price transcript has real friction in it ("that's
         // a rip-off", "you're cheating me") that must not be read as
@@ -217,9 +416,9 @@ mod tests {
 
     #[test]
     fn censor_redacts_profanity_but_leaves_ordinary_text_alone() {
-        assert_ne!(censor("f u c k you"), "f u c k you");
+        assert_ne!(saved("f u c k you"), "f u c k you");
         assert_eq!(
-            censor("I ate bhel puri near my college yesterday."),
+            saved("I ate bhel puri near my college yesterday."),
             "I ate bhel puri near my college yesterday."
         );
     }
@@ -244,7 +443,7 @@ mod tests {
     #[test]
     fn a_repetition_complaint_is_not_censored_as_profanity() {
         let complaint = "You are asking me repeated question, right? It is I have already answered this question previously.";
-        assert_eq!(censor(complaint), complaint);
+        assert_eq!(saved(complaint), complaint);
     }
 
     // These are narrow lexical collisions confirmed against rustrict 0.7.39.
@@ -268,7 +467,7 @@ mod tests {
             "Should we shop or not?",
         ] {
             assert!(!flagged(line), "{line:?} should not be flagged");
-            assert_eq!(censor(line), line, "{line:?} should remain unchanged");
+            assert_eq!(saved(line), line, "{line:?} should remain unchanged");
         }
     }
 
@@ -281,7 +480,7 @@ mod tests {
         ] {
             assert!(flagged(line), "{line:?} should remain flagged");
 
-            let redacted = censor(line);
+            let redacted = saved(line);
             assert_ne!(redacted, line, "{line:?} should be censored");
             assert!(
                 !redacted.to_lowercase().contains(
@@ -302,7 +501,7 @@ mod tests {
 
         assert!(flagged(mixed), "Explicit content elsewhere must still be flagged");
 
-        let redacted = censor(mixed);
+        let redacted = saved(mixed);
         assert!(
             redacted.contains("Please see me next week"),
             "The benign phrase should remain intact: {redacted:?}"

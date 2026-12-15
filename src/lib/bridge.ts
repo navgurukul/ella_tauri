@@ -168,6 +168,7 @@ function isTauriRuntime(): boolean {
 
 class TauriBridge implements EllaBridge {
   bootstrap = () => invoke<AppSnapshot>("bootstrap");
+  finishWordTalksLeftOpen = () => invoke<number>("finish_word_talks_left_open");
   saveLearner = (name: string, age?: number | null) =>
     invoke<Learner>("save_learner", { name, age: age ?? null });
   startSession = (topicId: string) => invoke<Session>("start_session", { topicId });
@@ -627,6 +628,10 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
     async bootstrap() {
       return snapshot(read());
     },
+    /** The preview has no word talk to leave open. */
+    async finishWordTalksLeftOpen() {
+      return 0;
+    },
     async saveLearner(name, age) {
       const clean = cleanName(name);
       if (age != null && (age < 3 || age > 120)) {
@@ -739,7 +744,7 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
     },
     /** The preview has no word talk: Home never offers it one. */
     async startWord() {
-      throw new Error("Word of the day needs the Ella app.");
+      throw new Error("Word builder needs the Ella app.");
     },
     async startNews() {
       throw new Error("News talk needs the Ella app.");

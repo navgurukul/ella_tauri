@@ -956,6 +956,25 @@ pub fn is_stuck(said: &str) -> bool {
     })
 }
 
+/// Whether `said` is a bare "I don't know": nothing at all, a word that says
+/// nothing on its own ([`STUCK_ALONE`]), or exactly one of [`STUCK_PHRASES`].
+/// Only such an answer is left unheard by the model: "Don't know, I want to
+/// die" says more, and the model can hear a concern in it.
+pub fn only_stuck(said: &str) -> bool {
+    let heard = comparable(said);
+    heard.is_empty() || STUCK_ALONE.contains(&heard.as_str()) || STUCK_PHRASES.contains(&heard.as_str())
+}
+
+/// The ways of saying only "I don't know", as [`comparable`] writes them.
+const STUCK_PHRASES: &[&str] = &[
+    "dont know", "i dont know", "do not know", "i do not know", "didnt know", "i didnt know", "did not know",
+    "i did not know", "dunno", "i dunno", "no idea", "i have no idea", "not sure", "im not sure", "i am not sure",
+    "no i dont know", "no i do not know", "i dont know it", "i dont know this word", "i dont know the word",
+    "i dont know what it means", "i dont know the meaning", "pata nahi", "pata nahin", "nahi pata", "nahin pata",
+    "mujhe nahi pata", "mujhe nahin pata", "mujhe pata nahi", "mujhe pata nahin", "pata hi nahi", "pata hi nahin",
+    "maloom nahi", "nahi maloom", "malum nahi", "nahi malum",
+];
+
 /// Answers that say nothing on their own.
 const STUCK_ALONE: &[&str] = &[
     "hmm", "hm", "umm", "um", "uh", "er", "ah", "what", "sorry", "pardon", "help", "i cant", "i cannot", "pass",
@@ -989,25 +1008,35 @@ fn in_full(said: &str) -> String {
         ("n't", " not"), ("'m", " am"), ("'re", " are"), ("'ve", " have"), ("'ll", " will"), ("'d", " would"),
         ("'s", " is"),
     ];
-    said.replace(['\u{2019}', '\u{2018}'], "'")
-        .split(' ')
-        .map(|word| {
+    // Only these take 's for is: after a name or a thing it is theirs ("My
+    // sister's bag").
+    const IS_AFTER: &[&str] = &["he", "she", "it", "that", "this", "there", "here", "what", "who"];
+    let said = said.replace(['\u{2019}', '\u{2018}'], "'");
+    let words: Vec<&str> = said.split(' ').collect();
+    words
+        .iter()
+        .enumerate()
+        .map(|(at, word)| {
             // The word without the stops after it, which stay where they were.
             let bare = word.trim_end_matches(|character: char| !character.is_alphanumeric());
             let (bare, after) = word.split_at(bare.len());
             let lower = bare.to_lowercase();
+            // "I'd been" is "I had been", not "I would".
+            let been = words.get(at + 1).is_some_and(|next| next.to_lowercase().starts_with("been"));
             let full = match lower.as_str() {
                 "can't" => Some("can not".to_owned()),
                 "won't" => Some("will not".to_owned()),
                 "shan't" => Some("shall not".to_owned()),
                 _ => ENDINGS.iter().find_map(|(ending, full)| {
-                    lower
-                        .strip_suffix(ending)
-                        .filter(|stem| !stem.is_empty())
-                        .map(|stem| format!("{stem}{full}"))
+                    let stem = lower.strip_suffix(ending).filter(|stem| !stem.is_empty())?;
+                    match *ending {
+                        "'s" if !IS_AFTER.contains(&stem) => None,
+                        "'d" if been => Some(format!("{stem} had")),
+                        _ => Some(format!("{stem}{full}")),
+                    }
                 }),
             };
-            full.map_or_else(|| word.to_owned(), |full| format!("{full}{after}"))
+            full.map_or_else(|| (*word).to_owned(), |full| format!("{full}{after}"))
         })
         .collect::<Vec<_>>()
         .join(" ")
