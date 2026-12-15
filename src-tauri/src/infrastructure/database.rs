@@ -131,13 +131,13 @@ impl Database {
         Ok(())
     }
 
-    /// Makes closing a word talk fail, as a database that cannot be written
-    /// would, for tests of what still works then.
+    /// Makes closing a word or news talk fail, as a database that cannot be
+    /// written would, for tests of what still works then.
     #[cfg(test)]
-    pub fn refuse_closing_word_talks(&self) -> EllaResult<()> {
+    pub fn refuse_closing_own_talks(&self) -> EllaResult<()> {
         self.connection()?.execute_batch(
-            "CREATE TRIGGER refuse_closing_word_talks BEFORE UPDATE OF status ON sessions
-             WHEN OLD.kind = 'word' BEGIN SELECT RAISE(FAIL, 'the database cannot be written'); END;",
+            "CREATE TRIGGER refuse_closing_own_talks BEFORE UPDATE OF status ON sessions
+             WHEN OLD.kind IN ('word', 'news') BEGIN SELECT RAISE(FAIL, 'the database cannot be written'); END;",
         )?;
         Ok(())
     }
@@ -1393,18 +1393,18 @@ impl Database {
         Ok(())
     }
 
-    /// Closes every word talk still open that began before `today` and that
-    /// the learner answered in, as of its last line, and says how many it
-    /// closed. One closed this way ended when it was last spoken in: a talk
+    /// Closes every word or news talk still open that began before `today`
+    /// and that the learner answered in, as of its last line, and says how
+    /// many it closed. One closed this way ended when it was last spoken in: a talk
     /// from before talk reviews began is never sent for one. A talk nobody
     /// answered in, a card opened and backed out of, is left as it is.
-    pub fn finish_word_talks_before(&self, today: &str) -> EllaResult<usize> {
+    pub fn finish_own_talks_before(&self, today: &str) -> EllaResult<usize> {
         Ok(self.connection()?.execute(
             "UPDATE sessions SET status = 'complete', completed_at = (
                SELECT m.created_at FROM messages m WHERE m.session_id = sessions.id
                ORDER BY julianday(m.created_at) DESC, m.rowid DESC LIMIT 1
              )
-             WHERE kind = 'word' AND status = 'active' AND date(started_at, 'localtime') < ?1
+             WHERE kind IN ('word', 'news') AND status = 'active' AND date(started_at, 'localtime') < ?1
                AND EXISTS (
                  SELECT 1 FROM messages m WHERE m.session_id = sessions.id AND m.speaker = 'learner'
                )",

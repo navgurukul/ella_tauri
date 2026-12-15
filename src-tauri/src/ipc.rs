@@ -89,11 +89,11 @@ pub async fn bootstrap(state: State<'_, AppState>) -> Result<AppSnapshot, String
     off_main_thread(move || service.bootstrap()).await
 }
 
-/// Home is shown: the word talks left open on an earlier day are closed.
+/// Home is shown: the word and news talks left open on an earlier day are closed.
 #[tauri::command]
-pub async fn finish_word_talks_left_open(state: State<'_, AppState>) -> Result<usize, String> {
+pub async fn finish_own_talks_left_open(state: State<'_, AppState>) -> Result<usize, String> {
     let service = state.0.clone();
-    off_main_thread(move || service.finish_word_talks_left_open()).await
+    off_main_thread(move || service.finish_own_talks_left_open()).await
 }
 
 /// Where setup has got to, for a window that opened, or reloaded, after the

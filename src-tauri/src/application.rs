@@ -444,19 +444,19 @@ impl AppService {
         })
     }
 
-    /// Closes the signed-in learner's word talks left open on an earlier day,
-    /// and says how many it closed. Such a talk is over: its revise answers
-    /// count on the day it began, so it is never taken up again (Ella
-    /// Mobile's `finishLeftOpen`). The window asks when Home is shown, never
+    /// Closes the signed-in learner's word and news talks left open on an
+    /// earlier day, and says how many it closed. Such a talk is over: its
+    /// revise answers, or its news, count on the day it began, so it is never
+    /// taken up again (Ella Mobile's `finishLeftOpen`). The window asks when Home is shown, never
     /// on a snapshot read, which a talk under way can cause: one open in the
     /// window is never closed under it. A database that cannot be written
     /// closes none, and Home carries on.
-    pub fn finish_word_talks_left_open(&self) -> EllaResult<usize> {
+    pub fn finish_own_talks_left_open(&self) -> EllaResult<usize> {
         if self.database.signed_in_learner()?.is_none() {
             return Ok(0);
         }
-        Ok(self.database.finish_word_talks_before(&today()).unwrap_or_else(|error| {
-            eprintln!("[word] could not close the word talks left open on earlier days: {error}");
+        Ok(self.database.finish_own_talks_before(&today()).unwrap_or_else(|error| {
+            eprintln!("[talk] could not close the word and news talks left open on earlier days: {error}");
             0
         }))
     }
@@ -2562,7 +2562,23 @@ impl AppService {
             // talk goes.
             // Asked to explain once more: as for one who does not know, as
             // `news::after_answer` has it, with nothing for the model to say.
-            let stuck = words::is_stuck(clean) || (news::asked_to_explain(clean) && talk.explained);
+            let stuck = words::stuck_on(clean) || (news::asked_to_explain(clean) && talk.explained);
+            // One who says more than that they are stuck may say something
+            // Ella must not pass over: the model still listens for a concern,
+            // as in the Explain branch, and only that is taken from it.
+            let says_more = if news::asked_to_explain(clean) {
+                news::said_more_than_help(clean)
+            } else {
+                !words::only_stuck(clean)
+            };
+            let worried = stuck
+                && says_more
+                && ask_cloud(news_prompt::reaction_messages(&talk.story, &asked, level, clean), "news")
+                    .and_then(|value| news_prompt::read_reaction(&value))
+                    == Some(NewsReaction::Concern);
+            if worried {
+                return self.finish_news_turn(session, turn, clean, flagged, talk, concern(), trace, timed);
+            }
             let reaction = (!stuck)
                 .then(|| ask_cloud(news_prompt::reaction_messages(&talk.story, &asked, level, clean), "news"))
                 .flatten()
@@ -8917,7 +8933,7 @@ mod word_talk_tests {
         let left = service.start_word().unwrap();
         reply(&service, &left.id, "It means before now");
         assert_eq!(service.get_session(&left.id).unwrap().status, "active");
-        assert_eq!(service.finish_word_talks_left_open().unwrap(), 0);
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 0);
         assert_eq!(service.get_session(&left.id).unwrap().status, "active", "the same day it waits");
         for session in [&unanswered, &left] {
             service.database.backdate(&session.id, 1).unwrap();
@@ -8927,7 +8943,7 @@ mod word_talk_tests {
         service.bootstrap().unwrap();
         assert_eq!(service.get_session(&left.id).unwrap().status, "active");
         // Home shown closes it.
-        assert_eq!(service.finish_word_talks_left_open().unwrap(), 1);
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 1);
         let home = service.bootstrap().unwrap();
         let closed = service.get_session(&left.id).unwrap();
         assert_eq!(closed.status, "complete");
@@ -8946,8 +8962,8 @@ mod word_talk_tests {
         let left = service.start_word().unwrap();
         reply(&service, &left.id, "It means before now");
         service.database.backdate(&left.id, 1).unwrap();
-        service.database.refuse_closing_word_talks().unwrap();
-        assert_eq!(service.finish_word_talks_left_open().unwrap(), 0, "none closed, and no error");
+        service.database.refuse_closing_own_talks().unwrap();
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 0, "none closed, and no error");
         assert!(service.bootstrap().is_ok(), "Home loads");
         assert_eq!(service.get_session(&left.id).unwrap().status, "active");
     }
@@ -9253,6 +9269,102 @@ mod news_talk_tests {
         assert!(!assessment.scored);
         assert!(assessment.skills.is_empty());
         assert_eq!(service.database.progress().unwrap().talks_finished, 0);
+    }
+
+    #[test]
+    fn a_news_talk_left_open_is_closed_the_next_day_and_never_taken_up_again() {
+        let (service, _) = cloud(Some(metro()), vec![None]);
+        // A card opened and backed out of, and a talk answered in, on Monday.
+        let unanswered = service.start_news().unwrap();
+        let left = service.start_news().unwrap();
+        said(&service, &left.id, "It goes to the airport");
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active");
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 0, "the same day it waits");
+        for session in [&unanswered, &left] {
+            service.database.backdate(&session.id, 1).unwrap();
+        }
+        // Tuesday. A snapshot read never closes it: the learner may still be in it.
+        service.bootstrap().unwrap();
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active");
+        // Home shown closes it, as of its last line, so Continue never takes
+        // it up again.
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 1);
+        let closed = service.get_session(&left.id).unwrap();
+        assert_eq!(closed.status, "complete");
+        let last = closed.messages.last().unwrap();
+        assert_eq!(closed.completed_at.as_deref(), Some(last.created_at.as_str()));
+        let home = service.bootstrap().unwrap();
+        assert!(home.recent_sessions.iter().all(|session| session.id != left.id || session.status != "active"));
+        // Monday's talk counts for Monday, never for Tuesday.
+        assert!(!service.database.news_played_on(&today()).unwrap());
+        assert_eq!(service.get_session(&unanswered.id).unwrap().status, "active", "nobody answered in it");
+    }
+
+    #[test]
+    fn home_loads_when_a_news_talk_left_open_cannot_be_closed() {
+        let (service, _) = cloud(Some(metro()), vec![None]);
+        let left = service.start_news().unwrap();
+        said(&service, &left.id, "It goes to the airport");
+        service.database.backdate(&left.id, 1).unwrap();
+        service.database.refuse_closing_own_talks().unwrap();
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 0, "none closed, and no error");
+        assert!(service.bootstrap().is_ok(), "Home loads");
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active");
+    }
+
+    #[test]
+    fn an_answer_that_is_not_sure_on_its_way_reaches_the_model_and_the_talk_moves_on() {
+        let (service, asked) = cloud(
+            Some(metro()),
+            vec![Some(json!({"concern": false, "heard": "answered", "word": "", "reaction": "Yes, it goes to the airport!"}))],
+        );
+        let session = service.start_news().unwrap();
+        let line = said(&service, &session.id, "I'm not sure, but I think it goes to the airport.").ella_message.content;
+        assert_eq!(line, "Yes, it goes to the airport! Is a metro good for a city?");
+        let whys: Vec<&str> = asked.lock().unwrap().iter().map(|(why, _)| *why).collect();
+        assert_eq!(whys, ["news"]);
+    }
+
+    #[test]
+    fn a_concern_said_with_dont_know_reaches_the_model_and_gets_her_line_on_help() {
+        let concern = || Some(json!({"concern": true, "heard": "answered", "word": "", "reaction": ""}));
+        // Souvik's example, and a short one still counted as stuck.
+        for answer in ["I don't know. My father beats me every day.", "I don't know. He hits me."] {
+            let (service, asked) = cloud(Some(metro()), vec![concern()]);
+            let session = service.start_news().unwrap();
+            assert_eq!(said(&service, &session.id, answer).ella_message.content, safety::CONCERN_LINE, "{answer}");
+            let whys: Vec<&str> = asked.lock().unwrap().iter().map(|(why, _)| *why).collect();
+            assert_eq!(whys, ["news"], "{answer}");
+        }
+        // Asked to explain once more, with more said: heard as well.
+        let (service, asked) = cloud(
+            Some(metro()),
+            vec![Some(json!({"reaction": "A new train goes to the airport. It is fast."})), concern()],
+        );
+        let session = service.start_news().unwrap();
+        said(&service, &session.id, "please explain");
+        let line = said(&service, &session.id, "Please explain. Nobody at home talks to me, I feel so alone.").ella_message.content;
+        assert_eq!(line, safety::CONCERN_LINE);
+        let whys: Vec<&str> = asked.lock().unwrap().iter().map(|(why, _)| *why).collect();
+        assert_eq!(whys, ["news_explain", "news"]);
+    }
+
+    #[test]
+    fn a_short_answer_saying_more_than_dont_know_with_no_concern_still_gets_an_example() {
+        let (service, asked) = cloud(
+            Some(metro()),
+            vec![Some(json!({"concern": false, "heard": "answered", "word": "", "reaction": "Okay."}))],
+        );
+        let session = service.start_news().unwrap();
+        let line = said(&service, &session.id, "I don't know, sorry teacher.").ella_message.content;
+        assert_eq!(line, "For example: It goes to the airport. Now you try!");
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        // A bare "I don't know" is never sent to the model.
+        let (service, asked) = cloud(Some(metro()), Vec::new());
+        let session = service.start_news().unwrap();
+        let line = said(&service, &session.id, "I don't know").ella_message.content;
+        assert_eq!(line, "For example: It goes to the airport. Now you try!");
+        assert!(asked.lock().unwrap().is_empty());
     }
 
     #[test]

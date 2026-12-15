@@ -689,7 +689,7 @@ describe("Ella learner flow", () => {
   });
 
   it("closes the word talks left open on an earlier day when Home is shown, and never during a talk", async () => {
-    const finish = vi.spyOn(bridge, "finishWordTalksLeftOpen");
+    const finish = vi.spyOn(bridge, "finishOwnTalksLeftOpen");
     seedLearner({ level_code: "A0", step: 2, placed: true });
     render(<App />);
     await screen.findByText("Namaste, Asha!");
@@ -706,7 +706,7 @@ describe("Ella learner flow", () => {
   });
 
   it("reads Home again once a word talk left open is closed", async () => {
-    vi.spyOn(bridge, "finishWordTalksLeftOpen").mockResolvedValue(1);
+    vi.spyOn(bridge, "finishOwnTalksLeftOpen").mockResolvedValue(1);
     seedLearner({ level_code: "A0", step: 2, placed: true });
     const read = vi.spyOn(bridge, "bootstrap");
     render(<App />);

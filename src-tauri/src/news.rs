@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     domain::{NewsShown, Topic},
     infrastructure::safety,
-    words::{comparable, is_stuck},
+    words::{comparable, stuck_on},
 };
 
 pub const NEWS_TOPIC_ID: &str = "news-talk";
@@ -149,7 +149,9 @@ pub struct TalkNews {
 }
 
 /// A story is offered for at most this many days after the one it was made
-/// for: a laptop offline for longer has no news card.
+/// for: a laptop offline for longer has no news card. The proxy falls back
+/// no further (`RECENT_DAYS` in `daily_news.ts`), or every laptop would drop
+/// the story it is told.
 pub const NEWS_KEPT_DAYS: i64 = 2;
 
 /// Today in India, `YYYY-MM-DD`: the day the proxy makes its stories for.
@@ -416,7 +418,7 @@ pub fn after_answer(talk: &NewsTalk, answer: &NewsAnswer) -> (NewsTalk, NewsMove
         );
     }
     // Explained once already: as for a learner who does not know.
-    let stuck = is_stuck(said) || explain;
+    let stuck = stuck_on(said) || explain;
     let unclear = answer.heard == Some(Heard::Unclear) && !stuck;
     let missed = stuck || unclear;
     if missed && talk.stuck == 0 {

@@ -32,8 +32,11 @@ export const WAIT_MS = 6_000;
 /** How often a waiting request looks again for the story. */
 const LOOK_EVERY_MS = 250;
 
-/** A day without its own story tells the newest of this many days before it. */
-export const RECENT_DAYS = 3;
+/**
+ * A day without its own story tells the newest of this many days before it:
+ * the laptop's `NEWS_KEPT_DAYS` (news.rs), which drops anything older.
+ */
+export const RECENT_DAYS = 2;
 
 /** The time zone a day is read in. */
 export const NEWS_TIME_ZONE = "Asia/Kolkata";

@@ -83,7 +83,7 @@ Deno.test("without a key no story is made, and Ella's own is told", async () => 
   assertEquals(await store.newsOf(newsDay(NOW)), null);
 });
 
-Deno.test("a day with no story tells the newest of the last three", async () => {
+Deno.test("a day with no story tells the newest of the last two", async () => {
   const { news, token, store } = proxy({ apiKey: "" });
   assert(await store.claimNews("2026-10-08"));
   await store.keepNews("2026-10-08", JSON.stringify(METRO));
@@ -91,6 +91,15 @@ Deno.test("a day with no story tells the newest of the last three", async () => 
   await store.keepNews("2026-10-05", JSON.stringify({ ...METRO, headline: "Too old" }));
   const told = await (await news(await token())).json();
   assertEquals(told, { news: METRO, day: "2026-10-08", fresh: false });
+});
+
+Deno.test("a story three days old, which the laptop would drop, is not told: Ella's own is", async () => {
+  const { news, token, store } = proxy({ apiKey: "" });
+  assert(await store.claimNews("2026-10-07"));
+  await store.keepNews("2026-10-07", JSON.stringify({ ...METRO, headline: "Too old" }));
+  const told = await (await news(await token())).json();
+  assertEquals(told.day, "");
+  assertEquals(told.fresh, false);
 });
 
 Deno.test("a story is claimed by one maker at a time, and a failed day is tried again later", async () => {

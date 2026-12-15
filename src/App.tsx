@@ -254,14 +254,14 @@ export default function App() {
     if (shown) analytics.screen(onScreen);
   }, [onScreen, shown]);
 
-  // A word talk left open on an earlier day is closed when Home is shown,
+  // A word or news talk left open on an earlier day is closed when Home is shown,
   // never on a snapshot read, which a talk under way can cause: one open on
   // screen is never closed under the learner. Home then shows it closed.
   const homeShown = shown && screen === "home" && Boolean(snapshot?.learner);
   useEffect(() => {
     if (!homeShown) return;
     bridge
-      .finishWordTalksLeftOpen()
+      .finishOwnTalksLeftOpen()
       .then((closed) => {
         if (closed > 0) void refreshSnapshot();
       })

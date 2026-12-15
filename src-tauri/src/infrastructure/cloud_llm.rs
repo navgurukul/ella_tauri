@@ -263,13 +263,18 @@ impl CloudLlm {
     /// The day's News talk story as the proxy last told it (`GET /v1/news`),
     /// at once: Home never waits on the network for it. When it is missing
     /// or old, it is asked for again on a thread of its own, for the next
-    /// look; `None` until a first answer comes.
+    /// look; `None` until a first answer comes. The day's own story is old
+    /// once India's day is no longer its day, however little time `Instant`
+    /// counted (it misses a laptop asleep overnight): it is asked for again,
+    /// and not offered meanwhile, so Home looks again for the new day's.
     pub fn day_news(self: &Arc<Self>) -> Option<Value> {
         let kept = self.news.lock().unwrap_or_else(PoisonError::into_inner);
         let told = kept.told.clone();
         let fresh = told.as_ref().and_then(|told| told["fresh"].as_bool()) == Some(true);
+        let today = crate::news::india_today();
+        let day_over = fresh && told.as_ref().and_then(|told| told["day"].as_str()) != Some(today.as_str());
         let keep_for = if fresh { NEWS_KEPT_FRESH } else { NEWS_KEPT_STALE };
-        let old = kept.told_at.is_none_or(|at| at.elapsed() >= keep_for);
+        let old = day_over || kept.told_at.is_none_or(|at| at.elapsed() >= keep_for);
         let asked_lately = kept.asked_at.is_some_and(|at| at.elapsed() < NEWS_ASK_GAP);
         drop(kept);
         if old && !asked_lately && !self.asking_news.swap(true, Ordering::AcqRel) {
@@ -288,6 +293,9 @@ impl CloudLlm {
                 drop(kept);
                 cloud.asking_news.store(false, Ordering::Release);
             });
+        }
+        if day_over {
+            return None;
         }
         told
     }
@@ -1375,6 +1383,48 @@ mod tests {
         assert!(!cloud.usable());
         settled(&cloud);
         assert!(cloud.usable());
+    }
+
+    #[test]
+    fn the_days_story_is_held_back_and_asked_for_again_once_indias_day_has_changed() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/ella-desktop", listener.local_addr().unwrap());
+        drop(listener);
+        let cloud = Arc::new(CloudLlm::new(url, None));
+        let today = crate::news::india_today();
+        let yesterday = (chrono::NaiveDate::parse_from_str(&today, "%Y-%m-%d").unwrap() - chrono::Duration::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
+        // Told a minute ago, as after a night asleep: `Instant` saw little time go.
+        let keep = |day: &str, fresh: bool, asked: bool| {
+            let mut kept = cloud.news.lock().unwrap();
+            kept.told = Some(json!({"news": {}, "day": day, "fresh": fresh}));
+            kept.told_at = Some(Instant::now());
+            kept.asked_at = asked.then(Instant::now);
+        };
+        keep(&today, true, true);
+        assert_eq!(cloud.day_news().unwrap()["day"], today.as_str(), "today's own: offered");
+        keep(&yesterday, true, true);
+        assert_eq!(cloud.day_news(), None, "yesterday's own, on a new day: held back");
+        // A story that is not the day's own was never today's: kept as before.
+        keep(&yesterday, false, true);
+        assert_eq!(cloud.day_news().unwrap()["day"], yesterday.as_str());
+        keep("", false, true);
+        assert!(cloud.day_news().is_some(), "one of Ella's own");
+
+        // Yesterday's own, not asked for lately: asked for again at once.
+        keep(&yesterday, true, false);
+        assert_eq!(cloud.day_news(), None);
+        let started = Instant::now();
+        while cloud.news.lock().unwrap().asked_at.is_none() && started.elapsed() < Duration::from_secs(10) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(cloud.news.lock().unwrap().asked_at.is_some(), "asked for again");
+        // Today's own, told a minute ago, is not.
+        keep(&today, true, false);
+        assert!(cloud.day_news().is_some());
+        thread::sleep(Duration::from_millis(300));
+        assert!(cloud.news.lock().unwrap().asked_at.is_none(), "not asked for again");
     }
 
     #[test]

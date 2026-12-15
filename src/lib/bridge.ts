@@ -168,7 +168,7 @@ function isTauriRuntime(): boolean {
 
 class TauriBridge implements EllaBridge {
   bootstrap = () => invoke<AppSnapshot>("bootstrap");
-  finishWordTalksLeftOpen = () => invoke<number>("finish_word_talks_left_open");
+  finishOwnTalksLeftOpen = () => invoke<number>("finish_own_talks_left_open");
   saveLearner = (name: string, age?: number | null) =>
     invoke<Learner>("save_learner", { name, age: age ?? null });
   startSession = (topicId: string) => invoke<Session>("start_session", { topicId });
@@ -628,8 +628,8 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
     async bootstrap() {
       return snapshot(read());
     },
-    /** The preview has no word talk to leave open. */
-    async finishWordTalksLeftOpen() {
+    /** The preview has no word or news talk to leave open. */
+    async finishOwnTalksLeftOpen() {
       return 0;
     },
     async saveLearner(name, age) {

@@ -112,6 +112,21 @@ fn not_knowing_gets_an_example_an_unclear_answer_the_question_again_then_ella_mo
 }
 
 #[test]
+fn an_answer_that_is_not_sure_on_its_way_is_an_answer_and_only_a_short_one_is_stuck() {
+    // A longer answer that says it does not know on its way is an answer,
+    // as in Word builder (`words::stuck_on`).
+    let (next, step) = after_answer(&talk(), &said("I'm not sure, but I think it goes to the airport."));
+    assert_eq!(kind(&step), "ask");
+    assert!(matches!(step, NewsMove::Ask { missed: false, .. }));
+    assert_eq!((next.question, next.stuck), (1, 0));
+    // Saying only that they do not know still gets an example.
+    for stuck in ["I'm not sure", "I don't know", "no idea", "pata nahi"] {
+        let (_, step) = after_answer(&talk(), &said(stuck));
+        assert_eq!(kind(&step), "again", "{stuck}");
+    }
+}
+
+#[test]
 fn a_kept_talk_reads_back_and_anything_else_does_not() {
     let kept = NewsTalk { question: 1, stuck: 1, ..talk() };
     assert_eq!(read_news_talk(&keep(&kept)), Some(kept.clone()));
@@ -411,6 +426,15 @@ fn the_filter_reads_each_sentence_on_its_own() {
     }
     assert!(flagged("Pune has a new metro line. Shit, it is fast."));
     assert!(flagged("It is fucking fast"));
+}
+
+#[test]
+fn the_proxy_falls_back_no_further_than_the_laptop_keeps_a_story() {
+    let proxy = include_str!("../../../supabase/functions/ella-desktop/daily_news.ts");
+    assert!(
+        proxy.contains(&format!("export const RECENT_DAYS = {NEWS_KEPT_DAYS};")),
+        "RECENT_DAYS in daily_news.ts must be NEWS_KEPT_DAYS ({NEWS_KEPT_DAYS})"
+    );
 }
 
 #[test]
