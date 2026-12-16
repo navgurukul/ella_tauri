@@ -956,23 +956,6 @@ impl Database {
         insert_island(&connection, island, words, None)
     }
 
-    /// The latest talk since the talk whose rowid is `seq` that has been
-    /// assessed, for a crossing it may have been owed and not made: the
-    /// learner quit, or the laptop stopped, between its scores and the
-    /// crossing.
-    pub fn last_assessed_since(&self, seq: i64) -> EllaResult<Option<String>> {
-        let connection = self.connection()?;
-        Ok(connection
-            .query_row(
-                "SELECT id FROM sessions
-                 WHERE rowid > ?1 AND status = 'complete' AND assessment IS NOT NULL
-                 ORDER BY rowid DESC LIMIT 1",
-                params![seq],
-                |row| row.get(0),
-            )
-            .optional()?)
-    }
-
     /// The learner's talks since the talk whose rowid is `seq`, by kind, for
     /// the island they are on (`crate::islands::KindTalks`). A talk is spoken
     /// in once they answered in it, typed or aloud. With `finished_only`, only
