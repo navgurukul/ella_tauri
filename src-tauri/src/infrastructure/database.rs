@@ -76,8 +76,8 @@ impl CurriculumReader<'_> {
     }
 
     /// `Database::lesson_cadence`, as the transaction sees it.
-    pub fn lesson_cadence(&self) -> EllaResult<LessonCadence> {
-        read_lesson_cadence(self.connection)
+    pub fn lesson_cadence(&self, island_map: bool) -> EllaResult<LessonCadence> {
+        read_lesson_cadence(self.connection, island_map)
     }
 
     /// `Database::placement_recheck_due`, as the transaction sees it.
@@ -471,9 +471,11 @@ impl Database {
     }
 
     /// Where the learner is between Ella's lessons: see `LessonCadence`.
-    pub fn lesson_cadence(&self) -> EllaResult<LessonCadence> {
+    /// `island_map`: whether the island map is switched on, which starts the
+    /// count afresh on Andaman.
+    pub fn lesson_cadence(&self, island_map: bool) -> EllaResult<LessonCadence> {
         let connection = self.connection()?;
-        read_lesson_cadence(&connection)
+        read_lesson_cadence(&connection, island_map)
     }
 
     /// Whether the learner owes the level check against the cut-off `before`
@@ -2172,7 +2174,7 @@ fn read_recent_targets(connection: &Connection) -> EllaResult<Vec<String>> {
 /// last lesson are the ones at their level now, and the lessons already
 /// taken there are kept in `completed_targets`. Before any check moved them,
 /// every talk counts, as it always has.
-fn read_lesson_cadence(connection: &Connection) -> EllaResult<LessonCadence> {
+fn read_lesson_cadence(connection: &Connection, island_map: bool) -> EllaResult<LessonCadence> {
     let moved: bool = connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM sessions WHERE kind = 'placement'
            AND json_extract(assessment, '$.recheck.previous.level')
@@ -2194,12 +2196,18 @@ fn read_lesson_cadence(connection: &Connection) -> EllaResult<LessonCadence> {
     )?;
     // On Andaman, the island map's last island, the count of talks to the
     // next lesson starts afresh on arrival and with each lap, as on Ella
-    // Mobile (`andamanLessonStart`).
-    let andaman: i64 = connection.query_row(
-        "SELECT COALESCE(MAX(entered_seq), 0) FROM islands WHERE island = ?1",
-        [crate::islands::ANDAMAN.id],
-        |row| row.get(0),
-    )?;
+    // Mobile (`andamanLessonStart`): only while the map is switched on, so a
+    // learner who reached it before the map was switched off counts as
+    // everyone else does.
+    let andaman: i64 = if island_map {
+        connection.query_row(
+            "SELECT COALESCE(MAX(entered_seq), 0) FROM islands WHERE island = ?1",
+            [crate::islands::ANDAMAN.id],
+            |row| row.get(0),
+        )?
+    } else {
+        0
+    };
     let last = last.max(andaman);
     let (talks, overdue): (u32, bool) = connection.query_row(
         "SELECT COUNT(*), COALESCE(MAX(lesson_ready), 0) FROM sessions
@@ -4017,7 +4025,9 @@ mod tests {
         database.enter_island(islands::ANDAMAN.id, 200).unwrap();
         let on_andaman = talk(&database, "street-food", noon_utc(2026, 1, 13), 3, true);
         counted_as(&database, &on_andaman, None);
-        assert_eq!(database.lesson_cadence().unwrap().talks, 1, "only the talk since Andaman began");
+        assert_eq!(database.lesson_cadence(true).unwrap().talks, 1, "only the talk since Andaman began");
+        // With the map switched off, Andaman starts nothing afresh.
+        assert!(database.lesson_cadence(false).unwrap().talks > 1, "every talk since the last lesson");
         let lap = CrossNow {
             crossing: Crossing { lap: Some(1), ..cross.crossing.clone() },
             island: islands::ANDAMAN.id,
@@ -4036,7 +4046,7 @@ mod tests {
         // The next lap counts from the talk that finished this one.
         let next_lap = database.talks_since(andaman.entered_seq, false).unwrap();
         assert_eq!(next_lap.iter().map(|t| t.spoken).sum::<u32>(), 1, "{next_lap:?}");
-        assert_eq!(database.lesson_cadence().unwrap().talks, 0, "a new lap, a new count");
+        assert_eq!(database.lesson_cadence(true).unwrap().talks, 0, "a new lap, a new count");
         assert_eq!(database.island_crossing(&on_andaman).unwrap().map(|(id, lap, _)| (id, lap)), Some((16, Some(1))));
     }
 
@@ -4141,14 +4151,14 @@ mod tests {
             let id = talk(&database, "street-food", noon_utc(2026, 1, day), 3, true);
             mark(&id, None, "A2", true, None);
         }
-        assert_eq!(database.lesson_cadence().unwrap().talks, 2);
-        assert_eq!(database.lesson_cadence().unwrap().completed_targets, None, "no check has moved them");
+        assert_eq!(database.lesson_cadence(false).unwrap().talks, 2);
+        assert_eq!(database.lesson_cadence(false).unwrap().completed_targets, None, "no check has moved them");
 
         // A check that keeps them at their level changes nothing.
         let same = talk(&database, "placement", noon_utc(2026, 2, 2), 6, true);
         keep(&database, &same, Some("placement"), None, serde_json::json!({"recheck": {
             "before": CUTOFF, "previous": {"level": "A2", "step": 3}, "position": {"level": "A2", "step": 3}}}));
-        assert_eq!(database.lesson_cadence().unwrap().completed_targets, None);
+        assert_eq!(database.lesson_cadence(false).unwrap().completed_targets, None);
 
         // A check that moves them to B1: only B1's talks and lessons count.
         let moved = talk(&database, "placement", noon_utc(2026, 2, 3), 6, true);
@@ -4156,15 +4166,15 @@ mod tests {
             "before": "2026-03-01T00:00:00.000Z", "previous": {"level": "A2", "step": 3},
             "position": {"level": "B1", "step": 1}}}));
         set_level("B1", 1);
-        let cadence = database.lesson_cadence().unwrap();
+        let cadence = database.lesson_cadence(false).unwrap();
         assert_eq!((cadence.talks, cadence.completed_targets.clone()), (0, Some(Vec::new())));
         let b1 = talk(&database, "street-food", noon_utc(2026, 2, 4), 3, true);
         mark(&b1, None, "B1", true, None);
-        assert_eq!(database.lesson_cadence().unwrap().talks, 1);
+        assert_eq!(database.lesson_cadence(false).unwrap().talks, 1);
 
         // Back at A2, its own talks since its last lesson, and that lesson's skill.
         set_level("A2", 3);
-        let cadence = database.lesson_cadence().unwrap();
+        let cadence = database.lesson_cadence(false).unwrap();
         assert_eq!(cadence.talks, 2);
         assert_eq!(cadence.completed_targets, Some(vec!["A2:U3-GRA-01".to_string()]));
     }
@@ -4187,7 +4197,7 @@ mod tests {
                 )
                 .unwrap();
         };
-        assert_eq!(database.lesson_cadence().unwrap(), LessonCadence::default());
+        assert_eq!(database.lesson_cadence(false).unwrap(), LessonCadence::default());
 
         let first = talk(&database, "street-food", noon_utc(2026, 1, 10), 3, true);
         mark(&first, None, false, true, &["Saying hello"]);
@@ -4198,7 +4208,7 @@ mod tests {
         let second = talk(&database, "a2-cricket", noon_utc(2026, 1, 12), 3, true);
         mark(&second, None, false, true, &["Past time words", "Saying hello"]);
         assert_eq!(
-            database.lesson_cadence().unwrap(),
+            database.lesson_cadence(false).unwrap(),
             LessonCadence {
                 talks: 2,
                 strengths: vec!["Past time words".into(), "Saying hello".into()],
@@ -4210,14 +4220,14 @@ mod tests {
         // A lesson begun but left too short is not taken: it is still waiting.
         let left = talk(&database, "street-food", noon_utc(2026, 1, 13), 1, true);
         mark(&left, Some("lesson"), true, false, &[]);
-        let cadence = database.lesson_cadence().unwrap();
+        let cadence = database.lesson_cadence(false).unwrap();
         assert!(cadence.held && !cadence.overdue);
         assert_eq!(cadence.talks, 2);
 
         // Taken: the count starts again.
         let lesson = talk(&database, "street-food", noon_utc(2026, 1, 14), 4, true);
         mark(&lesson, Some("lesson"), true, true, &["Saying hello"]);
-        assert_eq!(database.lesson_cadence().unwrap(), LessonCadence::default());
+        assert_eq!(database.lesson_cadence(false).unwrap(), LessonCadence::default());
 
         // A talk that began with the next lesson waiting, and was not counted,
         // keeps it ready; one that was counted went past it.
@@ -4228,12 +4238,12 @@ mod tests {
             .unwrap()
             .execute("UPDATE sessions SET lesson_skill = 'A1:U1-GRA-01' WHERE id = ?1", [&waited])
             .unwrap();
-        let cadence = database.lesson_cadence().unwrap();
+        let cadence = database.lesson_cadence(false).unwrap();
         assert!(cadence.held && !cadence.overdue);
         assert_eq!(cadence.kept.as_deref(), Some("A1:U1-GRA-01"));
         let past = talk(&database, "a2-cricket", noon_utc(2026, 1, 16), 3, true);
         mark(&past, None, true, true, &[]);
-        let cadence = database.lesson_cadence().unwrap();
+        let cadence = database.lesson_cadence(false).unwrap();
         assert_eq!((cadence.talks, cadence.overdue), (1, true));
     }
 
@@ -4323,8 +4333,8 @@ mod tests {
             "SELECT topic_id FROM sessions WHERE counted = 1 ORDER BY rowid",
         );
         assert_eq!(counted, ["Text(\"street-food\")"]);
-        assert_eq!(database.lesson_cadence().unwrap().talks, 1);
-        assert!(!database.lesson_cadence().unwrap().overdue, "nothing was waiting then");
+        assert_eq!(database.lesson_cadence(false).unwrap().talks, 1);
+        assert!(!database.lesson_cadence(false).unwrap().overdue, "nothing was waiting then");
 
         // Once: a talk counted later is not counted again on the next launch,
         // nor is one the measure would count but the assessment did not.
@@ -4334,7 +4344,7 @@ mod tests {
             .execute("UPDATE sessions SET counted = 0", [])
             .unwrap();
         drop(database);
-        assert_eq!(Database::open(&path).unwrap().lesson_cadence().unwrap().talks, 0);
+        assert_eq!(Database::open(&path).unwrap().lesson_cadence(false).unwrap().talks, 0);
     }
 
     #[test]

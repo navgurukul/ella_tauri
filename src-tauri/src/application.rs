@@ -843,7 +843,7 @@ impl AppService {
     fn lesson_state(&self, position: &Position) -> EllaResult<(Option<LessonPlan>, LessonCadence)> {
         let in_play = keys_of(&progress::skills_in_play(position));
         let known = progress::by_key(&self.database.skill_progress(&in_play)?);
-        let cadence = self.database.lesson_cadence()?;
+        let cadence = self.database.lesson_cadence(self.island_map)?;
         let recent = self.database.recent_targets()?;
         let plan = lesson::plan(position, &known, &cadence, &recent, &today());
         Ok((plan, cadence))
@@ -3722,6 +3722,7 @@ impl AppService {
         let aim = target.as_deref().and_then(aim_of);
         let today = today();
         let keep_day = today.clone();
+        let island_map = self.island_map;
         let topic_id = session.topic_id.clone();
         let session_id = session.id.clone();
         let committed = Cell::new(false);
@@ -3733,7 +3734,7 @@ impl AppService {
             // Where this talk left the learner, which may be a step on.
             let position = store.position()?.and_then(known_position).unwrap_or_else(curriculum::start);
             let known = progress::by_key(&store.skill_progress(&keys_of(&progress::skills_in_play(&position)))?);
-            let cadence = store.lesson_cadence()?;
+            let cadence = store.lesson_cadence(island_map)?;
             let plan = lesson::plan(&position, &known, &cadence, &store.recent_targets()?, &keep_day);
             Ok(lesson::skill_to_keep(plan.as_ref(), &cadence))
         };
@@ -6700,6 +6701,27 @@ mod curriculum_flow_tests {
     }
 
     #[test]
+    fn andaman_starts_the_count_to_ellas_lesson_afresh_only_while_the_map_is_on() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        place_at(&service, "A1", 1);
+        walk_sri_lanka_to_its_last_lesson(&service);
+        let talks = |service: &AppService| {
+            let (position, _) = service.placement().unwrap();
+            service.lesson_state(&position).unwrap().1.talks
+        };
+        let before = talks(&service);
+        assert!(before > 0, "talks towards her lesson");
+
+        // Reached with the map on, Andaman starts the count afresh.
+        service.database.enter_island(islands::ANDAMAN.id, 200).unwrap();
+        assert_eq!(talks(&service), 0);
+        // Switched off, it counts as for everyone else.
+        let service = service.with_island_map(false);
+        assert_eq!(talks(&service), before);
+    }
+
+    #[test]
     fn only_a_talk_the_learner_spoke_in_crosses_an_island() {
         let heard = Arc::new(Mutex::new(Heard::default()));
         let service = judged(Judge::new(&heard)).with_island_map(true);
@@ -9021,7 +9043,7 @@ mod word_talk_tests {
     fn a_word_talk_counts_for_the_streak_and_changes_nothing_else() {
         let service = demo();
         let before = service.bootstrap().unwrap();
-        let cadence = service.database.lesson_cadence().unwrap();
+        let cadence = service.database.lesson_cadence(false).unwrap();
         let session = service.start_word().unwrap();
         for answer in ["It means before now", "I have already had my tea", "My mother", "The bus has already gone"] {
             reply(&service, &session.id, answer);
@@ -9039,7 +9061,7 @@ mod word_talk_tests {
         assert_eq!(after.topics, before.topics, "Home offers the same topics");
         assert_eq!(after.tomorrow_topic, before.tomorrow_topic);
         assert!(service.database.recent_topics(crate::topics::RECENT_TOPICS).unwrap().is_empty());
-        assert_eq!(service.database.lesson_cadence().unwrap(), cadence, "not counted towards a lesson");
+        assert_eq!(service.database.lesson_cadence(false).unwrap(), cadence, "not counted towards a lesson");
         assert!(service.database.recent_targets().unwrap().is_empty(), "it aimed at no skill");
         assert_eq!(after.word, None);
     }
