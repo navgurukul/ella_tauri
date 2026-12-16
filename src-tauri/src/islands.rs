@@ -309,7 +309,7 @@ pub fn walked_and_talked(rows: &[IslandRow], talks: &[KindTalks], offered: Offer
     if here.crossed && island != ANDAMAN {
         return false;
     }
-    lessons_taken(talks) >= island.stops && spoken_in(talks, goal_mode(&island, offered).kind()) >= island.talks
+    lessons_taken(talks) >= island.stops && moved_by(talks, goal_mode(&island, offered)) >= island.talks
 }
 
 /// How the island the learner is on is crossed now, if every goal is met.
@@ -365,7 +365,7 @@ fn goals_of(island: &Island, yours: u32, talks: &[KindTalks], here: &IslandRow, 
     };
     vec![
         GoalView { kind: WORDS_GOAL.into(), have, need },
-        GoalView { kind: mode.kind().into(), have: spoken_in(talks, mode.kind()), need: island.talks },
+        GoalView { kind: mode.kind().into(), have: moved_by(talks, mode), need: island.talks },
     ]
 }
 
@@ -386,6 +386,16 @@ fn row_of(rows: &[IslandRow], id: u32) -> Option<&IslandRow> {
 /// The lessons taken among `talks`: those that were successful talks themselves.
 fn lessons_taken(talks: &[KindTalks]) -> u32 {
     talks.iter().find(|t| t.kind == LESSON_KIND).map_or(0, |t| t.counted)
+}
+
+/// How many of `talks` move a goal of `mode`: its own talks the learner
+/// answered in, and for News talk Word builder talks too, so a laptop that
+/// never gets a story from the proxy can still meet it.
+fn moved_by(talks: &[KindTalks], mode: Mode) -> u32 {
+    match mode {
+        Mode::Word => spoken_in(talks, WORD_KIND),
+        Mode::News => spoken_in(talks, NEWS_KIND) + spoken_in(talks, WORD_KIND),
+    }
 }
 
 /// How many talks of `kind` among `talks` the learner answered in.
@@ -527,8 +537,23 @@ mod tests {
         let rows = [row(0, true), row(1, true), row(2, false)];
         let had = talks(&[("news", 1, 0, 0), ("word", 2, 0, 0)]);
         let goal = |news| path(&rows, 50, &had, WAITING, Offered { news }).unwrap().goals[1].clone();
-        assert_eq!(goal(true), GoalView { kind: "news".into(), have: 1, need: 1 });
+        // News talk counts its own talks and Word builder's.
+        assert_eq!(goal(true), GoalView { kind: "news".into(), have: 3, need: 1 });
         assert_eq!(goal(false), GoalView { kind: "word".into(), have: 2, need: 1 });
+    }
+
+    #[test]
+    fn a_learner_who_never_gets_a_story_still_meets_the_news_goal_with_word_builder() {
+        // Mauritius, its path walked, with no News talk ever: a laptop that
+        // stays offline gets no story from the proxy.
+        let rows = [row(0, true), row(1, true), row(2, false)];
+        let words_only = talks(&[("lesson", 5, 5, 0), ("word", 2, 0, 0)]);
+        let goal = path(&rows, 99, &words_only, WAITING, Offered { news: true }).unwrap().goals[1].clone();
+        assert_eq!(goal, GoalView { kind: "news".into(), have: 2, need: ISLANDS[2].talks });
+        assert!(walked_and_talked(&rows, &words_only, Offered { news: true }));
+        assert!(crossing(&rows, 99, &words_only, Offered { news: true }).is_some());
+        // Word builder still counts only its own talks.
+        assert_eq!(moved_by(&talks(&[("news", 3, 0, 0), ("word", 1, 0, 0)]), Mode::Word), 1);
     }
 
     #[test]

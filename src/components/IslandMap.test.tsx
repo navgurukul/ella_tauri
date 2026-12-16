@@ -133,11 +133,16 @@ describe("the island map on screen", () => {
     expect(screen.getByText("News talk", { selector: ":not(button)" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "News talk" }));
     expect(onNews).toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Word builder" })).toBeNull();
+    // Word builder counts towards it too.
+    expect(screen.getByText("A News talk or a Word builder talk counts. One of each a day.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Word builder" }));
+    expect(props.onWord).toHaveBeenCalled();
 
-    // No story today, or the goal met: no way to it.
+    // No story today, as on a laptop that stays offline: Word builder still
+    // moves the goal.
     rerender(<IslandMapScreen path={news} {...props} newsToday={false} />);
     expect(screen.queryByRole("button", { name: "News talk" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Word builder" })).toBeTruthy();
     const met = path({
       goals: [
         { kind: "words", have: 4, need: 10 },
@@ -146,6 +151,7 @@ describe("the island map on screen", () => {
     });
     rerender(<IslandMapScreen path={met} {...props} newsToday={true} />);
     expect(screen.queryByRole("button", { name: "News talk" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Word builder" })).toBeNull();
   });
 
   it("lists every island, those crossed with what they took", () => {

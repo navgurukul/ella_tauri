@@ -48,6 +48,7 @@ function goalHint(goal: GoalView, lap: number | undefined): string {
       ? "Make new words yours on this lap by saying them in two talks."
       : "Say a word in two talks to make it yours.";
   }
+  if (goal.kind === "news") return "A News talk or a Word builder talk counts. One of each a day.";
   return "One a day. A new one comes tomorrow.";
 }
 
@@ -175,7 +176,8 @@ export function IslandMapScreen({
                 >
                   {path.ready ? "Start the lesson" : "Start talking"}
                 </button>
-                {wordToday && owed("word") && (
+                {/* Word builder moves a News talk goal too, offline or on. */}
+                {wordToday && (owed("word") || owed("news")) && (
                   <button className="btn btn--quiet" disabled={busy} onClick={onWord}>
                     Word builder
                   </button>
