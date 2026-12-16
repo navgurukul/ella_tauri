@@ -204,6 +204,13 @@ describe("the island map on screen", () => {
     );
     expect(screen.getByText("Lap complete!")).toBeTruthy();
     expect(screen.getByText("Andaman · Lap 2")).toBeTruthy();
+    // Andaman's first lap crosses it, as any island is crossed.
+    rerender(
+      <IslandCrossedCard crossing={{ island: 16, name: "Andaman", talks: 6, lessons: 5, words: 10, minutes: 3, lap: 1 }} />,
+    );
+    expect(screen.getByText("Island crossed!")).toBeTruthy();
+    expect(screen.queryByText("Lap complete!")).toBeNull();
+    expect(screen.getByText("Andaman · Lap 1")).toBeTruthy();
   });
 
   it("the sidebar shows the map only where it is switched on", () => {

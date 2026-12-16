@@ -369,9 +369,10 @@ export function IslandsList({ path }: { path: PathView }) {
 
 /* ------------------------------------------------------------- the recap --- */
 
-/** What a crossing is called: the island crossed, or a lap of Andaman. */
+/** What a crossing is called: the island crossed, or a lap of Andaman after
+ *  its first, which crosses Andaman as any island is crossed (as on Mobile). */
 export function crossingTitle(crossing: IslandCrossing): string {
-  return crossing.lap !== undefined ? "Lap complete!" : "Island crossed!";
+  return crossing.lap !== undefined && crossing.lap > 1 ? "Lap complete!" : "Island crossed!";
 }
 
 /** The recap's word that its talk crossed an island, or finished a lap: a
