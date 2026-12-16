@@ -203,6 +203,10 @@ pub struct PathView {
     pub part: u32,
     /// Ella has a lesson ready: the learner stands on the next stop.
     pub ready: bool,
+    /// Successful talks until she has, as [`LessonNow::talks_left`]; absent
+    /// where there is no counting them, and the map shows no count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub talks_left: Option<u32>,
     pub goals: Vec<GoalView>,
     /// Crossed, with nowhere further to go. Never on Andaman, which repeats.
     pub done: bool,
@@ -292,6 +296,7 @@ pub fn path(rows: &[IslandRow], yours: u32, talks: &[KindTalks], lesson: LessonN
         walked,
         part: if lesson.ready { after } else { towards.min(after) },
         ready: lesson.ready,
+        talks_left: lesson.talks_left,
         goals: goals_of(&island, yours, talks, here, offered),
         done,
         lap: andaman.then_some(here.laps + 1),
@@ -530,6 +535,20 @@ mod tests {
         assert_eq!(at(&talks(&[("lesson", 6, 6, 0)]), WAITING).0, 4);
         // No lesson Ella can teach: nothing to count towards.
         assert_eq!(at(&[], LessonNow::default()), (0, 0, false));
+    }
+
+    #[test]
+    fn the_window_is_told_the_talks_left_and_told_nothing_where_there_is_no_count() {
+        let rows = [row(0, false)];
+        let sent = |lesson| serde_json::to_value(path(&rows, 0, &[], lesson, Offered::default()).unwrap()).unwrap();
+        assert_eq!(sent(WAITING)["talks_left"], 2);
+        assert_eq!(sent(LessonNow { ready: false, talks_left: Some(1) })["talks_left"], 1);
+        // Ready, and with no lesson Ella can teach, there is no count: part 0
+        // alone would read as two talks to go.
+        assert!(sent(LessonNow { ready: true, talks_left: None }).get("talks_left").is_none());
+        let none = sent(LessonNow::default());
+        assert!(none.get("talks_left").is_none());
+        assert_eq!(none["part"], 0);
     }
 
     #[test]

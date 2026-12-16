@@ -74,8 +74,10 @@ function islandHere(path: PathView): { name: string; stops: number; look: Island
 function stopTag(path: PathView, state: StopState): string | null {
   if (state === "ready") return "Lesson ready";
   if (state === "waiting") return "Finish the goals";
-  if (state !== "current") return null;
-  const left = Math.max(0, TALKS_A_STOP - path.part);
+  // With no count sent there is nothing to count down: `part` 0 alone would
+  // read as two talks to go.
+  if (state !== "current" || path.talks_left === undefined) return null;
+  const left = path.talks_left;
   return `${left} more ${left === 1 ? "talk" : "talks"}`;
 }
 

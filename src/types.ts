@@ -342,6 +342,9 @@ export interface PathView {
   part: number;
   /** Ella has a lesson ready: the learner stands on the next stop. */
   ready: boolean;
+  /** Successful talks until she has one; absent where there is no counting
+   * them, and the map shows no count. */
+  talks_left?: number;
   goals: GoalView[];
   /** Crossed, with nowhere further to go. */
   done: boolean;

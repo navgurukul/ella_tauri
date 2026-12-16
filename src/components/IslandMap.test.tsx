@@ -34,6 +34,7 @@ function path(change: Partial<PathView> = {}): PathView {
     walked: 1,
     part: 1,
     ready: false,
+    talks_left: 1,
     goals: [
       { kind: "words", have: 4, need: 10 },
       { kind: "word", have: 0, need: 1 },
@@ -114,10 +115,21 @@ describe("the island map on screen", () => {
     expect(screen.getByText("Word builder", { selector: ":not(button)" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Word builder" })).toBeTruthy();
 
-    rerender(<IslandMapScreen path={path({ ready: true, part: 2 })} {...props} />);
+    rerender(<IslandMapScreen path={path({ ready: true, part: 2, talks_left: undefined })} {...props} />);
     expect(screen.getByText("Lesson ready")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Start the lesson" }));
     expect(onLesson).toHaveBeenCalled();
+  });
+
+  it("counts no talks to the next stop where the backend sends no count", () => {
+    const props = { busy: false, onLesson: vi.fn(), onTalk: vi.fn(), onWord: vi.fn(), wordToday: true, onNews: vi.fn(), newsToday: false };
+    const { rerender } = render(<IslandMapScreen path={path({ part: 0, talks_left: 2 })} {...props} />);
+    expect(screen.getByText("2 more talks")).toBeTruthy();
+
+    // No lesson Ella can teach: part 0 is no count of two talks to go.
+    rerender(<IslandMapScreen path={path({ part: 0, talks_left: undefined })} {...props} />);
+    expect(screen.queryByText(/more talks?$/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Start talking" })).toBeTruthy();
   });
 
   it("leads a News talk goal to today's story while Home offers it, as Mobile's goals sheet", () => {
