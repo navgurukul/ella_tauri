@@ -1,12 +1,13 @@
 /**
  * A finished talk a laptop sends for review (`POST /v1/talks`), checked. Only
  * these fields are kept (`supabase/migrations/20261203120000_desktop_talks.sql`);
- * anything else in the body is dropped.
+ * anything else in the body is dropped. `news` is a News talk's
+ * (`supabase/migrations/20261215120000_desktop_talks_news.sql`).
  */
 
 import { ApiError } from "./errors.ts";
 
-export const KINDS = ["talk", "lesson", "chore", "word", "placement"] as const;
+export const KINDS = ["talk", "lesson", "chore", "word", "placement", "news"] as const;
 const MAX_LINES = 120;
 const MAX_LINE_CHARS = 4_000;
 const MAX_SKILLS = 10;

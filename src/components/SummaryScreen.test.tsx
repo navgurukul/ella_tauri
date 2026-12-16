@@ -381,6 +381,15 @@ describe("the recap", () => {
   });
 });
 
+describe("News talk's recap", () => {
+  it("holds no place for skills while its notes come, since it is never scored", () => {
+    const summary = summaryOf({ topic_label: "News talk", went_well: ["Said what you think"], unscored: true });
+    renderRecap({ summary });
+    expect(screen.getByRole("region", { name: "Went well" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Skills grew" })).not.toBeInTheDocument();
+  });
+});
+
 describe("Word of the day's recap", () => {
   const BRAVE = {
     text: "brave",
@@ -419,6 +428,33 @@ describe("Word of the day's recap", () => {
     expect(screen.queryByRole("region", { name: "Try next time" })).not.toBeInTheDocument();
     // The word, what went well, and the streak.
     expect(document.querySelector(".recap__tiles")?.getAttribute("style")).toContain("--columns: 3");
+  });
+
+  it("lists today's words by how they went after a talk that revised, with the level's bar", () => {
+    const summary = summaryOf({
+      topic_label: "Word builder",
+      word: BRAVE,
+      words_recap: {
+        word: "brave",
+        level_name: "Finding My Voice",
+        knew: ["busy"],
+        again: ["happy", "quiet"],
+        learned: 12,
+        learning: 8,
+        to_go: 80,
+        of: 100,
+        new_learned: 1,
+      },
+    });
+    renderRecap({ summary });
+    const tile = screen.getByRole("region", { name: "Today’s words" });
+    expect(tile).toHaveTextContent("One new, three revised.");
+    expect(tile).toHaveTextContent("New todaybrave");
+    expect(tile).toHaveTextContent("You knewbusy");
+    expect(tile).toHaveTextContent("Back tomorrowhappyquiet");
+    expect(tile).toHaveTextContent("Finding My Voice +1 learned");
+    expect(tile).toHaveTextContent("12 learned · 80 to go");
+    expect(screen.queryByRole("region", { name: "Today’s word" })).not.toBeInTheDocument();
   });
 
   it("shows a badge the talk earned, and how many more came with it", () => {

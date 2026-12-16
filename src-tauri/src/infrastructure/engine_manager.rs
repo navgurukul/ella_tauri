@@ -463,6 +463,19 @@ mod tests {
         fn synthesize(&self, _: &str) -> EllaResult<SynthesizedAudio> {
             unreachable!()
         }
+        fn day_news(&self) -> Option<serde_json::Value> {
+            Some(serde_json::json!({ "day": "2026-12-11", "fresh": true }))
+        }
+    }
+
+    #[test]
+    fn the_day_s_news_is_the_engine_s_once_there_is_one() {
+        let deferred = DeferredEngine::new("waiting");
+        assert_eq!(deferred.day_news(), None, "no engine yet");
+
+        assert!(deferred.slot().fill(Box::new(Parked::new())));
+
+        assert_eq!(deferred.day_news(), Some(serde_json::json!({ "day": "2026-12-11", "fresh": true })));
     }
 
     #[test]
@@ -711,7 +724,7 @@ impl TutorEngine for DeferredEngine {
         }
     }
 
-    fn send_talk_for_review(&self, talk: &serde_json::Value) -> Result<bool, String> {
+    fn send_talk_for_review(&self, talk: &serde_json::Value) -> Result<super::engines::TalkSent, String> {
         match self.inner.read().ok().as_ref().and_then(|slot| slot.as_ref()) {
             Some(engine) => engine.send_talk_for_review(talk),
             None => Err("Ella is still getting set up".into()),
@@ -813,6 +826,12 @@ impl TutorEngine for DeferredEngine {
     fn cloud_json(&self, messages: &[serde_json::Value], why: &'static str) -> Option<CloudJson> {
         let slot = self.inner.read().ok()?;
         slot.as_ref()?.cloud_json(messages, why)
+    }
+
+    /// `None` while there is no engine: Home shows no News card until there is.
+    fn day_news(&self) -> Option<serde_json::Value> {
+        let slot = self.inner.read().ok()?;
+        slot.as_ref()?.day_news()
     }
 
     fn opening_in_chore(&self, context: &ChoreContext, learner_name: &str) -> EllaResult<String> {

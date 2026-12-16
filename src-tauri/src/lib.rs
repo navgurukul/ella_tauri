@@ -11,6 +11,7 @@ pub mod islands;
 pub mod lesson;
 mod ipc;
 mod machine;
+pub mod news;
 pub mod pin;
 pub mod placement_recheck;
 pub mod profiles;
@@ -25,6 +26,7 @@ mod telemetry_switch;
 pub mod topics;
 mod tray;
 pub mod vocab;
+pub mod word_cards;
 pub mod words;
 pub mod xp;
 mod window_fit;
@@ -219,6 +221,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ipc::bootstrap,
+            ipc::finish_own_talks_left_open,
             ipc::setup_state,
             ipc::retry_setup,
             ipc::save_learner,
@@ -234,6 +237,7 @@ pub fn run() {
             ipc::start_session,
             ipc::start_lesson,
             ipc::start_word,
+            ipc::start_news,
             ipc::start_placement,
             ipc::start_chore,
             ipc::speak_opening,

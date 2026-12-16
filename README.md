@@ -432,23 +432,46 @@ the laptop alone the app says the laptop's own opening at once
 where nothing grew) each opened in 1.3-1.7 s and replied in 0.9-2.0 s, and
 each closed on its goodbye at the seventh or eighth answer.
 
-## Word of the day
+## Word builder
 
-Home's daily card, under Today's talk, as on Ella Mobile ("TODAY'S WORD ·
-2 MIN" over the word): a short, warm talk on one new word, Ella Mobile's
-`words.ts` rule for rule in [`words.rs`](src-tauri/src/words.rs), with its 45
-words in [`shared/words.json`](shared/words.json), fifteen for each pair of
-levels (A0–A1, A2–B1, B2–C1).
+Home's daily card, under Today's talk, as on Ella Mobile ("WORD BUILDER · 2
+MIN" over the word, the words it revises, and how far the learner is through
+their level's words): a short, warm talk on one new word, then up to three
+earlier ones again. Ella Mobile's `words.ts` and `word_cards.ts` rule for rule
+in [`words.rs`](src-tauri/src/words.rs) and
+[`word_cards.rs`](src-tauri/src/word_cards.rs), with Mobile's six lists of a
+hundred words, one for each level (A0 to C1), in
+[`shared/words.json`](shared/words.json). It was Word of the day; its talks
+keep that topic id.
 
-- **The talk.** Ella says hello and today's word, and asks whether the learner
-  knows what it means. Her next line says what it means, with an example
-  unless they knew it, and asks the first of the word's three questions; after
-  its answer she asks one short question of her own, then the other two, the
-  last for a sentence of their own, and ends on "Well done, Aarav! Try to use
-  brave today." About five answers. A learner who does not know gets an example
-  to follow, an answer she could not make out is asked again, and either a
-  second time she moves on. The last answer closes the talk, as a free talk's
-  last turn does, and the recap shows the word and what it means.
+- **The talk.** Ella says hello and today's word, gives its first clue and
+  asks what they think it means; a wrong guess, or none, gets the second clue
+  once. Her next line says what it means, with an example unless they knew it,
+  and asks the first of the word's three questions; after its answer she asks
+  one short question of her own, then the other two, the last for a sentence
+  of their own. A learner who does not know gets an example to follow, an
+  answer she could not make out is asked again, and either a second time she
+  moves on. A talk kept before words had clues goes on as it began, asking
+  whether they know the word.
+- **Revising.** After the last answer, when earlier words are due, the talk
+  goes on to them: "Now, two words from before. Do you remember busy? What
+  does it mean?" Each answer is judged as the new word's meaning is, and Ella
+  says what the word means, with an example and "We'll try it again tomorrow."
+  for one not known yet. A word joins these the day after its talk; not known
+  brings it back the next day, known in three days, and once it has been known
+  on two different days it is learned and comes back in seven. At most three a
+  day, the ones due longest first. The talk closes after the last of them
+  ("Great revising, Aarav!"), or after the new word when none is due. The card
+  in the talk shows the word being revised ("REVISE · 1 OF 2") over the row of
+  today's words.
+- **Progress.** Home's card, My words (a ring of the level's words learned and
+  being learned, and the words learned) and the recap's Today's words (new,
+  known, back tomorrow, and the level's bar with what this talk made learned)
+  all count from the word talks alone: each keeps its word, the words it
+  revised and what the learner made of each, on `sessions.word_talk`. A word a
+  level's list has since dropped stays the learner's once had, so progress
+  never drops when a list changes. Mobile's more words a day is not on the
+  laptop.
 - **The word.** Each learner goes through their list in order, a new word on
   each day they play it: the same word all day, a word they never answered
   waits for them, and after the last they start again with the one they had
@@ -480,6 +503,46 @@ a time. Word of the day's turns are kept in `latency.jsonl` with `talk: "word"`
 and its recaps with `kind: "word"`, and both reports keep them apart from the
 talks' latency (`telemetry:report` shows them as their own `word` rows, and the
 weekly report counts them outside its KPIs).
+
+## News talk
+
+Home's second daily card, beside Today's word, as on Ella Mobile ("SPACE NEWS ·
+4 MIN" over the day's headline): Ella reads one short story from the day's news,
+told for the learner's level, and asks three questions about it, one about the
+story, one for what they think and one about their own life. Ella Mobile's
+`news.ts` rule for rule in [`news.rs`](src-tauri/src/news.rs).
+
+- **The story is the proxy's.** `GET /v1/news` on Ella Desktop's proxy
+  ([`daily_news.ts`](supabase/functions/ella-desktop/daily_news.ts)) makes it
+  once a day, India's news and the world's by turns, from the feeds Ella Mobile
+  reads: the model picks one calm item and writes a headline, help with it, and
+  four tellings, for A2, B1, B2 and C1, each with its three questions. It is kept
+  in `ella_desktop.daily_news`. The first laptop of a day has it made in the
+  background and hears the newest story of the last three days meanwhile, or
+  one of Ella's own.
+- **The laptop checks every line.** The laptop asks for it without making Home
+  wait (`CloudLlm::day_news`), keeps it, and asks again after an hour (ten
+  minutes for a story that is not the day's own). Before Home offers it, every
+  line is held to the laptop's own content filter, a sentence at a time, and to
+  the proxy's off-limits words (`news::checked`); a story that fails is not
+  offered. Offline, before the first story comes, below A2, and once the learner
+  has talked about the news today, Home has no news card.
+- **The talk.** Ella reads the story and asks her first question. Each answer
+  gets her few words, then the next question; after the third, she thanks them
+  and the talk closes. A learner who does not know gets an example to follow,
+  an answer she could not make out is asked again, and either a second time she
+  moves on. One who did not follow the story hears it put more simply, once. One
+  who asks what a word means hears it explained ("What is the meaning of
+  inaugurated?", "Metro ka matlab kya hai?"), and the question again. The talk's
+  card shows the headline, and Meaning opens it said simply, its hard words and,
+  with Translate, its Hindi.
+- **Only the cloud's model, never the laptop's**, as for Word of the day: its
+  three prompts are the phone's word for word
+  ([`news_prompt.rs`](src-tauri/src/infrastructure/news_prompt.rs)), and without
+  an answer in time Ella says her own lines ("Thank you!", the headline put
+  simply, the headline's own help with a word).
+- **It counts for the streak alone**, as Word of the day does. Its talks are
+  kept with `kind = 'news'` and where they are in `news_talk`.
 
 ## Run the complete local voice POC
 
@@ -1520,7 +1583,8 @@ reply, placement check, judges ──► cloud up? ──yes──► Ella Deskt
   Each change is an `ella_cloud` line in the telemetry.
 - **Word of the day** asks only the cloud: with no answer in time, Ella says her
   own fixed line rather than ask the laptop's model ([Word of the
-  day](#word-of-the-day)).
+  day](#word-of-the-day)). So does **News talk**, whose story also comes from
+  the proxy ([News talk](#news-talk)).
 - **A reply** goes to the cloud while it is up, and its sentences go to Piper as
   they arrive, as the local model's do. With no first word in 5 s, or a refusal,
   the same turn goes to the laptop's model, and the time lost is counted in the
@@ -1745,7 +1809,8 @@ and one table, so v0.1.6 can still open it afterwards. The learner gains the
 avatar colour, whether they are signed out, their level and step, and whether a
 placement has read a level for them. Each session gains whether it was the
 placement chat, the skill it aimed at, the level it was pitched at and its kept
-assessment, and a Word of the day talk where it is (`word_talk`). Each answer gains how long it lasted when it was spoken
+assessment, a Word of the day talk where it is (`word_talk`), and a News talk
+where it is (`news_talk`). Each answer gains how long it lasted when it was spoken
 (`spoken_ms`), empty for a typed one. The new table is `skill_mastery`, one row
 per skill a talk has been scored on. It is a new name on purpose, because the first releases' garden
 left a `skill_progress` table of its own on some laptops. `level_name` keeps
@@ -1782,8 +1847,14 @@ events and user properties carry Ella Mobile's names
   under the install token. The proxy passes them to GA4's Measurement Protocol
   with the stream's API secret, which no laptop holds. Offline, or with no
   stream set on the proxy, they wait.
-- **What.** `screen_view` for each screen; `sign_up`, `login`, `logout`,
-  `tutorial_complete`; `talk_start` and `talk_end` with the talk's kind
+- **What.** `page_view` for each screen, with `page_title` the screen's name
+  (`pin_gate` while a learner chooses their PIN). Ella Mobile sends
+  `screen_view`, which a web stream does not take, so a report on screens
+  reads both names (earlier builds of Ella Desktop sent `screen_view` too). `sign_up`,
+  `login`, `logout`; `tutorial_complete` once per learner, when onboarding's
+  placement chat ends, placed or skipped, as Mobile's `finishOnboarding`, never
+  for "Find my level", Log in or the learner picker; `talk_start` and
+  `talk_end` with the talk's kind
   (`topic`, `partner`, `lesson`, `word`, `chore`), `talk_result`,
   `step_complete` and `level_up`. User properties: `cefr_level`, `level_step`,
   `age_band`, `joined_week`, `joined_month`, `talks_band`, `streak_band`,

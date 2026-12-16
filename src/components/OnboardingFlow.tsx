@@ -33,6 +33,7 @@ export function OnboardingFlow({
   onSwitchProfile,
   onSetPin,
   onPlacementRead,
+  onPlacementDone,
   onDone,
 }: {
   busy: boolean;
@@ -58,8 +59,11 @@ export function OnboardingFlow({
   /** The placement's level has been read — possibly after the learner
    * skipped past the wait for it. */
   onPlacementRead: () => void;
-  /** Onboarding is over: the placement found a level or was skipped, or a
-   * returning learner logged in. */
+  /** Onboarding's own placement chat is over: it found a level or was
+   * skipped. Onboarding is over with it. */
+  onPlacementDone: () => void;
+  /** Onboarding is over without its placement chat: a returning learner
+   * logged in, or was picked. */
   onDone: () => void;
 }) {
   const [step, setStep] = useState<ObStep>(
@@ -238,7 +242,7 @@ export function OnboardingFlow({
       )}
       {step === "miccheck" && <MicCheckStep onNext={next} />}
       {step === "placement" && (
-        <PlacementTalk greetName={greetName} onRead={onPlacementRead} onDone={onDone} />
+        <PlacementTalk greetName={greetName} onRead={onPlacementRead} onDone={onPlacementDone} />
       )}
 
       {error && <p className="ob__error inline-error">{error}</p>}

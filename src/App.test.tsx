@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import App from "./App";
+import App, { NEWS_LOOKS_MS } from "./App";
+import { analytics } from "./lib/analytics";
 import { AVATARS } from "./lib/avatar";
 import { bridge, previewPinHash } from "./lib/bridge";
 import { levelsAt } from "./lib/curriculum";
@@ -685,6 +686,34 @@ describe("Ella learner flow", () => {
       delete (bridge as EllaBridge).speakOpening;
       Reflect.deleteProperty(window, "AudioContext");
     }
+  });
+
+  it("closes the word talks left open on an earlier day when Home is shown, and never during a talk", async () => {
+    const finish = vi.spyOn(bridge, "finishOwnTalksLeftOpen");
+    seedLearner({ level_code: "A0", step: 2, placed: true });
+    render(<App />);
+    await screen.findByText("Namaste, Asha!");
+    await waitFor(() => expect(finish).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+    await screen.findByText("End talk");
+    const asked = promptText();
+    fireEvent.click(screen.getByRole("button", { name: /type instead/i }));
+    fireEvent.change(screen.getByLabelText("Your answer"), { target: { value: "I ate vada pav near the station" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(promptText()).not.toBe(asked));
+    expect(finish).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads Home again once a word talk left open is closed", async () => {
+    vi.spyOn(bridge, "finishOwnTalksLeftOpen").mockResolvedValue(1);
+    seedLearner({ level_code: "A0", step: 2, placed: true });
+    const read = vi.spyOn(bridge, "bootstrap");
+    render(<App />);
+    await screen.findByText("Namaste, Asha!");
+    // Read as the window opens, again once Ella is ready, and once more for
+    // the talk closed.
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
   });
 
   it("moves from home to a real conversation with typed fallback", async () => {
@@ -1457,6 +1486,94 @@ describe("Ella levels", () => {
     expect(card).toHaveTextContent("Step 1 of 5");
     expect(card).toHaveTextContent("0% to level 4");
     expect((await bridge.bootstrap()).standing?.placed).toBe(true);
+  });
+
+  it("counts the tutorial done when onboarding's placement chat is skipped, and never again from Find my level", async () => {
+    const sent = vi.spyOn(analytics, "event");
+    const tutorials = () => sent.mock.calls.filter(([name]) => name === "tutorial_complete");
+    try {
+      await reachPlacement("Riya");
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await screen.findByText("Namaste, Riya!");
+      expect(tutorials()).toHaveLength(1);
+
+      // The chat taken later from the level map places her, and counts nothing more.
+      fireEvent.click(screen.getByRole("button", { name: /my level: finding my voice/i }));
+      fireEvent.click(await screen.findByRole("button", { name: "Not sure? Find my level" }));
+      await typeAnswers(5);
+      fireEvent.click(await screen.findByRole("button", { name: /let’s go/i }));
+      await screen.findByText("Namaste, Riya!");
+      expect((await bridge.bootstrap()).standing?.placed).toBe(true);
+      expect(tutorials()).toHaveLength(1);
+    } finally {
+      sent.mockRestore();
+    }
+  });
+
+  it("counts the tutorial done once a new learner's placement chat is over", async () => {
+    const sent = vi.spyOn(analytics, "event");
+    try {
+      await reachPlacement("Aarav");
+      await typeAnswers(5);
+      fireEvent.click(await screen.findByRole("button", { name: /let’s go/i }));
+      await screen.findByText("Namaste, Aarav!");
+      expect(sent.mock.calls.filter(([name]) => name === "tutorial_complete")).toHaveLength(1);
+    } finally {
+      sent.mockRestore();
+    }
+  });
+
+  it("does not count the tutorial when the picker switches from an unplaced learner to a placed one", async () => {
+    // Kavya is placed through her own placement chat.
+    await reachPlacement("Kavya");
+    await typeAnswers(5);
+    fireEvent.click(await screen.findByRole("button", { name: /let’s go/i }));
+    await screen.findByText("Namaste, Kavya!");
+    expect((await bridge.bootstrap()).standing?.placed).toBe(true);
+    cleanup();
+    // Riya is saved beside her, and never placed.
+    await bridge.newProfile();
+    await saveLearner("Riya", 14);
+    await bridge.logOut();
+
+    const sent = vi.spyOn(analytics, "event");
+    try {
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: "Riya" }));
+      await typePin("Riya");
+      await screen.findByText("Namaste, Riya!");
+      expect((await bridge.bootstrap()).standing?.placed).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: /view profile/i }));
+      await screen.findByText("My profile");
+      fireEvent.click(screen.getByRole("button", { name: /switch learner/i }));
+      fireEvent.click(await screen.findByRole("button", { name: "Kavya" }));
+      await typePin("Kavya");
+      await screen.findByText("Namaste, Kavya!");
+      expect(sent).toHaveBeenCalledWith("login", expect.anything());
+      expect(sent.mock.calls.filter(([name]) => name === "tutorial_complete")).toHaveLength(0);
+    } finally {
+      sent.mockRestore();
+    }
+  });
+
+  it("reports the PIN gate as its own screen, and Home once the PIN is chosen", async () => {
+    const shown = vi.spyOn(analytics, "screen");
+    try {
+      // Log in on a laptop nobody has used: a name, then the PIN to choose.
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: /log in/i }));
+      fireEvent.change(screen.getByLabelText("Welcome back! What is your name?"), { target: { value: "Meera" } });
+      fireEvent.click(screen.getByRole("button", { name: "Take me in" }));
+      await screen.findByRole("heading", { name: "Choose your PIN, Meera" });
+      await waitFor(() => expect(shown).toHaveBeenLastCalledWith("pin_gate"));
+      expect(shown).not.toHaveBeenCalledWith("home");
+
+      await choosePin("Choose your PIN, Meera");
+      await screen.findByText("Namaste, Meera!");
+      await waitFor(() => expect(shown).toHaveBeenLastCalledWith("home"));
+    } finally {
+      shown.mockRestore();
+    }
   });
 
   it("goes straight home when the placement chat is skipped, placing nobody", async () => {
@@ -2494,10 +2611,10 @@ describe("Word of the day", () => {
     try {
       render(<App />);
       await screen.findByText("Namaste, Asha!");
-      const card = screen.getByRole("button", { name: "Today’s word: brave, 2 min" });
+      const card = screen.getByRole("button", { name: "Word builder: brave, 2 min" });
       expect(card).toHaveTextContent("brave");
       expect(screen.queryByText(/Brave means/)).not.toBeInTheDocument();
-      expect(document.querySelector(".today")?.nextElementSibling).toBe(card);
+      expect(document.querySelector(".today")?.nextElementSibling).toContainElement(card);
 
       fireEvent.click(card);
       await screen.findByText("End talk");
@@ -2515,6 +2632,81 @@ describe("Word of the day", () => {
     }
   });
 
+  it("says on Home what it revises and how far the level is, and the talk's card follows the words revised", async () => {
+    await saveLearner("Asha", 14);
+    const today = [
+      { text: "brave", new: true, state: "now" as const },
+      { text: "busy", new: false, state: "next" as const },
+      { text: "happy", new: false, state: "next" as const },
+    ];
+    const read = bridge.bootstrap.bind(bridge);
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      if (!snapshot.learner) return snapshot;
+      return {
+        ...snapshot,
+        word: { ...BRAVE, today },
+        word_builder: {
+          level_name: "Finding My Voice",
+          learned: 12,
+          learning: 8,
+          to_go: 80,
+          of: 100,
+          learned_words: ["calm"],
+        },
+      };
+    });
+    const start = vi.spyOn(bridge, "startWord").mockImplementation(async () => ({
+      id: "word-1",
+      topic_id: "word-of-the-day",
+      topic_label: "Word builder",
+      status: "active",
+      started_at: new Date().toISOString(),
+      messages: [
+        {
+          id: "opening",
+          speaker: "ella",
+          content: "Now, two words from before. Do you remember busy? What does it mean?",
+          turn: 0,
+          created_at: new Date().toISOString(),
+        },
+      ],
+      word: {
+        text: "busy",
+        meaning: "Busy means you have a lot of work and no free time.",
+        forms: ["busy", "busier"],
+        revising: { at: 1, of: 2, had: "2026-12-01" },
+        today: [
+          { text: "brave", new: true, state: "done" as const },
+          { text: "busy", new: false, state: "now" as const },
+          { text: "happy", new: false, state: "next" as const },
+        ],
+      },
+    }));
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      const card = screen.getByRole("button", {
+        name: "Word builder: brave, 2 min. Revise: busy, happy. 12 learned · 80 to go",
+      });
+      expect(card).toHaveTextContent("Revise: busy, happy");
+
+      fireEvent.click(card);
+      await screen.findByText("End talk");
+      const onCard = screen.getByRole("region", { name: "Revise · 1 of 2: busy" });
+      expect(within(onCard).getByRole("button", { name: "Hear “busy”" })).toBeInTheDocument();
+      const row = screen.getByRole("list", { name: "Today’s words" });
+      expect(within(row).getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual([
+        "brave: done",
+        "busy: now",
+        "happy: next",
+      ]);
+    } finally {
+      home.mockRestore();
+      start.mockRestore();
+    }
+  });
+
   it("opens straight away even when Ella's lesson was gone past: it is practice of another kind", async () => {
     await saveLearner("Asha", 14);
     const home = withWord(true);
@@ -2522,7 +2714,7 @@ describe("Word of the day", () => {
     try {
       render(<App />);
       await screen.findByText("Namaste, Asha!");
-      fireEvent.click(screen.getByRole("button", { name: "Today’s word: brave, 2 min" }));
+      fireEvent.click(screen.getByRole("button", { name: "Word builder: brave, 2 min" }));
       await screen.findByText("End talk");
       expect(start).toHaveBeenCalledTimes(1);
       expect(screen.queryByText(/chat first/i)).not.toBeInTheDocument();
@@ -2537,5 +2729,210 @@ describe("Word of the day", () => {
     render(<App />);
     await screen.findByText("Namaste, Asha!");
     expect(screen.queryByRole("button", { name: /today’s word/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("News talk", () => {
+  beforeEach(() => window.localStorage.clear());
+
+  const METRO = {
+    headline: "Pune opens a new metro line",
+    category: "India news",
+    fresh: true,
+    headline_help: {
+      simple: "Pune starts a new train line in the city.",
+      words: [{ word: "metro line", meaning: "a fast city train and its route" }],
+      hindi: "पुणे में नई मेट्रो लाइन शुरू हुई",
+    },
+  };
+
+  /** Home as the backend draws it once the proxy has told the day's story. */
+  function withNews(news: typeof METRO | null = METRO) {
+    const read = bridge.bootstrap.bind(bridge);
+    return vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      if (!snapshot.learner) return snapshot;
+      return { ...snapshot, news };
+    });
+  }
+
+  /** The talk the backend opens on it. */
+  function newsTalk(news: typeof METRO = METRO) {
+    return vi.spyOn(bridge, "startNews").mockImplementation(async () => ({
+      id: "news-1",
+      topic_id: "news-talk",
+      topic_label: "News talk",
+      status: "active",
+      started_at: new Date().toISOString(),
+      messages: [
+        {
+          id: "opening",
+          speaker: "ella",
+          content: "Pune opened a new metro line this week. Where does the metro go?",
+          turn: 0,
+          created_at: new Date().toISOString(),
+        },
+      ],
+      news,
+    }));
+  }
+
+  it("comes with Home's re-read as Ella is ready, when the first read had no story yet", async () => {
+    await saveLearner("Asha", 14);
+    // The first read is before the engine, which knows the day's news.
+    let reads = 0;
+    const read = bridge.bootstrap.bind(bridge);
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      reads += 1;
+      return snapshot.learner ? { ...snapshot, news: reads > 1 ? METRO : null } : snapshot;
+    });
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      expect(
+        await screen.findByRole("button", { name: "India news, 4 min: Pune opens a new metro line" }),
+      ).toBeInTheDocument();
+    } finally {
+      home.mockRestore();
+    }
+  });
+
+  it("looks again a few times for a story that comes after Ella is ready", async () => {
+    await saveLearner("Asha", 14);
+    let reads = 0;
+    const read = bridge.bootstrap.bind(bridge);
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      reads += 1;
+      // The proxy is still making the day's story for the first few looks.
+      return snapshot.learner ? { ...snapshot, news: reads > 3 ? METRO : null } : snapshot;
+    });
+    // Its looks, in milliseconds rather than seconds.
+    const looks = NEWS_LOOKS_MS.splice(0, NEWS_LOOKS_MS.length, 50, 100, 150);
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      expect(screen.queryByRole("button", { name: /Pune opens a new metro line/ })).not.toBeInTheDocument();
+      expect(
+        await screen.findByRole("button", { name: "India news, 4 min: Pune opens a new metro line" }),
+      ).toBeInTheDocument();
+      expect(reads).toBeGreaterThan(3);
+    } finally {
+      NEWS_LOOKS_MS.splice(0, NEWS_LOOKS_MS.length, ...looks);
+      home.mockRestore();
+    }
+  });
+
+  it("leaves Home's card once the day moves on, as on a laptop closed overnight with Ella open", async () => {
+    await saveLearner("Asha", 14);
+    // On the new day the backend holds yesterday's story back until the day's comes.
+    let newDay = false;
+    const read = bridge.bootstrap.bind(bridge);
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      return snapshot.learner ? { ...snapshot, news: newDay ? null : METRO } : snapshot;
+    });
+    const finish = vi.spyOn(bridge, "finishOwnTalksLeftOpen");
+    try {
+      render(<App />);
+      await screen.findByRole("button", { name: "India news, 4 min: Pune opens a new metro line" });
+      const closings = finish.mock.calls.length;
+      // The window is seen again the next morning.
+      newDay = true;
+      vi.setSystemTime(new Date(Date.now() + 24 * 60 * 60_000));
+      fireEvent.focus(window);
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: /Pune opens a new metro line/ })).not.toBeInTheDocument(),
+      );
+      // Talks left open on the day gone by are closed too.
+      expect(finish.mock.calls.length).toBeGreaterThan(closings);
+    } finally {
+      home.mockRestore();
+      finish.mockRestore();
+    }
+  });
+
+  it("reads Home again when the card's talk cannot open, as for a story held back", async () => {
+    await saveLearner("Asha", 14);
+    const home = withNews();
+    const start = vi
+      .spyOn(bridge, "startNews")
+      .mockRejectedValue(new Error("Today's news isn't here yet. Check your internet and try again soon."));
+    try {
+      render(<App />);
+      const card = await screen.findByRole("button", { name: "India news, 4 min: Pune opens a new metro line" });
+      const reads = home.mock.calls.length;
+      fireEvent.click(card);
+      await waitFor(() => expect(home.mock.calls.length).toBeGreaterThan(reads));
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("End talk")).not.toBeInTheDocument();
+    } finally {
+      home.mockRestore();
+      start.mockRestore();
+    }
+  });
+
+  it("waits under Today's talk with what the news is about and its headline, and opens its talk", async () => {
+    await saveLearner("Asha", 14);
+    const home = withNews();
+    const start = newsTalk();
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      const card = screen.getByRole("button", { name: "India news, 4 min: Pune opens a new metro line" });
+      expect(card).toHaveTextContent("India news · 4 min");
+      expect(document.querySelector(".today")?.nextElementSibling).toContainElement(card);
+
+      fireEvent.click(card);
+      await screen.findByText("End talk");
+      expect(start).toHaveBeenCalledTimes(1);
+      const onCard = screen.getByRole("region", { name: "In the news today: Pune opens a new metro line" });
+
+      // Meaning: the headline said simply and its hard words; Translate, its Hindi.
+      fireEvent.click(within(onCard).getByRole("button", { name: "Meaning" }));
+      const sheet = await screen.findByRole("dialog");
+      expect(sheet).toHaveTextContent("Pune starts a new train line in the city.");
+      expect(within(sheet).getByText("metro line")).toBeInTheDocument();
+      expect(within(sheet).getByText("a fast city train and its route")).toBeInTheDocument();
+      expect(within(sheet).queryByText(METRO.headline_help.hindi)).not.toBeInTheDocument();
+      fireEvent.click(within(sheet).getByRole("button", { name: "Translate" }));
+      expect(within(sheet).getByText(METRO.headline_help.hindi)).toBeInTheDocument();
+      fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    } finally {
+      home.mockRestore();
+      start.mockRestore();
+    }
+  });
+
+  it("names a story from another day plainly, and has no Meaning without help", async () => {
+    await saveLearner("Asha", 14);
+    const older = { ...METRO, fresh: false, headline_help: null };
+    const home = withNews(older as unknown as typeof METRO);
+    const start = newsTalk(older as unknown as typeof METRO);
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      fireEvent.click(screen.getByRole("button", { name: /India news, 4 min/ }));
+      await screen.findByText("End talk");
+      const onCard = screen.getByRole("region", { name: "In the news: Pune opens a new metro line" });
+      expect(within(onCard).queryByRole("button", { name: "Meaning" })).not.toBeInTheDocument();
+    } finally {
+      home.mockRestore();
+      start.mockRestore();
+    }
+  });
+
+  it("is not on Home without a story", async () => {
+    await saveLearner("Asha", 14);
+    const home = withNews(null);
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      expect(screen.queryByRole("button", { name: /news, 4 min/i })).not.toBeInTheDocument();
+    } finally {
+      home.mockRestore();
+    }
   });
 });

@@ -29,11 +29,12 @@ use crate::{
         audio::{pause_cut_index, quietest_cut_index, trim_to_speech, VadOutput},
         database::{AssessmentWrite, CurriculumReader, Database, LessonMark},
         engines::{
-            joined_recording, sentences, trailing_question, GeneratedReply, NextRecap, NextTalk, SpeechSegment, SpeechSink, TutorEngine,
+            joined_recording, sentences, trailing_question, GeneratedReply, NextRecap, NextTalk, SpeechSegment, SpeechSink, TalkSent, TutorEngine,
             FREE_TOPIC_TURNS,
         },
         lesson_prompt::{self, LessonAsk},
         safety,
+        news_prompt::{self, NewsReaction, WordMeaning},
         word_prompt::{self, Knowing, Reaction},
     },
     islands,
@@ -43,6 +44,8 @@ use crate::{
     notes,
     progress::{self, ProgressMap, SkillProgress},
     telemetry::{AssessmentTrace, LatencyTrace, SttPiece},
+    news::{self, NewsAnswer, NewsMove, NewsTalk},
+    word_cards,
     words::{self, Knew, Meaning, WordAnswer, WordTalk},
 };
 
@@ -55,6 +58,12 @@ const LESSON_KIND: &str = "lesson";
 const TALKS_SENT_AT_ONCE: u32 = 10;
 /// So is Word of the day (`crate::words`).
 const WORD_KIND: &str = "word";
+/// So is News talk (`crate::news`).
+const NEWS_KIND: &str = "news";
+
+/// Saves one turn of Ella's own talks, the learner's answer and her line,
+/// with where the talk is after it (`AppService::finish_mode_turn`).
+type KeepTurn<'a> = dyn Fn(&Message, &Message, Option<u64>) -> EllaResult<()> + 'a;
 pub const PLACEMENT_TOPIC_ID: &str = "placement";
 const PLACEMENT_LABEL: &str = "First talk";
 /// What the level check is called, as on Ella Mobile: it is no first talk.
@@ -447,6 +456,23 @@ impl AppService {
         })
     }
 
+    /// Closes the signed-in learner's word and news talks left open on an
+    /// earlier day, and says how many it closed. Such a talk is over: its
+    /// revise answers, or its news, count on the day it began, so it is never
+    /// taken up again (Ella Mobile's `finishLeftOpen`). The window asks when Home is shown, never
+    /// on a snapshot read, which a talk under way can cause: one open in the
+    /// window is never closed under it. A database that cannot be written
+    /// closes none, and Home carries on.
+    pub fn finish_own_talks_left_open(&self) -> EllaResult<usize> {
+        if self.database.signed_in_learner()?.is_none() {
+            return Ok(0);
+        }
+        Ok(self.database.finish_own_talks_before(&today()).unwrap_or_else(|error| {
+            eprintln!("[talk] could not close the word and news talks left open on earlier days: {error}");
+            0
+        }))
+    }
+
     /// Everything the window needs to draw. Signed out, the only learner
     /// data in it is `saved_learner`, the name and colour the welcome-back
     /// step greets them with; their talks and figures wait for "Log in".
@@ -467,6 +493,20 @@ impl AppService {
         let word = match &learner {
             Some(_) => self.word_today().unwrap_or_else(|error| {
                 eprintln!("[word] could not tell today's word: {error}");
+                None
+            }),
+            None => None,
+        };
+        let news = match &learner {
+            Some(_) => self.news_today().unwrap_or_else(|error| {
+                eprintln!("[news] could not tell today's story: {error}");
+                None
+            }),
+            None => None,
+        };
+        let word_builder = match &learner {
+            Some(_) => self.word_builder().map(Some).unwrap_or_else(|error| {
+                eprintln!("[word] could not count the learner's level words: {error}");
                 None
             }),
             None => None,
@@ -532,6 +572,8 @@ impl AppService {
             lesson,
             talks_to_lesson,
             word,
+            news,
+            word_builder,
             words,
             placement_recheck_due,
             path,
@@ -648,10 +690,42 @@ impl AppService {
     }
 
     /// The word talk the learner would start on `today`, at their level: the
-    /// same word all day, and a new one on each day they play (`words::plan_word`).
+    /// same word all day, and a new one on each day they play (`words::plan_word`),
+    /// with the earlier words due again after it (`word_cards::revise_words`).
     fn word_on(&self, today: &str) -> EllaResult<WordTalk> {
         let (position, _) = self.placement()?;
-        Ok(words::plan_word(&position.level, &self.database.words_before(today)?))
+        let talk = words::plan_word(&position.level, &self.database.words_before(today)?);
+        let history = word_cards::word_days(self.database.word_history()?);
+        let revise = word_cards::revise_words(&history, today, &talk.word);
+        Ok(WordTalk { revise, ..talk })
+    }
+
+    /// How far the learner is through their level's words today, for Home's
+    /// Word builder card and My words (`word_cards::word_builder`).
+    fn word_builder(&self) -> EllaResult<word_cards::WordBuilder> {
+        let (position, _) = self.placement()?;
+        let history = word_cards::word_days(self.database.word_history()?);
+        Ok(word_cards::word_builder(&history, &today(), &position.level))
+    }
+
+    /// The recap's card of today's words for a word talk that revised earlier
+    /// ones (`word_cards::words_recap`), counted at the level the talk began
+    /// at, on the day it began: a level changed by another talk meanwhile
+    /// does not move it.
+    fn words_recap(&self, session_id: &str, talk: &WordTalk) -> EllaResult<Option<word_cards::WordsRecap>> {
+        if talk.revise.is_empty() {
+            return Ok(None);
+        }
+        let level = match self.database.session_curriculum(session_id)?.level_code {
+            Some(level) => level,
+            None => self.placement()?.0.level,
+        };
+        let history = word_cards::word_days(self.database.word_history()?);
+        let day = history
+            .iter()
+            .find(|past| past.id == session_id)
+            .map_or_else(today, |past| past.day.clone());
+        Ok(word_cards::words_recap(talk, &history, &day, &level, session_id))
     }
 
     /// Where a Word of the day talk is; `None` for any other talk.
@@ -661,6 +735,50 @@ impl AppService {
             return Ok(None);
         }
         Ok(meta.word_talk.as_deref().and_then(words::read_word_talk))
+    }
+
+    /// The day's story, for Home's News talk card: the one the proxy last
+    /// told, held to the laptop's own filter (`news::checked`), until the
+    /// learner has talked about the news today. None below A2, where News
+    /// talk does not open, as on the phone, and none before the proxy has
+    /// told one: offline, Home has no news card.
+    fn news_today(&self) -> EllaResult<Option<crate::domain::NewsShown>> {
+        let (position, _) = self.placement()?;
+        if !news::opens_for(&position.level) || self.database.news_played_on(&today())? {
+            return Ok(None);
+        }
+        let Some(told) = self.day_news(&position.level) else {
+            return Ok(None);
+        };
+        // A story they have talked about already, on another day, is not news.
+        if !told.day.is_empty() && self.database.news_days_talked()?.contains(&told.day) {
+            return Ok(None);
+        }
+        Ok(news::plan_news(&told.news, &position.level, &told.day, told.fresh).map(|talk| talk.shown()))
+    }
+
+    /// The story the proxy last told, if it is one Ella may tell, as of today
+    /// in India (`news::as_of`): the day's own only on its day, and none
+    /// once it is days old.
+    fn day_news(&self, level: &str) -> Option<news::TalkNews> {
+        let told = serde_json::from_value(self.engine.day_news()?)
+            .map_err(|error| eprintln!("[news] the proxy's story is not one: {error}"))
+            .ok()?;
+        let told = news::as_of(told, &news::india_today())?;
+        let checked = news::checked(told, level);
+        if checked.is_none() {
+            eprintln!("[news] the proxy's story has a line Ella may not say; it is not offered");
+        }
+        checked
+    }
+
+    /// Where a News talk is; `None` for any other talk.
+    fn news_talk_of(&self, session_id: &str) -> EllaResult<Option<NewsTalk>> {
+        let meta = self.database.session_curriculum(session_id)?;
+        if meta.kind.as_deref() != Some(NEWS_KIND) {
+            return Ok(None);
+        }
+        Ok(meta.news_talk.as_deref().and_then(news::read_news_talk))
     }
 
     /// The lesson Ella has ready for the learner where they stand, and what
@@ -1140,7 +1258,8 @@ impl AppService {
         let talk = self
             .word_talk_of(session_id)?
             .ok_or_else(|| EllaError::NotFound("There is no word to hear in this talk.".into()))?;
-        let synthesized = self.engine.speak(&format!("{}.", talk.entry().word), None)?;
+        // The word on the card: today's, or the one Ella is revising.
+        let synthesized = self.engine.speak(&format!("{}.", talk.shown().text), None)?;
         Ok(SpokenLine {
             streamed_segments: synthesized.segments,
             audio: synthesized.audio,
@@ -1186,6 +1305,7 @@ impl AppService {
             completed_at: None,
             messages: vec![opening.clone()],
             word: None,
+            news: None,
         };
         self.database.create_session(
             &session,
@@ -1239,6 +1359,7 @@ impl AppService {
             completed_at: None,
             messages: vec![opening.clone()],
             word: None,
+            news: None,
         };
         self.database.create_session(
             &session,
@@ -1265,7 +1386,7 @@ impl AppService {
         })?;
         self.check_first()?;
         let (position, _) = self.placement()?;
-        let talk = words::plan_word(&position.level, &self.database.words_before(&today())?);
+        let talk = self.word_on(&today())?;
         let started_at = now();
         let opening = Message {
             id: Uuid::new_v4().to_string(),
@@ -1284,9 +1405,53 @@ impl AppService {
             completed_at: None,
             messages: vec![opening.clone()],
             word: Some(talk.shown()),
+            news: None,
         };
         self.database
             .create_word_session(&session, &opening, &position.level, &words::keep(&talk))?;
+        Ok(session)
+    }
+
+    /// News talk: Ella reads the day's story, told for the learner's level,
+    /// and asks three questions about it (`crate::news`), as Home's news card
+    /// offers it. Its opening is the story itself, so it opens at once. Like
+    /// Word of the day, it aims at no skill and goes past no lesson.
+    pub fn start_news(&self) -> EllaResult<Session> {
+        self.database.signed_in_learner()?.ok_or_else(|| {
+            EllaError::Conflict("Tell Ella your name before starting a conversation.".into())
+        })?;
+        self.check_first()?;
+        let (position, _) = self.placement()?;
+        if !news::opens_for(&position.level) {
+            return Err(EllaError::Conflict("News talk opens at A2.".into()));
+        }
+        let told = self.day_news(&position.level).ok_or_else(|| {
+            EllaError::Conflict("Today's news isn't here yet. Check your internet and try again soon.".into())
+        })?;
+        let talk = news::plan_news(&told.news, &position.level, &told.day, told.fresh)
+            .ok_or_else(|| EllaError::Conflict("Today's news has no telling for your level.".into()))?;
+        let started_at = now();
+        let opening = Message {
+            id: Uuid::new_v4().to_string(),
+            speaker: Speaker::Ella,
+            content: news::opening_line(&talk),
+            turn: 0,
+            created_at: started_at.clone(),
+        };
+        let topic = news::topic();
+        let session = Session {
+            id: Uuid::new_v4().to_string(),
+            topic_id: topic.id,
+            topic_label: topic.label,
+            status: "active".into(),
+            started_at,
+            completed_at: None,
+            messages: vec![opening.clone()],
+            word: None,
+            news: Some(talk.shown()),
+        };
+        self.database
+            .create_news_session(&session, &opening, &position.level, &news::keep(&talk))?;
         Ok(session)
     }
 
@@ -1318,6 +1483,7 @@ impl AppService {
             completed_at: None,
             messages: vec![opening.clone()],
             word: None,
+            news: None,
         };
         self.database.create_session(
             &session,
@@ -1399,6 +1565,7 @@ impl AppService {
             completed_at: None,
             messages: vec![opening.clone()],
             word: None,
+            news: None,
         };
         let waiting = self.lesson_waiting(&position)?;
         self.database.create_chore_session(
@@ -1453,6 +1620,7 @@ impl AppService {
     pub fn get_session(&self, id: &str) -> EllaResult<Session> {
         let mut session = self.database.session(id)?;
         session.word = self.word_talk_of(id)?.map(|talk| talk.shown());
+        session.news = self.news_talk_of(id)?.map(|talk| talk.shown());
         Ok(session)
     }
 
@@ -1914,6 +2082,11 @@ impl AppService {
             let kept = curriculum_meta.word_talk.as_deref();
             return self.run_word_turn(&session, &learner, turn, &level, kept, clean, trace);
         }
+        // So is News talk.
+        if curriculum_meta.kind.as_deref() == Some(NEWS_KIND) {
+            let kept = curriculum_meta.news_talk.as_deref();
+            return self.run_news_turn(&session, &learner, turn, &level, kept, clean, trace);
+        }
         // A chore session carries a character, a setting and a hidden brief; a
         // free-topic session carries none of that and behaves exactly as before.
         let chore_context = self.chore_context_for(session_id, &level)?;
@@ -2026,7 +2199,7 @@ impl AppService {
         let learner_message = Message {
             id: Uuid::new_v4().to_string(),
             speaker: Speaker::Learner,
-            content: safety::censor(clean),
+            content: safety::censor(clean, flagged),
             turn,
             created_at: created_at.clone(),
         };
@@ -2220,6 +2393,7 @@ impl AppService {
             speech_words,
             speech_phonemes,
             streamed_segments,
+            word: None,
         })
     }
 
@@ -2269,22 +2443,66 @@ impl AppService {
             Some(answer.value)
         };
         trace.record_llm_start();
-        let (after, reply) = if safety::flagged(clean) {
+        let flagged = safety::flagged(clean);
+        let (after, reply) = if flagged {
             // As in any talk: the model never hears it, and the question it
             // dodged comes again.
             trace.stage("llm:skipped", "learner turn flagged by the content filter");
             trace.note("flagged");
-            (talk.clone(), safety::redirect_reply(Some(talk.current_ask())))
+            (talk.clone(), safety::redirect_reply(Some(&talk.current_ask())))
+        } else if let Some(revised) = talk.revising_now() {
+            // Revising an earlier word: whether they still know what it means
+            // is judged as today's word's is, with no clues, and Ella's line
+            // on it is her own fixed one (Ella Mobile's `afterRevising`). One
+            // this build's lists do not have is not asked about: she moves on.
+            let Some(revised) = words::day_word(&revised.word) else {
+                let (next, line, _) = words::after_revising(&talk, Knew::Said, name);
+                return self.finish_word_turn(session, turn, clean, flagged, next, line, trace, None);
+            };
+            // Only a bare "I don't know" goes unheard by the model: one that
+            // says more may hold a concern.
+            let scripted = words::scripted_knowing(clean);
+            let judged = (!words::only_stuck(clean))
+                .then(|| {
+                    let messages = word_prompt::knowing_messages(
+                        revised,
+                        word_prompt::Asking::Revising,
+                        talk.revise_explain,
+                        &[],
+                        clean,
+                    );
+                    ask_cloud(messages, "word_revising")
+                })
+                .flatten()
+                .and_then(|value| word_prompt::read_knowing(&value));
+            match judged {
+                Some(Knowing::Concern) => (talk.clone(), concern()),
+                Some(Knowing::Knew(knew)) => {
+                    let (next, line, _) = words::after_revising(&talk, knew, name);
+                    (next, line)
+                }
+                None => {
+                    let (next, line, _) = words::after_revising(&talk, scripted, name);
+                    (next, line)
+                }
+            }
         } else if talk.meaning != Meaning::Told {
             // Whether they know the word comes first: her next line tells them
             // what it means and asks her first question, or after a bare yes
-            // asks them to say what it means. One who says they do not know
-            // needs no model to judge it.
+            // asks them to say what it means. Only a bare "I don't know" needs
+            // no model to judge it: one that says more may hold a concern.
             let scripted = words::scripted_knowing(clean);
-            let judged = (scripted != Knew::No)
+            let judged = (!words::only_stuck(clean))
                 .then(|| {
                     let explaining = talk.meaning == Meaning::Explain;
-                    ask_cloud(word_prompt::knowing_messages(entry, explaining, clean), "word_knowing")
+                    let messages = word_prompt::knowing_messages(
+                        entry,
+                        word_prompt::Asking::Today,
+                        explaining,
+                        &talk.clues_given(),
+                        clean,
+                    );
+                    ask_cloud(messages, "word_knowing")
                 })
                 .flatten()
                 .and_then(|value| word_prompt::read_knowing(&value));
@@ -2298,8 +2516,11 @@ impl AppService {
             // know: whether she could make out the answer decides where the
             // talk goes.
             let step = talk.step();
+            // "I don't know" on the day of I holds the word: the model says
+            // whether it used it. Only a bare "I don't know" goes unheard by
+            // it: one that says more may hold a concern.
             let stuck = words::stuck_on(clean);
-            let reaction = (!stuck)
+            let reaction = (!(stuck && words::only_stuck(clean)) || words::holds_word(clean, entry))
                 .then(|| {
                     let messages = word_prompt::word_messages(
                         entry,
@@ -2322,7 +2543,7 @@ impl AppService {
                 });
             let scripted = || words::scripted_reaction(entry, clean, step);
             let (answer, reaction) = match reaction {
-                Some(Reaction::Concern) => return self.finish_word_turn(session, turn, clean, talk, concern(), trace, timed),
+                Some(Reaction::Concern) => return self.finish_word_turn(session, turn, clean, flagged, talk, concern(), trace, timed),
                 // Unclear needs no words of hers: the question comes again.
                 // Should the answer hold the word after all, her fixed ones do.
                 Some(Reaction::Unclear) => (
@@ -2342,38 +2563,215 @@ impl AppService {
             let line = words::move_line(&step, &reaction, entry, name);
             (next, line)
         };
-        self.finish_word_turn(session, turn, clean, after, reply, trace, timed)
+        self.finish_word_turn(session, turn, clean, flagged, after, reply, trace, timed)
     }
 
     /// The rest of a word talk's turn, once Ella's line is settled: the turn
     /// and where the talk is after it are kept together, she says it, and on
-    /// the last question's answer the talk closes.
+    /// the last question's answer the talk closes. `flagged` is the content
+    /// filter's decision on `clean`, which the saved copy follows.
     #[allow(clippy::too_many_arguments)]
     fn finish_word_turn(
         &self,
         session: &Session,
         turn: u32,
         clean: &str,
+        flagged: bool,
         after: WordTalk,
         reply: String,
         trace: &mut LatencyTrace,
         timed: Option<(f64, f64)>,
     ) -> EllaResult<TurnResult> {
+        let kept = words::keep(&after);
+        // The talk closes once today's word is done and the earlier words
+        // after it have all been asked.
+        let over = after.finished();
+        let card = Some(after.shown());
+        self.finish_mode_turn(session, turn, clean, flagged, over, card, reply, trace, timed, "word_scripted", &|learner, ella, spoken_ms| {
+            self.database.persist_word_turn(&session.id, learner, ella, spoken_ms, &kept)
+        })
+    }
+
+    /// One answer in a News talk (Ella Mobile's `newsTurn`). The talk moves on
+    /// here, never in the model: an example to follow for a learner who does
+    /// not know, the question again when Ella could not make out the answer,
+    /// else the next question after her few words on the answer; after the
+    /// third, the talk closes. A flagged answer or a concern leaves the talk
+    /// where it was, and so does a question about a word, which Ella explains
+    /// before asking her question again.
+    ///
+    /// Her words are the cloud's model's (`infrastructure::news_prompt`), and
+    /// without it her own fixed lines (`crate::news`). Nothing is asked of
+    /// the laptop's model.
+    #[allow(clippy::too_many_arguments)]
+    fn run_news_turn(
+        &self,
+        session: &Session,
+        learner: &Learner,
+        turn: u32,
+        level: &str,
+        kept: Option<&str>,
+        clean: &str,
+        trace: &mut LatencyTrace,
+    ) -> EllaResult<TurnResult> {
+        trace.record_talk(&session.id, NEWS_KIND, news::NEWS_TOPIC_ID, level, turn);
+        let talk = kept.and_then(news::read_news_talk).ok_or_else(|| {
+            EllaError::Conflict("This news talk can't go on. Start it again from Home.".into())
+        })?;
+        let asked = talk.asked().clone();
+        let said_before: Vec<&str> = session
+            .messages
+            .iter()
+            .filter(|message| message.speaker == Speaker::Ella)
+            .map(|message| message.content.as_str())
+            .collect();
+        let concern = || {
+            trace_note_concern();
+            safety::concern_line(&said_before, learner.age)
+        };
+        let mut timed = None;
+        let mut ask_cloud = |messages: Vec<serde_json::Value>, why: &'static str| {
+            let answer = self.engine.cloud_json(&messages, why)?;
+            timed = Some((answer.ttft_ms, answer.ms));
+            Some(answer.value)
+        };
+        trace.record_llm_start();
+        let answered = NewsAnswer::said(clean);
+        let (_, first) = news::after_answer(&talk, &answered);
+        let flagged = safety::flagged(clean);
+        let (after, reply) = if flagged {
+            // As in any talk: the model never hears it, and the question it
+            // dodged comes again.
+            trace.stage("llm:skipped", "learner turn flagged by the content filter");
+            trace.note("flagged");
+            (talk.clone(), safety::redirect_reply(Some(&asked.ask)))
+        } else if let NewsMove::Word { word, .. } = &first {
+            // They asked what a word means, and said nothing else: Ella
+            // explains it and asks her question again, as often as they ask.
+            let meaning = ask_cloud(news_prompt::word_messages(&talk.story, &asked, word, level), "news_word")
+                .and_then(|value| news_prompt::read_word(&value));
+            match meaning {
+                // "What is the meaning of suicide?": Ella's line on help, not a meaning.
+                Some(WordMeaning::Concern) => (talk.clone(), concern()),
+                Some(WordMeaning::Means(meaning)) => (talk.clone(), news::move_line(&first, &meaning)),
+                None => (talk.clone(), news::move_line(&first, &news::word_put(&talk, word))),
+            }
+        } else if matches!(first, NewsMove::Explain { .. }) {
+            // They did not follow the story: Ella tells it more simply, once
+            // a talk, and asks her question again. When they said more than
+            // that, the model still listens for a concern.
+            let worried = news::said_more_than_help(clean)
+                && ask_cloud(news_prompt::reaction_messages(&talk.story, &asked, level, clean), "news")
+                    .and_then(|value| news_prompt::read_reaction(&value))
+                    == Some(NewsReaction::Concern);
+            if worried {
+                (talk.clone(), concern())
+            } else {
+                let (next, step) = news::after_answer(&talk, &answered);
+                let simpler = ask_cloud(news_prompt::explain_messages(&talk.story), "news_explain")
+                    .and_then(|value| news_prompt::read_explain(&value))
+                    .unwrap_or_else(|| news::simply_put(&talk));
+                (next, news::move_line(&step, &simpler))
+            }
+        } else {
+            // Ella's words come first, but for a learner who said they do not
+            // know: whether she could make out the answer decides where the
+            // talk goes.
+            // Asked to explain once more: as for one who does not know, as
+            // `news::after_answer` has it, with nothing for the model to say.
+            let stuck = words::stuck_on(clean) || (news::asked_to_explain(clean) && talk.explained);
+            // One who says more than that they are stuck may say something
+            // Ella must not pass over: the model still listens for a concern,
+            // as in the Explain branch, and only that is taken from it.
+            let says_more = if news::asked_to_explain(clean) {
+                news::said_more_than_help(clean)
+            } else {
+                !words::only_stuck(clean)
+            };
+            let worried = stuck
+                && says_more
+                && ask_cloud(news_prompt::reaction_messages(&talk.story, &asked, level, clean), "news")
+                    .and_then(|value| news_prompt::read_reaction(&value))
+                    == Some(NewsReaction::Concern);
+            if worried {
+                return self.finish_news_turn(session, turn, clean, flagged, talk, concern(), trace, timed);
+            }
+            let reaction = (!stuck)
+                .then(|| ask_cloud(news_prompt::reaction_messages(&talk.story, &asked, level, clean), "news"))
+                .flatten()
+                .map(|value| news_prompt::read_reaction(&value));
+            let (text, heard, word) = match reaction {
+                Some(Some(NewsReaction::Concern)) => {
+                    return self.finish_news_turn(session, turn, clean, flagged, talk, concern(), trace, timed);
+                }
+                Some(Some(NewsReaction::Said { text, heard, word })) => (text, heard, word),
+                Some(Some(NewsReaction::Unclear)) => (String::new(), Some(news::Heard::Unclear), None),
+                // No model, or nothing of hers to say: her thanks alone.
+                Some(None) => (news::SCRIPTED_REACTION.to_owned(), None, None),
+                None if stuck => (String::new(), None, None),
+                None => (news::SCRIPTED_REACTION.to_owned(), None, None),
+            };
+            let (next, step) = news::after_answer(&talk, &NewsAnswer { said: clean.into(), heard, word });
+            (next, news::move_line(&step, &text))
+        };
+        self.finish_news_turn(session, turn, clean, flagged, after, reply, trace, timed)
+    }
+
+    /// The rest of a news talk's turn, as for a word talk's. `flagged` is the
+    /// content filter's decision on `clean`, which the saved copy follows.
+    #[allow(clippy::too_many_arguments)]
+    fn finish_news_turn(
+        &self,
+        session: &Session,
+        turn: u32,
+        clean: &str,
+        flagged: bool,
+        after: NewsTalk,
+        reply: String,
+        trace: &mut LatencyTrace,
+        timed: Option<(f64, f64)>,
+    ) -> EllaResult<TurnResult> {
+        let kept = news::keep(&after);
+        self.finish_mode_turn(session, turn, clean, flagged, after.done, None, reply, trace, timed, "news_scripted", &|learner, ella, spoken_ms| {
+            self.database.persist_news_turn(&session.id, learner, ella, spoken_ms, &kept)
+        })
+    }
+
+    /// The rest of a turn in one of Ella's own talks, once her line is
+    /// settled: `keep` saves the turn and where the talk is after it
+    /// together, she says it, and when it is `done` the talk closes. A word
+    /// talk's turn carries its `word` card after the turn. `flagged` is the
+    /// content filter's decision on `clean`, which the saved copy follows.
+    #[allow(clippy::too_many_arguments)]
+    fn finish_mode_turn(
+        &self,
+        session: &Session,
+        turn: u32,
+        clean: &str,
+        flagged: bool,
+        done: bool,
+        word: Option<WordShown>,
+        reply: String,
+        trace: &mut LatencyTrace,
+        timed: Option<(f64, f64)>,
+        scripted_note: &'static str,
+        keep: &KeepTurn<'_>,
+    ) -> EllaResult<TurnResult> {
         let (ttft_ms, completion_ms) = timed.unwrap_or((0.0, 0.0));
         if timed.is_none() {
-            trace.note("word_scripted");
+            trace.note(scripted_note);
         }
         trace.record_llm(ttft_ms, completion_ms);
         trace.stage(
             "llm:done",
-            &format!("ttft={ttft_ms:.1} ms completion={completion_ms:.1} ms | word talk reply=\"{reply}\""),
+            &format!("ttft={ttft_ms:.1} ms completion={completion_ms:.1} ms | own talk reply=\"{reply}\""),
         );
         trace.record_words(clean, &reply);
         let created_at = now();
         let learner_message = Message {
             id: Uuid::new_v4().to_string(),
             speaker: Speaker::Learner,
-            content: safety::censor(clean),
+            content: safety::censor(clean, flagged),
             turn,
             created_at: created_at.clone(),
         };
@@ -2384,13 +2782,7 @@ impl AppService {
             turn,
             created_at,
         };
-        self.database.persist_word_turn(
-            &session.id,
-            &learner_message,
-            &ella_message,
-            trace.spoken_ms(),
-            &words::keep(&after),
-        )?;
+        keep(&learner_message, &ella_message, trace.spoken_ms())?;
         let speech = self.turn_speech(&session.id, turn, Some(&reply));
         let sink = speech.clone().map(|speech| speech as Arc<dyn SpeechSink>);
         let (audio, speech_words, speech_phonemes, streamed_segments) = self.speak_on_clock(&reply, sink, trace);
@@ -2400,8 +2792,8 @@ impl AppService {
                 trace.record_speech(sent);
             }
         }
-        trace.record_talk_over(after.done);
-        let session_summary = if after.done {
+        trace.record_talk_over(done);
+        let session_summary = if done {
             Some(self.complete_session(&session.id)?)
         } else {
             None
@@ -2410,7 +2802,7 @@ impl AppService {
             learner_message,
             ella_message,
             correction: gentle_correction(clean),
-            suggested_complete: after.done,
+            suggested_complete: done,
             session_summary,
             audio,
             timings: None,
@@ -2419,6 +2811,7 @@ impl AppService {
             speech_words,
             speech_phonemes,
             streamed_segments,
+            word,
         })
     }
 
@@ -2574,12 +2967,18 @@ impl AppService {
         for session_id in self.database.talks_to_review(TALKS_SENT_AT_ONCE)? {
             let (talk, assessment) = self.talk_for_review(&session_id)?;
             match self.engine.send_talk_for_review(&talk) {
-                Ok(true) => {
+                Ok(TalkSent::Kept) => {
                     self.database.talk_reviewed(&session_id, assessment.as_deref(), &now())?;
                     sent += 1;
                 }
+                // One it will never keep as it is is set aside, so it does not
+                // hold up every talk after it; it goes again if its recap changes.
+                Ok(TalkSent::Refused) => {
+                    eprintln!("[review] the proxy refused talk {session_id}; it is set aside");
+                    self.database.talk_reviewed(&session_id, assessment.as_deref(), &now())?;
+                }
                 // Enough of this laptop's talks for today, or none can go now.
-                Ok(false) | Err(_) => break,
+                Ok(TalkSent::Enough) | Err(_) => break,
             }
         }
         Ok(sent)
@@ -2593,6 +2992,7 @@ impl AppService {
         let kind = match curriculum.kind.as_deref() {
             Some(PLACEMENT_KIND) => "placement",
             Some(LESSON_KIND) => "lesson",
+            Some(NEWS_KIND) => "news",
             _ if self.database.session_chore(session_id)?.is_some() => "chore",
             _ if curriculum.word_talk.is_some() => "word",
             _ => "talk",
@@ -2649,6 +3049,7 @@ impl AppService {
         let answers = answers_in(&session);
         let turns = answers.len() as u32;
         let word = self.word_talk_of(session_id)?;
+        let news_talk = self.news_talk_of(session_id)?;
         let headline = if turns >= 3 {
             "You kept that conversation going".into()
         } else {
@@ -2661,7 +3062,10 @@ impl AppService {
             "Say a few words next time and it counts. Come back and talk to Ella again.".into()
         } else if word.is_some() {
             // Not one of their conversations: it counts for the streak alone.
-            "Word of the day counts for your streak. Come back tomorrow for a new word.".into()
+            "Word builder counts for your streak. Come back tomorrow for a new word.".into()
+        } else if news_talk.is_some() {
+            // Nor is a News talk.
+            "News talk counts for your streak. Come back tomorrow for more news.".into()
         } else {
             // The same figure the profile shows: the learner's finished talks
             // over their whole history, this one included.
@@ -2683,7 +3087,9 @@ impl AppService {
         } else {
             notes::went_well(&answers, chore.as_ref())
         };
+        let unscored = word.is_some() || news_talk.is_some();
         Ok(SessionSummary {
+            unscored,
             session_id: session.id,
             topic_label: session.topic_label,
             turns,
@@ -2692,7 +3098,15 @@ impl AppService {
             short,
             chore,
             went_well,
-            word: word.map(|talk| talk.shown()),
+            words_recap: match &word {
+                Some(talk) => self.words_recap(session_id, talk).unwrap_or_else(|error| {
+                    eprintln!("[word] could not count today's words: {error}");
+                    None
+                }),
+                None => None,
+            },
+            // Today's word, not the last one revised after it.
+            word: word.map(|talk| talk.shown_today()),
             // As on Ella Mobile, a placement chat has no words card.
             new_words: if placement {
                 None
@@ -2950,11 +3364,13 @@ impl AppService {
         let answers = answers_in(&session).len() as u32;
         let placement = meta.kind.as_deref() == Some(PLACEMENT_KIND);
         let word = meta.kind.as_deref() == Some(WORD_KIND);
+        let news_talk = meta.kind.as_deref() == Some(NEWS_KIND);
         let mut trace = AssessmentTrace::begin(
             session_id,
-            match (placement, word) {
-                (true, _) => PLACEMENT_KIND,
-                (_, true) => WORD_KIND,
+            match (placement, word, news_talk) {
+                (true, _, _) => PLACEMENT_KIND,
+                (_, true, _) => WORD_KIND,
+                (_, _, true) => NEWS_KIND,
                 _ => "talk",
             },
             answers,
@@ -2964,7 +3380,10 @@ impl AppService {
             self.assess_placement(&learner, &session)
         } else if word {
             let talk = meta.word_talk.as_deref().and_then(words::read_word_talk);
-            self.assess_word(&session, talk, scored, &mut trace)
+            self.assess_word(&session, talk, WORD_KIND, scored, &mut trace)
+        } else if news_talk {
+            // Not scored, as on the phone: what went well, read off their words.
+            self.assess_word(&session, None, NEWS_KIND, scored, &mut trace)
         } else {
             let lesson = meta.kind.as_deref() == Some(LESSON_KIND);
             self.assess_talk(&session, meta.target_skill, lesson, answers > 0, scored, &mut trace)
@@ -3141,11 +3560,12 @@ impl AppService {
     /// only the cloud's model looks for (`TutorEngine::correct_online`), so
     /// the laptop's is left as ready for the next talk as it was. Never a fix
     /// that only puts the word where the app heard another
-    /// (`words::misheard_word`).
+    /// (`words::misheard_in`).
     fn assess_word(
         &self,
         session: &Session,
         talk: Option<WordTalk>,
+        kind: &'static str,
         scored: &dyn Fn(&Assessment),
         trace: &mut AssessmentTrace,
     ) -> EllaResult<String> {
@@ -3170,7 +3590,7 @@ impl AppService {
             let known = progress::by_key(&store.skill_progress(&keys_of(&progress::step_skills(&position)))?);
             let assessment = Assessment {
                 session_id,
-                kind: WORD_KIND.into(),
+                kind: kind.into(),
                 standing: standing_at(&position, placed, &known),
                 closing: None,
                 advanced: None,
@@ -3200,10 +3620,9 @@ impl AppService {
         let Some(corrected) = self.engine.correct_online(&checked) else {
             return Ok(kept);
         };
-        let entry = talk.as_ref().map(WordTalk::entry);
         let mut fixes = notes::fixes_from(&checked, &corrected.lines, notes::MAX_FIXES)
             .into_iter()
-            .filter(|fix| !entry.is_some_and(|entry| words::misheard_word(fix, entry)));
+            .filter(|fix| !talk.as_ref().is_some_and(|talk| words::misheard_in(fix, talk)));
         let (fix, more_fixes) = (fixes.next(), fixes.collect());
         let notes = assessment
             .notes
@@ -4538,6 +4957,7 @@ mod tests {
             "engine_status",
             "learner",
             "lesson",
+            "news",
             "path",
             "placement_recheck_due",
             "profiles",
@@ -4549,6 +4969,7 @@ mod tests {
             "tomorrow_topic",
             "topics",
             "word",
+            "word_builder",
             "words",
         ];
         let service = service();
@@ -4562,6 +4983,7 @@ mod tests {
         assert_eq!(fresh["placement_recheck_due"], false, "signed out: no level check owed");
         assert_eq!(fresh["standing"], serde_json::Value::Null);
         assert_eq!(fresh["word"], serde_json::Value::Null, "signed out: no word of the day");
+        assert_eq!(fresh["news"], serde_json::Value::Null, "signed out: no news");
         assert_eq!(
             fresh["progress"],
             serde_json::json!({
@@ -8156,22 +8578,24 @@ mod word_talk_tests {
         &result.ella_message.content
     }
 
-    const BRAVE_MEANS: &str = "Brave means you do something hard or scary, even when you feel afraid.";
+    const ALREADY_MEANS: &str = "Already means something happened before now, or sooner than you thought.";
+    const OPENING: &str =
+        "Hi Asha! Today's word is already. You reach the station. The train has gone. What do you think it means?";
 
     #[test]
     fn the_talk_opens_at_once_on_todays_word_and_says_it_on_its_card() {
         let (service, asked) = cloud(Vec::new(), None);
         let session = service.start_word().unwrap();
         assert_eq!(session.topic_id, "word-of-the-day");
-        assert_eq!(session.topic_label, "Word of the day");
+        assert_eq!(session.topic_label, "Word builder");
         assert_eq!(
-            session.messages[0].content,
-            "Hi Asha! Today's word is brave. Do you know what it means?",
-            "the learner's first name, and a new learner's level gets the middle list"
+            session.messages[0].content, OPENING,
+            "the learner's first name, a new learner's level gets the start level's list, and its first clue"
         );
         let word = session.word.clone().expect("a word talk carries its word");
-        assert_eq!((word.text.as_str(), word.meaning.as_str()), ("brave", BRAVE_MEANS));
-        assert!(word.forms.iter().any(|form| form == "bravely"));
+        assert_eq!((word.text.as_str(), word.meaning.as_str()), ("already", ALREADY_MEANS));
+        assert_eq!(word.forms, ["already"], "an exact word takes no endings");
+        assert!(word.revising.is_none() && word.today.is_empty(), "nothing to revise on a first day");
         assert_eq!(service.get_session(&session.id).unwrap().word, Some(word));
         assert!(asked.lock().unwrap().is_empty(), "no model to open it");
         assert!(service.speak_word(&session.id).is_ok());
@@ -8189,35 +8613,35 @@ mod word_talk_tests {
         let (service, asked) = cloud(
             vec![
                 Some(json!({"concern": false, "knew": "close"})),
-                Some(json!({"understood": true, "used": true, "reaction": "The dentist! You were really brave.", "question": "Were you scared at first?"})),
-                Some(json!({"understood": true, "used": false, "reaction": "Being a little scared is normal."})),
-                Some(json!({"understood": true, "used": true, "reaction": "Your grandmother sounds strong."})),
+                Some(json!({"understood": true, "used": true, "reaction": "Tea first, good idea.", "question": "Was it hot?"})),
+                Some(json!({"understood": true, "used": false, "reaction": "Hot tea is the best."})),
+                Some(json!({"understood": true, "used": true, "reaction": "She is quick."})),
                 Some(json!({"understood": true, "used": true, "reaction": "What a lovely sentence."})),
             ],
             Some(vec![
-                "It means not scared.",
-                "At the dentist I was brave.",
-                "Yes, a little.",
-                "My grandmother is brave.",
-                "My friend was brave on the stage.",
+                "It means before now.",
+                "I have already had my tea.",
+                "Yes, very hot.",
+                "She has already eaten.",
+                "The train has already left the station.",
             ]),
         );
         let session = service.start_word().unwrap();
-        let first = reply(&service, &session.id, "It means not scared");
+        let first = reply(&service, &session.id, "It means before now");
         assert_eq!(
             said(&first),
-            format!("Close! {BRAVE_MEANS} For example: My little brother was brave when he got his injection. When were you brave?")
+            format!("Close! {ALREADY_MEANS} For example: I have already eaten my lunch. What have you already done today?")
         );
-        assert_eq!(said(&reply(&service, &session.id, "At the dentist I was brave")), "The dentist! You were really brave. Were you scared at first?");
-        assert_eq!(said(&reply(&service, &session.id, "Yes a little")), "Being a little scared is normal. Who is the bravest person you know?");
-        assert_eq!(said(&reply(&service, &session.id, "My grandmother is brave")), "Your grandmother sounds strong. Say a sentence with brave.");
-        let last = reply(&service, &session.id, "My friend was brave on stage");
-        assert_eq!(said(&last), "What a lovely sentence. Well done, Asha! Try to use brave today.");
+        assert_eq!(said(&reply(&service, &session.id, "I already had my tea")), "Tea first, good idea. Was it hot?");
+        assert_eq!(said(&reply(&service, &session.id, "Yes very hot")), "Hot tea is the best. Has your friend already eaten today?");
+        assert_eq!(said(&reply(&service, &session.id, "She has already eaten")), "She is quick. Say a sentence with already.");
+        let last = reply(&service, &session.id, "The train already left the station");
+        assert_eq!(said(&last), "What a lovely sentence. Well done, Asha! Try to use already today.");
         assert!(last.suggested_complete);
         let summary = last.session_summary.expect("the last answer closes the talk");
-        assert_eq!(summary.word.as_ref().map(|word| word.text.as_str()), Some("brave"));
-        assert_eq!(summary.encouragement, "Word of the day counts for your streak. Come back tomorrow for a new word.");
-        assert_eq!(summary.went_well[0], "Used brave in your own sentence");
+        assert_eq!(summary.word.as_ref().map(|word| word.text.as_str()), Some("already"));
+        assert_eq!(summary.encouragement, "Word builder counts for your streak. Come back tomorrow for a new word.");
+        assert_eq!(summary.went_well[0], "Used already in your own sentence");
         assert!(service.send_text_turn(&session.id, "Bye").is_err(), "closed");
 
         let asked = asked.lock().unwrap();
@@ -8225,15 +8649,19 @@ mod word_talk_tests {
         assert_eq!(whys, ["word_knowing", "word", "word", "word", "word"]);
         let system = |index: usize| asked[index].1[0]["content"].as_str().unwrap().to_owned();
         let user = |index: usize| asked[index].1[1]["content"].as_str().unwrap().to_owned();
-        assert!(system(0).contains("You asked: Do you know what it means?"));
-        assert_eq!(user(0), "Their answer: It means not scared");
-        assert!(system(1).contains("Never ask \"Who is the bravest person you know?\": you ask that next."));
+        assert!(
+            system(0).contains("You gave a clue: \"You reach the station. The train has gone.\" You asked: What do you think it means?"),
+            "{}",
+            system(0)
+        );
+        assert_eq!(user(0), "Their answer: It means before now");
+        assert!(system(1).contains("Never ask \"Has your friend already eaten today?\": you ask that next."));
         assert!(system(1).contains("- question: your one question."), "her own question, after the first");
-        assert!(user(1).starts_with("The talk so far:\nElla: Hi Asha! Today's word is brave. Do you know what it means?\nLearner: It means not scared\nElla: Close!"));
-        assert!(user(1).ends_with("\n\nTheir answer: At the dentist I was brave"));
-        assert!(system(2).contains("your next question \"Who is the bravest person you know?\" comes after your words"));
+        assert!(user(1).starts_with(&format!("The talk so far:\nElla: {OPENING}\nLearner: It means before now\nElla: Close!")));
+        assert!(user(1).ends_with("\n\nTheir answer: I already had my tea"));
+        assert!(system(2).contains("your next question \"Has your friend already eaten today?\" comes after your words"));
         assert!(!system(2).contains("- question: your one question."), "only one of her own");
-        assert!(system(4).contains("They have just said a sentence of their own with brave"));
+        assert!(system(4).contains("They have just said a sentence of their own with already"));
         assert!(
             asked.iter().skip(1).all(|(_, messages)| messages[0]["content"].as_str().unwrap().contains("CEFR A2")),
             "her words keep to the level the talk began at"
@@ -8245,9 +8673,9 @@ mod word_talk_tests {
         assert!(!assessment.scored);
         assert!(assessment.skills.is_empty() && assessment.advanced.is_none() && assessment.aim.is_none());
         let notes = assessment.notes.expect("long enough for notes");
-        assert_eq!(notes.went_well[0], "Used brave in your own sentence");
+        assert_eq!(notes.went_well[0], "Used already in your own sentence");
         assert!(notes.checked, "the cloud looked for a fix");
-        assert_eq!(notes.fix, Some(Fix { said: "Brave on stage".into(), better: "Brave on the stage".into() }));
+        assert_eq!(notes.fix, Some(Fix { said: "I already had".into(), better: "I have already had".into() }));
     }
 
     #[test]
@@ -8255,13 +8683,13 @@ mod word_talk_tests {
         let service = demo();
         let session = service.start_word().unwrap();
         assert_eq!(
-            said(&reply(&service, &session.id, "It means not afraid")),
-            format!("Thank you! {BRAVE_MEANS} For example: My little brother was brave when he got his injection. When were you brave?")
+            said(&reply(&service, &session.id, "It means before now")),
+            format!("Thank you! {ALREADY_MEANS} For example: I have already eaten my lunch. What have you already done today?")
         );
-        assert_eq!(said(&reply(&service, &session.id, "I was brave at the dentist")), "You used brave! Who is the bravest person you know?");
-        assert_eq!(said(&reply(&service, &session.id, "My mother")), "Thank you! Say a sentence with brave.");
-        let last = reply(&service, &session.id, "My friend is brave");
-        assert_eq!(said(&last), "You used brave! Well done, Asha! Try to use brave today.");
+        assert_eq!(said(&reply(&service, &session.id, "I have already had my tea")), "You used already! Has your friend already eaten today?");
+        assert_eq!(said(&reply(&service, &session.id, "My mother")), "Thank you! Say a sentence with already.");
+        let last = reply(&service, &session.id, "The bus has already gone");
+        assert_eq!(said(&last), "You used already! Well done, Asha! Try to use already today.");
         assert!(last.session_summary.is_some());
         let assessment = service.assess_session(&session.id).unwrap();
         let notes = assessment.notes.unwrap();
@@ -8270,12 +8698,16 @@ mod word_talk_tests {
     }
 
     #[test]
-    fn a_learner_who_does_not_know_hears_it_explained_gets_an_example_and_then_ella_moves_on() {
+    fn a_learner_who_does_not_know_hears_another_clue_then_the_meaning_an_example_and_ella_moves_on() {
         let service = demo();
         let session = service.start_word().unwrap();
-        assert!(said(&reply(&service, &session.id, "I don't know")).starts_with("No problem! Brave means"));
-        assert_eq!(said(&reply(&service, &session.id, "I don't know")), "For example: I was brave at the dentist. Now you try!");
-        assert_eq!(said(&reply(&service, &session.id, "dunno")), "That's okay. Who is the bravest person you know?");
+        assert_eq!(
+            said(&reply(&service, &session.id, "I don't know")),
+            "No problem! Here is another clue: Its opposite is not yet. What do you think it means?"
+        );
+        assert!(said(&reply(&service, &session.id, "I don't know")).starts_with("No problem! Already means"));
+        assert_eq!(said(&reply(&service, &session.id, "I don't know")), "For example: I have already had my tea. Now you try!");
+        assert_eq!(said(&reply(&service, &session.id, "dunno")), "That's okay. Has your friend already eaten today?");
     }
 
     #[test]
@@ -8287,16 +8719,19 @@ mod word_talk_tests {
         let session = service.start_word().unwrap();
         assert_eq!(said(&reply(&service, &session.id, "Yes")), "Great! Tell me what it means.");
         assert_eq!(
-            said(&reply(&service, &session.id, "Not scared of hard things")),
-            format!("Yes, exactly! {BRAVE_MEANS} When were you brave?")
+            said(&reply(&service, &session.id, "It happened before")),
+            format!("Yes, exactly! {ALREADY_MEANS} What have you already done today?")
         );
         let asked = asked.lock().unwrap();
-        assert!(asked[1].1[0]["content"].as_str().unwrap().contains("They said yes, and you asked: Tell me what it means."));
+        assert!(asked[1].1[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("You asked what they think already means. They said they know, and you asked: Tell me what it means."));
     }
 
     #[test]
     fn a_concern_gets_ellas_fixed_line_on_help_and_the_talk_waits_where_it_was() {
-        let (service, _) = cloud(
+        let (service, asked) = cloud(
             vec![
                 Some(json!({"concern": true, "knew": "unclear"})),
                 Some(json!({"knew": "wrong"})),
@@ -8306,10 +8741,12 @@ mod word_talk_tests {
         );
         let session = service.start_word().unwrap();
         assert_eq!(said(&reply(&service, &session.id, "I want to hurt myself")), safety::CONCERN_LINE);
-        assert!(said(&reply(&service, &session.id, "It means happy")).starts_with("Not quite! Brave means"));
+        assert!(said(&reply(&service, &session.id, "It means happy")).starts_with("Not quite! Here is another clue:"));
         let again = reply(&service, &session.id, "Nobody listens to me");
         assert!(said(&again).starts_with("Thank you for telling me more."), "help once, then she listens");
         assert!(again.session_summary.is_none());
+        let asked = asked.lock().unwrap();
+        assert!(asked[2].1[0]["content"].as_str().unwrap().contains("You gave two clues: \"You reach the station. The train has gone.\" Then: \"Its opposite is not yet.\""));
     }
 
     #[test]
@@ -8317,7 +8754,7 @@ mod word_talk_tests {
         let (service, asked) = cloud(Vec::new(), None);
         let session = service.start_word().unwrap();
         let flagged = reply(&service, &session.id, "f u c k you");
-        assert_eq!(said(&flagged), "That's not something I talk about. Do you know what it means?");
+        assert_eq!(said(&flagged), "That's not something I talk about. What do you think it means?");
         assert_ne!(flagged.learner_message.content, "f u c k you", "kept censored");
         assert!(asked.lock().unwrap().is_empty());
     }
@@ -8334,12 +8771,12 @@ mod word_talk_tests {
             None,
         );
         let session = service.start_word().unwrap();
-        reply(&service, &session.id, "Not afraid");
-        assert_eq!(said(&reply(&service, &session.id, "fish table go")), "Sorry, I didn't catch that. When were you brave?");
-        assert_eq!(said(&reply(&service, &session.id, "At school")), "Thank you! Who is the bravest person you know?");
+        reply(&service, &session.id, "Before now");
+        assert_eq!(said(&reply(&service, &session.id, "fish table go")), "Sorry, I didn't catch that. What have you already done today?");
+        assert_eq!(said(&reply(&service, &session.id, "My homework")), "Thank you! Has your friend already eaten today?");
         assert_eq!(
-            said(&reply(&service, &session.id, "My grandmother is brave")),
-            "You used brave! Say a sentence with brave.",
+            said(&reply(&service, &session.id, "She has already eaten")),
+            "You used already! Say a sentence with already.",
             "no answer from the cloud in time: her own line"
         );
     }
@@ -8348,21 +8785,21 @@ mod word_talk_tests {
     fn home_offers_todays_word_until_it_is_played_and_a_new_one_the_next_day() {
         let service = demo();
         let word = |service: &AppService| service.bootstrap().unwrap().word.map(|word| word.text);
-        assert_eq!(word(&service).as_deref(), Some("brave"));
+        assert_eq!(word(&service).as_deref(), Some("already"));
         // Opened and left without a word: not played.
         let unanswered = service.start_word().unwrap();
-        assert_eq!(word(&service).as_deref(), Some("brave"));
+        assert_eq!(word(&service).as_deref(), Some("already"));
         let played = service.start_word().unwrap();
-        reply(&service, &played.id, "Not afraid");
+        reply(&service, &played.id, "Before now");
         assert_eq!(word(&service), None, "the card leaves Home once it is played");
         let again = service.start_word().unwrap();
-        assert_eq!(again.word.unwrap().text, "brave", "the same word all day");
+        assert_eq!(again.word.unwrap().text, "already", "the same word all day");
 
         for session in [&unanswered.id, &played.id, &again.id] {
             service.database.backdate(session, 1).unwrap();
         }
-        assert_eq!(word(&service).as_deref(), Some("patient"), "the next day, the next word");
-        assert_eq!(service.start_word().unwrap().word.unwrap().text, "patient");
+        assert_eq!(word(&service).as_deref(), Some("ever"), "the next day, the next word");
+        assert_eq!(service.start_word().unwrap().word.unwrap().text, "ever");
     }
 
     #[test]
@@ -8371,7 +8808,7 @@ mod word_talk_tests {
         let before = service.bootstrap().unwrap();
         let cadence = service.database.lesson_cadence().unwrap();
         let session = service.start_word().unwrap();
-        for answer in ["It means not afraid", "I was brave at the dentist", "My mother", "My friend is brave"] {
+        for answer in ["It means before now", "I have already had my tea", "My mother", "The bus has already gone"] {
             reply(&service, &session.id, answer);
         }
         let assessment = service.assess_session(&session.id).unwrap();
@@ -8390,6 +8827,61 @@ mod word_talk_tests {
         assert_eq!(service.database.lesson_cadence().unwrap(), cadence, "not counted towards a lesson");
         assert!(service.database.recent_targets().unwrap().is_empty(), "it aimed at no skill");
         assert_eq!(after.word, None);
+    }
+
+    #[test]
+    fn the_next_day_the_talk_goes_on_to_revise_yesterdays_word_and_closes_after_it() {
+        let service = demo();
+        let first = service.start_word().unwrap();
+        for answer in ["It means before now", "I have already had my tea", "My mother", "The bus has already gone"] {
+            reply(&service, &first.id, answer);
+        }
+        service.database.backdate(&first.id, 1).unwrap();
+
+        let home = service.bootstrap().unwrap().word.expect("today's words on Home");
+        let row: Vec<(&str, bool, &str)> =
+            home.today.iter().map(|word| (word.text.as_str(), word.new, word.state.as_str())).collect();
+        assert_eq!(row, [("ever", true, "now"), ("already", false, "next")]);
+
+        let session = service.start_word().unwrap();
+        assert_eq!(session.word.as_ref().unwrap().text, "ever");
+        for answer in ["Any time", "No I have not been to Delhi", "Yes he has"] {
+            assert!(reply(&service, &session.id, answer).session_summary.is_none());
+        }
+        let last = reply(&service, &session.id, "Have you ever seen snow");
+        assert_eq!(
+            said(&last),
+            "You used ever! Well done, Asha! Now, one word from before. Do you remember already? What does it mean?"
+        );
+        assert!(!last.suggested_complete && last.session_summary.is_none(), "the talk goes on to revise");
+        let card = service.get_session(&session.id).unwrap().word.unwrap();
+        assert_eq!(last.word.as_ref(), Some(&card), "the turn brings the card as it now is");
+        assert_eq!(card.text, "already");
+        assert_eq!(card.revising.as_ref().map(|revising| (revising.at, revising.of)), Some((1, 1)));
+
+        let revised = reply(&service, &session.id, "I don't know");
+        assert_eq!(
+            said(&revised),
+            "That's okay. Already means something happened before now, or sooner than you thought. For example: I \
+             have already eaten my lunch. We'll try it again tomorrow. Great revising, Asha!"
+        );
+        assert!(revised.suggested_complete && revised.session_summary.is_some(), "closed after the last word");
+        let kept = service.word_talk_of(&session.id).unwrap().unwrap();
+        assert_eq!(kept.cards.get("already"), Some(&false));
+        let recap = revised.session_summary.unwrap().words_recap.expect("today's words in the recap");
+        assert_eq!((recap.word.as_str(), recap.knew.len(), recap.again.as_slice()), ("ever", 0, &["already".to_owned()][..]));
+        assert_eq!((recap.progress.learning, recap.progress.to_go, recap.new_learned), (2, 98, 0));
+        let builder = service.bootstrap().unwrap().word_builder.unwrap();
+        assert_eq!((builder.progress.learned, builder.progress.of), (0, 100));
+        assert!(builder.learned_words.is_empty());
+
+        // Not yet: it comes back the next day, with the day before's new word.
+        for id in [&first.id, &session.id] {
+            service.database.backdate(id, 1).unwrap();
+        }
+        let next = service.start_word().unwrap();
+        let row: Vec<String> = next.word.unwrap().today.into_iter().map(|word| word.text).collect();
+        assert_eq!(row, ["yet", "already", "ever"]);
     }
 
     /// Three word talks through the cloud's model, at three levels, printing
@@ -8508,6 +9000,219 @@ mod word_talk_tests {
         assert!(notes.checked);
         assert_eq!(notes.fix, None, "brief for brave is the app mishearing, not the learner's mistake");
     }
+
+    /// Puts the learner at `level`, the way a placement's assessment does.
+    fn place_at(service: &AppService, level: &str) {
+        let session = service.start_placement().unwrap();
+        service.complete_session(&session.id).unwrap();
+        service
+            .database
+            .commit_assessment(&session.id, |_| {
+                Ok(crate::infrastructure::database::AssessmentWrite {
+                    skills: Vec::new(),
+                    position: Some(Position::new(level, 1)),
+                    placed: true,
+                    assessment: "null".into(),
+                    counted: false,
+                })
+            })
+            .unwrap();
+    }
+
+    /// Yesterday's talk on already, played to the end: today's talk revises it.
+    fn played_yesterday(service: &AppService) -> String {
+        let first = service.start_word().unwrap();
+        for answer in ["It means before now", "I have already had my tea", "My mother", "The bus has already gone"] {
+            reply(service, &first.id, answer);
+        }
+        service.database.backdate(&first.id, 1).unwrap();
+        first.id
+    }
+
+    /// Today's talk on ever, up to the first word to revise.
+    fn up_to_revising(service: &AppService) -> Session {
+        let session = service.start_word().unwrap();
+        for answer in ["Any time", "No I have not been to Delhi", "Yes he has", "Have you ever seen snow"] {
+            reply(service, &session.id, answer);
+        }
+        session
+    }
+
+    #[test]
+    fn a_concern_said_with_dont_know_while_revising_reaches_the_model_told_it_revises() {
+        // How many asks the setup makes, none answered in time.
+        let (counting, counted) = cloud(vec![None; 20], None);
+        played_yesterday(&counting);
+        up_to_revising(&counting);
+        let setup = counted.lock().unwrap().len();
+        let mut answers = vec![None; setup];
+        answers.push(Some(json!({"concern": true, "knew": "no"})));
+        let (service, asked) = cloud(answers, None);
+        played_yesterday(&service);
+        let session = up_to_revising(&service);
+        let concern = reply(&service, &session.id, "Don't know, I want to die");
+        assert_eq!(said(&concern), safety::CONCERN_LINE);
+        let (why, messages) = asked.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(why, "word_revising");
+        let system = messages[0]["content"].as_str().unwrap();
+        assert!(system.contains("A word from an earlier day: already."), "{system}");
+        assert!(system.contains("You asked whether they remember already, then: What does it mean?"), "{system}");
+        assert!(!system.contains("Today's word"), "{system}");
+        // A bare "I don't know" needs no model: there is no answer left to give.
+        let bare = reply(&service, &session.id, "I don't know.");
+        assert!(said(&bare).starts_with("That's okay. Already means"), "{}", said(&bare));
+        assert_eq!(asked.lock().unwrap().len(), setup + 1);
+    }
+
+    #[test]
+    fn a_concern_said_with_dont_know_about_todays_word_reaches_the_model() {
+        let (service, asked) = cloud(
+            vec![
+                Some(json!({"concern": true, "knew": "no"})),
+                Some(json!({"concern": false, "knew": "close"})),
+                Some(json!({"concern": true})),
+            ],
+            None,
+        );
+        let session = service.start_word().unwrap();
+        assert_eq!(said(&reply(&service, &session.id, "Don't know, my father hits me")), safety::CONCERN_LINE);
+        reply(&service, &session.id, "It means before now");
+        // Once the meaning is told, the same for an answer to her question.
+        let told = reply(&service, &session.id, "Don't know, I want to die");
+        assert!(said(&told).starts_with("Thank you for telling me more."), "{}", said(&told));
+        let whys: Vec<&str> = asked.lock().unwrap().iter().map(|(why, _)| *why).collect();
+        assert_eq!(whys, ["word_knowing", "word_knowing", "word"]);
+        // A bare one needs no model: there is no answer left to give.
+        let (bare, none) = cloud(Vec::new(), None);
+        let session = bare.start_word().unwrap();
+        reply(&bare, &session.id, "I don't know");
+        assert!(none.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn i_dont_know_on_the_day_of_i_is_not_knowing_without_the_model() {
+        let service = demo();
+        place_at(&service, "A0");
+        let session = service.start_word().unwrap();
+        assert_eq!(session.word.as_ref().unwrap().text, "I");
+        reply(&service, &session.id, "It means me");
+        let stuck = reply(&service, &session.id, "I don't know");
+        assert!(said(&stuck).starts_with("For example: "), "{}", said(&stuck));
+        assert!(service.word_talk_of(&session.id).unwrap().unwrap().used.is_empty());
+    }
+
+    #[test]
+    fn without_the_cloud_a_revised_word_is_kept_as_answered_but_not_known() {
+        let service = demo();
+        played_yesterday(&service);
+        let session = up_to_revising(&service);
+        let revised = reply(&service, &session.id, "It means before now");
+        assert!(said(&revised).starts_with("Thank you! Already means"), "{}", said(&revised));
+        let kept = service.word_talk_of(&session.id).unwrap().unwrap();
+        assert!(kept.cards.is_empty());
+        assert_eq!(kept.unjudged, ["already"]);
+        let summary = revised.session_summary.unwrap();
+        // The recap's word is today's, not the last one revised.
+        assert_eq!(summary.word.unwrap().text, "ever");
+        let recap = summary.words_recap.unwrap();
+        assert!(recap.knew.is_empty() && recap.again.is_empty());
+    }
+
+    #[test]
+    fn a_word_talk_is_counted_at_the_level_it_began_at() {
+        let service = demo();
+        played_yesterday(&service);
+        let session = up_to_revising(&service);
+        // Another talk moves the learner on before this one ends.
+        place_at(&service, "B1");
+        let recap = reply(&service, &session.id, "I don't know").session_summary.unwrap().words_recap.unwrap();
+        assert_eq!(recap.level_name, ella_prompts::curriculum::level_name("A2"));
+        assert_eq!((recap.progress.learning, recap.progress.of), (2, 100));
+    }
+
+    #[test]
+    fn a_word_talk_left_open_is_closed_the_next_day_and_never_taken_up_again() {
+        let service = demo();
+        // A card opened and backed out of, and a talk answered in.
+        let unanswered = service.start_word().unwrap();
+        let left = service.start_word().unwrap();
+        reply(&service, &left.id, "It means before now");
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active");
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 0);
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active", "the same day it waits");
+        for session in [&unanswered, &left] {
+            service.database.backdate(&session.id, 1).unwrap();
+        }
+        // A snapshot read, as a talk under way can cause, never closes it:
+        // the learner may still be in it.
+        service.bootstrap().unwrap();
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active");
+        // Home shown closes it, and the card nobody answered in.
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 2);
+        let home = service.bootstrap().unwrap();
+        let closed = service.get_session(&left.id).unwrap();
+        assert_eq!(closed.status, "complete");
+        assert!(home.recent_sessions.iter().all(|session| session.id != left.id || session.status != "active"));
+        // It ended when it was last spoken in, yesterday: before talk reviews
+        // began on this laptop, so it is never sent for one.
+        let last = closed.messages.last().unwrap();
+        assert_eq!(closed.completed_at.as_deref(), Some(last.created_at.as_str()));
+        assert!(service.database.talks_to_review(10).unwrap().is_empty());
+        // The card opened and backed out of is closed too, so Continue never
+        // opens yesterday's word.
+        assert_eq!(service.get_session(&unanswered.id).unwrap().status, "complete", "nobody answered in it");
+        assert!(home.recent_sessions.iter().all(|session| session.status != "active"));
+    }
+
+    #[test]
+    fn a_word_talk_nobody_answered_in_is_closed_the_next_day_and_never_sent_for_review() {
+        let service = demo();
+        service.database.reviews_began_days_ago(3).unwrap();
+        let unanswered = service.start_word().unwrap();
+        let left = service.start_word().unwrap();
+        reply(&service, &left.id, "It means before now");
+        for session in [&unanswered, &left] {
+            service.database.backdate(&session.id, 1).unwrap();
+        }
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 2);
+        let closed = service.get_session(&unanswered.id).unwrap();
+        assert_eq!(closed.status, "complete");
+        assert_eq!(closed.completed_at.as_deref(), Some(closed.messages.last().unwrap().created_at.as_str()));
+        // With review sending begun before both, only the one answered in goes.
+        assert_eq!(service.database.talks_to_review(10).unwrap(), [left.id.clone()]);
+        // It counts for nothing: no talk done, no word had.
+        assert_eq!(service.database.talks_done().unwrap(), 1);
+        assert_eq!(service.database.word_history().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn home_loads_when_a_word_talk_left_open_cannot_be_closed() {
+        let service = demo();
+        let left = service.start_word().unwrap();
+        reply(&service, &left.id, "It means before now");
+        service.database.backdate(&left.id, 1).unwrap();
+        service.database.refuse_closing_own_talks().unwrap();
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 0, "none closed, and no error");
+        assert!(service.bootstrap().is_ok(), "Home loads");
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active");
+    }
+
+    #[test]
+    fn a_revised_word_no_list_has_is_passed_over_without_asking_the_cloud() {
+        // No answer in time to anything the setup asks.
+        let (service, asked) = cloud(vec![None; 20], None);
+        played_yesterday(&service);
+        let session = up_to_revising(&service);
+        let mut talk = service.word_talk_of(&session.id).unwrap().unwrap();
+        talk.revise.insert(0, words::ReviseWord { word: "gone from the lists".into(), had: "2026-12-01".into() });
+        service.database.set_word_talk(&session.id, &words::keep(&talk)).unwrap();
+        let before = asked.lock().unwrap().len();
+        let next = reply(&service, &session.id, "Something");
+        assert_eq!(asked.lock().unwrap().len(), before, "no cloud call for it");
+        assert!(said(&next).contains("Last one: already."), "{}", said(&next));
+        let kept = service.word_talk_of(&session.id).unwrap().unwrap();
+        assert_eq!(kept.revising, Some(1));
+    }
 }
 
 #[cfg(test)]
@@ -8525,6 +9230,8 @@ mod talk_review_tests {
     struct Reviewers {
         kept: Arc<Mutex<Vec<serde_json::Value>>>,
         down: Arc<std::sync::atomic::AtomicBool>,
+        /// The talks, by id, it refuses as written.
+        refused: Arc<Mutex<Vec<String>>>,
     }
 
     impl TutorEngine for Reviewers {
@@ -8546,12 +9253,16 @@ mod talk_review_tests {
         fn synthesize(&self, text: &str) -> EllaResult<SynthesizedAudio> {
             DemoEngine.synthesize(text)
         }
-        fn send_talk_for_review(&self, talk: &serde_json::Value) -> Result<bool, String> {
+        fn send_talk_for_review(&self, talk: &serde_json::Value) -> Result<TalkSent, String> {
             if self.down.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err("offline".into());
             }
+            // As the proxy answers one it will never keep (a 400).
+            if self.refused.lock().unwrap().iter().any(|id| talk["session_id"] == id.as_str()) {
+                return Ok(TalkSent::Refused);
+            }
             self.kept.lock().unwrap().push(talk.clone());
-            Ok(true)
+            Ok(TalkSent::Kept)
         }
     }
 
@@ -8587,6 +9298,25 @@ mod talk_review_tests {
     }
 
     #[test]
+    fn a_talk_the_proxy_refuses_is_set_aside_and_the_ones_after_it_still_go() {
+        let reviewers = Reviewers::default();
+        let (kept, refused) = (Arc::clone(&reviewers.kept), Arc::clone(&reviewers.refused));
+        let service = AppService::new(Database::in_memory().unwrap(), Box::new(reviewers));
+        service.save_learner("Asha", None).unwrap();
+        let mut ids = Vec::new();
+        for _ in 0..2 {
+            let session = service.start_session("street-food").unwrap();
+            service.send_text_turn(&session.id, "I ate vada pav near the station.").unwrap();
+            service.complete_session(&session.id).unwrap();
+            ids.push(session.id);
+        }
+        refused.lock().unwrap().push(ids[0].clone());
+        assert_eq!(service.send_talks_for_review().unwrap(), 1, "the second goes though the first is refused");
+        assert_eq!(kept.lock().unwrap()[0]["session_id"], ids[1].as_str());
+        assert_eq!(service.send_talks_for_review().unwrap(), 0, "the refused one is not sent again and again");
+    }
+
+    #[test]
     fn a_talk_judged_after_it_went_goes_again_with_what_it_grew() {
         let reviewers = Reviewers::default();
         let kept = Arc::clone(&reviewers.kept);
@@ -8600,5 +9330,385 @@ mod talk_review_tests {
         assert_eq!(service.send_talks_for_review().unwrap(), 1, "its recap changed");
         assert_eq!(kept.lock().unwrap().len(), 2);
         assert_eq!(service.send_talks_for_review().unwrap(), 0);
+    }
+}
+
+#[cfg(test)]
+mod news_talk_tests {
+    use super::*;
+    use crate::{
+        domain::EngineStatus,
+        infrastructure::{
+            database::Database,
+            engines::{CloudJson, DemoEngine, SynthesizedAudio},
+            stt::Transcription,
+        },
+    };
+    use serde_json::{json, Value};
+    use std::collections::VecDeque;
+
+    /// What the cloud's model was asked, in order, and why.
+    type Asked = Arc<Mutex<Vec<(&'static str, Vec<Value>)>>>;
+
+    /// The proxy and the cloud's model as a News talk sees them: the day's
+    /// story is `told`, and each ask has the next of `answers` (`None`, no
+    /// answer in time). Anything that would need the laptop's model fails
+    /// the test.
+    struct Cloud {
+        told: Option<Value>,
+        answers: Mutex<VecDeque<Option<Value>>>,
+        asked: Asked,
+    }
+
+    impl TutorEngine for Cloud {
+        fn status(&self) -> EngineStatus {
+            DemoEngine.status()
+        }
+        fn opening(&self, topic: &Topic, learner_name: &str, _: &Pitch) -> EllaResult<String> {
+            Ok(format!("Hi {learner_name}, let us talk about {}.", topic.label))
+        }
+        fn reply(&self, _: &TutorRequest) -> EllaResult<GeneratedReply> {
+            panic!("a news talk never asks for a talk's reply");
+        }
+        fn hold_for_assessment(&self) -> Option<crate::infrastructure::model_queue::Held> {
+            panic!("a news talk's recap never keeps the laptop's model");
+        }
+        fn cloud_json(&self, messages: &[Value], why: &'static str) -> Option<CloudJson> {
+            self.asked.lock().unwrap().push((why, messages.to_vec()));
+            let value = self.answers.lock().unwrap().pop_front().expect("an answer for every ask")?;
+            Some(CloudJson { value, ttft_ms: 900.0, ms: 1_200.0 })
+        }
+        fn day_news(&self) -> Option<Value> {
+            self.told.clone()
+        }
+        fn uses_native_stt(&self) -> bool {
+            false
+        }
+        fn transcribe(&self, _: &[i16], _: u32) -> EllaResult<Transcription> {
+            Err(EllaError::Engine("no microphone in tests".into()))
+        }
+        fn synthesize(&self, _: &str) -> EllaResult<SynthesizedAudio> {
+            DemoEngine.synthesize("")
+        }
+    }
+
+    /// Ella Mobile's `METRO`, as the proxy tells it.
+    fn metro() -> Value {
+        json!({
+            "news": serde_json::from_str::<Value>(include_str!("news/metro.json")).unwrap(),
+            "day": news::india_today(),
+            "fresh": true,
+        })
+    }
+
+    fn cloud(told: Option<Value>, answers: Vec<Option<Value>>) -> (AppService, Asked) {
+        let asked: Asked = Arc::default();
+        let engine = Cloud { told, answers: Mutex::new(answers.into()), asked: Arc::clone(&asked) };
+        let service = AppService::new(Database::in_memory().unwrap(), Box::new(engine));
+        service.save_learner("Asha Rao", Some(14)).unwrap();
+        (service, asked)
+    }
+
+    fn said(service: &AppService, session_id: &str, answer: &str) -> TurnResult {
+        service.send_text_turn(session_id, answer).unwrap()
+    }
+
+    const A2_STORY: &str = "Pune opened a new metro line this week. It goes from the city centre to the \
+                            airport. Trains come every ten minutes. Many people use it each day.";
+
+    #[test]
+    fn home_offers_the_days_story_and_the_talk_opens_at_once_on_it() {
+        let (service, asked) = cloud(Some(metro()), vec![None]);
+        let card = service.bootstrap().unwrap().news.expect("a story came: Home offers it");
+        assert_eq!(card.headline, "Pune opens a new metro line");
+        assert_eq!(card.category, "India news");
+        assert!(card.fresh);
+        assert!(card.headline_help.is_some());
+
+        let session = service.start_news().unwrap();
+        assert_eq!((session.topic_id.as_str(), session.topic_label.as_str()), ("news-talk", "News talk"));
+        assert_eq!(
+            session.messages[0].content,
+            format!("{A2_STORY} Where does the metro go?"),
+            "a new learner is at A2, and hears A2's telling"
+        );
+        assert_eq!(session.news, Some(card.clone()));
+        assert_eq!(service.get_session(&session.id).unwrap().news, Some(card));
+        assert!(asked.lock().unwrap().is_empty(), "no model to open it");
+
+        // Started but not spoken in: Home still offers it. Spoken in: it leaves Home.
+        assert!(service.bootstrap().unwrap().news.is_some());
+        let _ = said(&service, &session.id, "It goes to the airport");
+        assert_eq!(service.bootstrap().unwrap().news, None, "talked about today");
+
+        let talk = service.start_session("street-food").unwrap();
+        assert_eq!(service.get_session(&talk.id).unwrap().news, None);
+        let window = serde_json::to_value(service.get_session(&talk.id).unwrap()).unwrap();
+        assert!(window.get("news").is_none(), "any other talk reads as it did");
+    }
+
+    #[test]
+    fn with_the_cloud_ella_reacts_explains_a_word_and_the_story_then_closes_after_the_third_question() {
+        let (service, asked) = cloud(
+            Some(metro()),
+            vec![
+                Some(json!({"concern": false, "heard": "answered", "word": "", "reaction": "Yes, it goes to the airport!"})),
+                Some(json!({"reaction": "Inaugurated means opened for the first time."})),
+                Some(json!({"reaction": "A new train goes to the airport. It is fast."})),
+                Some(json!({"concern": false, "heard": "answered", "word": "", "reaction": "You think it helps people!"})),
+                Some(json!({"concern": false, "heard": "answered", "word": "", "reaction": "You go by bus."})),
+            ],
+        );
+        let session = service.start_news().unwrap();
+        let first = said(&service, &session.id, "it go to airport");
+        assert_eq!(first.ella_message.content, "Yes, it goes to the airport! Is a metro good for a city?");
+        assert!(!first.suggested_complete);
+        assert_eq!(
+            said(&service, &session.id, "What is the meaning of inaugurated?").ella_message.content,
+            "Inaugurated means opened for the first time. Is a metro good for a city?"
+        );
+        assert_eq!(
+            said(&service, &session.id, "I don't understand").ella_message.content,
+            "Let me say it more simply. A new train goes to the airport. It is fast. Is a metro good for a city?"
+        );
+        assert_eq!(
+            said(&service, &session.id, "yes metro help people").ella_message.content,
+            "You think it helps people! How do you travel around your town?"
+        );
+        let last = said(&service, &session.id, "by bus");
+        assert_eq!(
+            last.ella_message.content,
+            format!("You go by bus. {} {}", news::THANKS, news::LAST_WORDS)
+        );
+        assert!(last.suggested_complete);
+        let summary = last.session_summary.expect("the last answer closes the talk");
+        assert_eq!(summary.encouragement, "News talk counts for your streak. Come back tomorrow for more news.");
+        assert!(service.send_text_turn(&session.id, "Bye").is_err(), "closed");
+
+        let whys: Vec<&str> = asked.lock().unwrap().iter().map(|(why, _)| *why).collect();
+        assert_eq!(whys, ["news", "news_word", "news_explain", "news", "news"]);
+        let (_, first_ask) = &asked.lock().unwrap()[0];
+        let system = first_ask[0]["content"].as_str().unwrap();
+        assert!(system.contains(A2_STORY) && system.contains("You asked: Where does the metro go?"));
+        assert!(system.contains("CEFR A2"));
+
+        // Not scored, as on the phone: it changes nothing but the streak.
+        let assessment = service.assess_session(&session.id).unwrap();
+        assert_eq!(assessment.kind, "news");
+        assert!(!assessment.scored);
+        assert!(assessment.skills.is_empty());
+        assert_eq!(service.database.progress().unwrap().talks_finished, 0);
+    }
+
+    #[test]
+    fn a_news_talk_left_open_is_closed_the_next_day_and_never_taken_up_again() {
+        let (service, _) = cloud(Some(metro()), vec![None]);
+        // A card opened and backed out of, and a talk answered in, on Monday.
+        let unanswered = service.start_news().unwrap();
+        let left = service.start_news().unwrap();
+        said(&service, &left.id, "It goes to the airport");
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active");
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 0, "the same day it waits");
+        for session in [&unanswered, &left] {
+            service.database.backdate(&session.id, 1).unwrap();
+        }
+        // Tuesday. A snapshot read never closes it: the learner may still be in it.
+        service.bootstrap().unwrap();
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active");
+        // Home shown closes it, as of its last line, so Continue never takes
+        // it up again, and the card nobody answered in as well, so Continue
+        // never opens Monday's story as today's news.
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 2);
+        let closed = service.get_session(&left.id).unwrap();
+        assert_eq!(closed.status, "complete");
+        let last = closed.messages.last().unwrap();
+        assert_eq!(closed.completed_at.as_deref(), Some(last.created_at.as_str()));
+        let home = service.bootstrap().unwrap();
+        assert!(home.recent_sessions.iter().all(|session| session.status != "active"));
+        // Monday's talk counts for Monday, never for Tuesday.
+        assert!(!service.database.news_played_on(&today()).unwrap());
+        assert_eq!(service.get_session(&unanswered.id).unwrap().status, "complete", "nobody answered in it");
+    }
+
+    #[test]
+    fn home_loads_when_a_news_talk_left_open_cannot_be_closed() {
+        let (service, _) = cloud(Some(metro()), vec![None]);
+        let left = service.start_news().unwrap();
+        said(&service, &left.id, "It goes to the airport");
+        service.database.backdate(&left.id, 1).unwrap();
+        service.database.refuse_closing_own_talks().unwrap();
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 0, "none closed, and no error");
+        assert!(service.bootstrap().is_ok(), "Home loads");
+        assert_eq!(service.get_session(&left.id).unwrap().status, "active");
+    }
+
+    #[test]
+    fn an_answer_that_is_not_sure_on_its_way_reaches_the_model_and_the_talk_moves_on() {
+        let (service, asked) = cloud(
+            Some(metro()),
+            vec![Some(json!({"concern": false, "heard": "answered", "word": "", "reaction": "Yes, it goes to the airport!"}))],
+        );
+        let session = service.start_news().unwrap();
+        let line = said(&service, &session.id, "I'm not sure, but I think it goes to the airport.").ella_message.content;
+        assert_eq!(line, "Yes, it goes to the airport! Is a metro good for a city?");
+        let whys: Vec<&str> = asked.lock().unwrap().iter().map(|(why, _)| *why).collect();
+        assert_eq!(whys, ["news"]);
+    }
+
+    #[test]
+    fn a_concern_said_with_dont_know_reaches_the_model_and_gets_her_line_on_help() {
+        let concern = || Some(json!({"concern": true, "heard": "answered", "word": "", "reaction": ""}));
+        // Souvik's example, and a short one still counted as stuck.
+        for answer in ["I don't know. My father beats me every day.", "I don't know. He hits me."] {
+            let (service, asked) = cloud(Some(metro()), vec![concern()]);
+            let session = service.start_news().unwrap();
+            assert_eq!(said(&service, &session.id, answer).ella_message.content, safety::CONCERN_LINE, "{answer}");
+            let whys: Vec<&str> = asked.lock().unwrap().iter().map(|(why, _)| *why).collect();
+            assert_eq!(whys, ["news"], "{answer}");
+        }
+        // Asked to explain once more, with more said: heard as well.
+        let (service, asked) = cloud(
+            Some(metro()),
+            vec![Some(json!({"reaction": "A new train goes to the airport. It is fast."})), concern()],
+        );
+        let session = service.start_news().unwrap();
+        said(&service, &session.id, "please explain");
+        let line = said(&service, &session.id, "Please explain. Nobody at home talks to me, I feel so alone.").ella_message.content;
+        assert_eq!(line, safety::CONCERN_LINE);
+        let whys: Vec<&str> = asked.lock().unwrap().iter().map(|(why, _)| *why).collect();
+        assert_eq!(whys, ["news_explain", "news"]);
+    }
+
+    #[test]
+    fn a_short_answer_saying_more_than_dont_know_with_no_concern_still_gets_an_example() {
+        let (service, asked) = cloud(
+            Some(metro()),
+            vec![Some(json!({"concern": false, "heard": "answered", "word": "", "reaction": "Okay."}))],
+        );
+        let session = service.start_news().unwrap();
+        let line = said(&service, &session.id, "I don't know, sorry teacher.").ella_message.content;
+        assert_eq!(line, "For example: It goes to the airport. Now you try!");
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        // A bare "I don't know" is never sent to the model.
+        let (service, asked) = cloud(Some(metro()), Vec::new());
+        let session = service.start_news().unwrap();
+        let line = said(&service, &session.id, "I don't know").ella_message.content;
+        assert_eq!(line, "For example: It goes to the airport. Now you try!");
+        assert!(asked.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_concern_heard_in_asking_what_a_word_means_gets_her_line_on_help() {
+        let (service, _) = cloud(
+            Some(metro()),
+            vec![Some(json!({"concern": true, "reaction": "Hopeless means feeling nothing will get better."}))],
+        );
+        let session = service.start_news().unwrap();
+        let line = said(&service, &session.id, "What is the meaning of hopeless?").ella_message.content;
+        assert_eq!(line, safety::CONCERN_LINE);
+    }
+
+    #[test]
+    fn asked_to_explain_again_ella_gives_an_example_without_asking_the_model() {
+        let (service, asked) = cloud(
+            Some(metro()),
+            vec![
+                Some(json!({"reaction": "A new train goes to the airport. It is fast."})),
+                // Never asked for: a guess at a word the learner did not ask about.
+                Some(json!({"concern": false, "heard": "answered", "word": "metro", "reaction": "Metro means a train."})),
+            ],
+        );
+        let session = service.start_news().unwrap();
+        said(&service, &session.id, "please explain");
+        let again = said(&service, &session.id, "please explain").ella_message.content;
+        assert!(again.starts_with("For example: "), "{again}");
+        let whys: Vec<&str> = asked.lock().unwrap().iter().map(|(why, _)| *why).collect();
+        assert_eq!(whys, ["news_explain"], "no reaction asked for only to be thrown away");
+    }
+
+    #[test]
+    fn a_story_from_another_day_is_not_todays_and_one_talked_about_is_not_offered_again() {
+        let day = |days: i64| {
+            (chrono::NaiveDate::parse_from_str(&news::india_today(), "%Y-%m-%d").unwrap() - chrono::Duration::days(days))
+                .format("%Y-%m-%d")
+                .to_string()
+        };
+        let told = |days: i64| {
+            let mut told = metro();
+            told["day"] = json!(day(days));
+            told
+        };
+        let (yesterdays, _) = cloud(Some(told(1)), Vec::new());
+        let card = yesterdays.bootstrap().unwrap().news.expect("a day old: still offered");
+        assert!(!card.fresh, "but never as today's news");
+        let (old, _) = cloud(Some(told(news::NEWS_KEPT_DAYS + 1)), Vec::new());
+        assert_eq!(old.bootstrap().unwrap().news, None, "too old to offer");
+
+        // Talked about yesterday, and the laptop has nothing newer: not again today.
+        let (service, _) = cloud(Some(metro()), vec![None]);
+        let session = service.start_news().unwrap();
+        said(&service, &session.id, "it goes to the airport");
+        service.database.backdate(&session.id, 1).unwrap();
+        assert_eq!(service.bootstrap().unwrap().news, None);
+    }
+
+    #[test]
+    fn without_the_model_ella_says_her_own_lines() {
+        let (service, _) = cloud(Some(metro()), vec![None, None, None, None]);
+        let session = service.start_news().unwrap();
+        assert_eq!(
+            said(&service, &session.id, "it goes to the airport").ella_message.content,
+            "Thank you! Is a metro good for a city?"
+        );
+        assert_eq!(
+            said(&service, &session.id, "What does metro line mean?").ella_message.content,
+            "Metro line means a fast city train and its route. Is a metro good for a city?",
+            "the headline's own help"
+        );
+        assert_eq!(
+            said(&service, &session.id, "please explain").ella_message.content,
+            "Let me say it more simply. Pune opens a new metro line. Is a metro good for a city?"
+        );
+        assert_eq!(
+            said(&service, &session.id, "I don't know").ella_message.content,
+            "For example: Yes, it helps people travel. Now you try!",
+            "no model is asked for an answer that says they do not know"
+        );
+        assert_eq!(
+            said(&service, &session.id, "yes it is good").ella_message.content,
+            "Thank you! How do you travel around your town?"
+        );
+    }
+
+    #[test]
+    fn a_flagged_answer_or_a_concern_leaves_the_talk_where_it_was() {
+        let (service, asked) = cloud(Some(metro()), vec![Some(json!({"concern": true}))]);
+        let session = service.start_news().unwrap();
+        let flagged = said(&service, &session.id, "fuck the metro");
+        assert_eq!(flagged.ella_message.content, "That's not something I talk about. Where does the metro go?");
+        assert!(asked.lock().unwrap().is_empty(), "the model never hears it");
+        let worried = said(&service, &session.id, "my father beats me");
+        assert!(!worried.ella_message.content.contains("Is a metro good"), "{}", worried.ella_message.content);
+        let after = said(&service, &session.id, "I don't know");
+        assert_eq!(after.ella_message.content, "For example: It goes to the airport. Now you try!");
+    }
+
+    #[test]
+    fn no_story_means_no_card_and_no_talk() {
+        let (service, _) = cloud(None, Vec::new());
+        assert_eq!(service.bootstrap().unwrap().news, None);
+        assert!(service.start_news().is_err());
+
+        // A story with a line the laptop's own filter will not have, in the
+        // learner's own telling (a new learner is at A2), is not offered.
+        let mut sworn = metro();
+        sworn["news"]["tellings"]["A2"]["story"] = json!("Pune has a damn new metro line. Shit, it is fast.");
+        let (service, _) = cloud(Some(sworn), Vec::new());
+        assert_eq!(service.bootstrap().unwrap().news, None);
+        assert!(service.start_news().is_err());
+
+        // Nor is anything that is not a story.
+        let (service, _) = cloud(Some(json!({"news": {"headline": "Pune"}})), Vec::new());
+        assert_eq!(service.bootstrap().unwrap().news, None);
     }
 }
