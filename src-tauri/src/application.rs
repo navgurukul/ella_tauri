@@ -518,6 +518,7 @@ impl AppService {
         let mut path = None;
         if let Some(learner) = &learner {
             if self.island_map {
+                self.cross_missed_island();
                 path = self.island_path(learner).unwrap_or_else(|error| {
                     eprintln!("[islands] could not work out the island path: {error}");
                     None
@@ -633,6 +634,22 @@ impl AppService {
         }
         if let Err(error) = self.try_cross_island(session_id) {
             eprintln!("[islands] could not see whether the island is crossed: {error}");
+        }
+    }
+
+    /// Crosses the island the learner is on with their latest assessed talk
+    /// on it, should that talk have crossed it and the crossing not been
+    /// made: the app quit, or the learner signed out, between the talk's
+    /// scores and its crossing.
+    fn cross_missed_island(&self) {
+        let latest = self.database.islands().and_then(|rows| match islands::here(&rows) {
+            Some((_, here)) => self.database.last_assessed_since(here.entered_seq),
+            None => Ok(None),
+        });
+        match latest {
+            Ok(Some(session_id)) => self.cross_island_after(&session_id),
+            Ok(None) => {}
+            Err(error) => eprintln!("[islands] could not look for a crossing missed: {error}"),
         }
     }
 
@@ -3345,9 +3362,21 @@ impl AppService {
     /// Each assessment worked out is timed into the telemetry, as each turn
     /// is: see `AssessmentTrace`.
     pub fn assess_session_with(&self, session_id: &str, scored: &dyn Fn(&Assessment)) -> EllaResult<Assessment> {
-        let assessment = self.assess_now(session_id, scored)?;
-        // Once the talk is judged: that is what counts a lesson taken.
-        self.cross_island_after(session_id);
+        // The island is crossed as soon as the talk's scores are kept, which
+        // is what counts a lesson taken: before the model looks for its
+        // fixes, so a talk begun or the app quit meanwhile costs nothing.
+        let crossed = std::cell::Cell::new(false);
+        let kept = |assessment: &Assessment| {
+            self.cross_island_after(session_id);
+            crossed.set(true);
+            scored(assessment);
+        };
+        let assessment = self.assess_now(session_id, &kept)?;
+        // A talk scored with no fixes to look for, a placement, or one
+        // assessed before, never hands its scores on early.
+        if !crossed.get() {
+            self.cross_island_after(session_id);
+        }
         Ok(assessment)
     }
 
@@ -6552,6 +6581,102 @@ mod curriculum_flow_tests {
         assert_eq!(next.islands[0].crossed.as_ref(), Some(&crossed.stats));
         assert_eq!(next.goals[1], islands::GoalView { kind: "word".into(), have: 0, need: 2 }, "talks count afresh");
         assert_eq!(next.goals[0].have, yours, "words still count from every talk");
+    }
+
+    /// Walks Sri Lanka up to its last stop's lesson: ten words of the
+    /// learner's own, a Word builder talk, and every stop's talks and
+    /// lessons but the last lesson, which is left ready.
+    fn walk_sri_lanka_to_its_last_lesson(service: &AppService) {
+        // Shown the map, they step onto Sri Lanka.
+        service.bootstrap().unwrap();
+        const WORDS: &str = "market train teacher school family cricket football mother brother garden kitchen village";
+        for topic in ["street-food", "booking-a-cab"] {
+            let session = service.start_session(topic).unwrap();
+            service.send_voice_turn(&session.id, vec![0; 32_000], 16_000, Some(WORDS.into())).unwrap();
+            service.complete_session(&session.id).unwrap();
+        }
+        let word = service.start_word().unwrap();
+        service.send_text_turn(&word.id, "I do not know it").unwrap();
+        service.complete_session(&word.id).unwrap();
+        service.assess_session(&word.id).unwrap();
+        let stops = islands::ISLANDS[0].stops;
+        for stop in 0..stops {
+            counted_talk(service, "street-food");
+            counted_talk(service, "a2-cricket");
+            if stop + 1 < stops {
+                take_lesson(service);
+            }
+        }
+        let path = service.bootstrap().unwrap().path.unwrap();
+        assert_eq!((path.island, path.walked, path.ready), (0, stops - 1, true), "the last lesson is ready");
+    }
+
+    #[test]
+    fn an_island_is_crossed_as_the_talk_s_scores_are_kept_and_a_talk_begun_then_counts_on_the_next() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        place_at(&service, "A1", 1);
+        walk_sri_lanka_to_its_last_lesson(&service);
+
+        let lesson = service.start_lesson().unwrap();
+        for _ in 1..=lesson_prompt::LESSON_GOODBYE_BY {
+            service.send_text_turn(&lesson.id, "I walked to school yesterday").unwrap();
+        }
+        let begun = std::cell::RefCell::new(None);
+        service
+            .assess_session_with(&lesson.id, &|_| {
+                // Scores kept, fixes still to come: the island is crossed
+                // already, and the learner starts their next talk.
+                assert!(service.island_crossing(&lesson.id).unwrap().is_some(), "crossed before the fixes");
+                *begun.borrow_mut() = Some(service.start_session("street-food").unwrap().id);
+            })
+            .unwrap();
+        let begun = begun.into_inner().expect("the scores came before the fixes");
+        for answer in LONG_TALK {
+            service.send_text_turn(&begun, answer).unwrap();
+        }
+        service.complete_session(&begun).unwrap();
+        service.assess_session(&begun).unwrap();
+
+        // The Maldives counts from the crossing talk: the talk begun as it
+        // crossed is on it.
+        let rows = service.database.islands().unwrap();
+        let (index, maldives) = islands::here(&rows).unwrap();
+        assert_eq!(index, 1);
+        let talks = service.database.talks_since(maldives.entered_seq, false).unwrap();
+        assert!(talks.iter().any(|t| t.kind == "talk" && t.spoken == 1), "{talks:?}");
+        assert_eq!(service.bootstrap().unwrap().path.unwrap().part, 1, "a part of the way to the Maldives' first stop");
+    }
+
+    #[test]
+    fn a_crossing_missed_when_the_app_stopped_is_made_when_it_starts_again() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        place_at(&service, "A1", 1);
+        walk_sri_lanka_to_its_last_lesson(&service);
+
+        let lesson = service.start_lesson().unwrap();
+        for _ in 1..=lesson_prompt::LESSON_GOODBYE_BY {
+            service.send_text_turn(&lesson.id, "I walked to school yesterday").unwrap();
+        }
+        // Scored and kept, and the app stopped before the crossing.
+        service.assess_now(&lesson.id, &|_| {}).unwrap();
+        assert!(service.database.island_crossing(&lesson.id).unwrap().is_none());
+        // A talk begun after the lesson, before the crossing is made.
+        let begun = service.start_session("street-food").unwrap();
+        service.send_text_turn(&begun.id, LONG_TALK[0]).unwrap();
+
+        let path = service.bootstrap().unwrap().path.unwrap();
+        assert_eq!(path.island, 1, "on the Maldives once Ella starts again");
+        // The Maldives counts from the crossing talk, so the talk begun is on it.
+        let rows = service.database.islands().unwrap();
+        let (_, maldives) = islands::here(&rows).unwrap();
+        let talks = service.database.talks_since(maldives.entered_seq, false).unwrap();
+        assert!(talks.iter().any(|t| t.kind == "talk" && t.spoken == 1), "{talks:?}");
+        let crossed = service.island_crossing(&lesson.id).unwrap().expect("the lesson's crossing");
+        assert_eq!(crossed.name, "Sri Lanka");
+        // Started again, nothing more is crossed.
+        assert_eq!(service.bootstrap().unwrap().path.unwrap().island, 1);
     }
 
     #[test]

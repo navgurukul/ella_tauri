@@ -951,7 +951,24 @@ impl Database {
     /// nothing when they already have.
     pub fn enter_island(&self, island: u32, words: u32) -> EllaResult<()> {
         let connection = self.connection()?;
-        insert_island(&connection, island, words)
+        insert_island(&connection, island, words, None)
+    }
+
+    /// The latest talk since the talk whose rowid is `seq` that has been
+    /// assessed, for a crossing it may have been owed and not made: the
+    /// learner quit, or the laptop stopped, between its scores and the
+    /// crossing.
+    pub fn last_assessed_since(&self, seq: i64) -> EllaResult<Option<String>> {
+        let connection = self.connection()?;
+        Ok(connection
+            .query_row(
+                "SELECT id FROM sessions
+                 WHERE rowid > ?1 AND status = 'complete' AND assessment IS NOT NULL
+                 ORDER BY rowid DESC LIMIT 1",
+                params![seq],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// The learner's talks since the talk whose rowid is `seq`, by kind, for
@@ -1002,7 +1019,7 @@ impl Database {
                  SET crossed_at = COALESCE(crossed_at, ?1),
                      stats = COALESCE(stats, ?2),
                      laps = laps + 1,
-                     entered_seq = (SELECT COALESCE(MAX(rowid), 0) FROM sessions),
+                     entered_seq = (SELECT rowid FROM sessions WHERE id = ?6),
                      entered_words = ?3
                  WHERE island = ?4 AND laps = ?5
                    AND EXISTS (SELECT 1 FROM sessions WHERE id = ?6 AND status = 'complete'
@@ -1019,7 +1036,7 @@ impl Database {
             return Ok(false);
         }
         if let Some(next) = cross.next {
-            insert_island(&transaction, next, cross.yours)?;
+            insert_island(&transaction, next, cross.yours, Some(session_id))?;
         }
         transaction.execute(
             "INSERT OR IGNORE INTO island_crossings(session_id, island, lap, stats, crossed_at)
@@ -1659,12 +1676,15 @@ fn learner_from_row(row: &Row<'_>) -> rusqlite::Result<Learner> {
     })
 }
 
-/// Steps the learner onto `island`, as `Database::enter_island` does.
-fn insert_island(connection: &Connection, island: u32, words: u32) -> EllaResult<()> {
+/// Steps the learner onto `island`, as `Database::enter_island` does: from
+/// the talk `after` that crossed the island before it, so a talk begun since
+/// counts on this one; else from their latest talk.
+fn insert_island(connection: &Connection, island: u32, words: u32, after: Option<&str>) -> EllaResult<()> {
     connection.execute(
         "INSERT OR IGNORE INTO islands(island, entered_seq, entered_words, entered_at)
-         VALUES(?1, (SELECT COALESCE(MAX(rowid), 0) FROM sessions), ?2, ?3)",
-        params![island, words, chrono::Utc::now().to_rfc3339()],
+         VALUES(?1, COALESCE((SELECT rowid FROM sessions WHERE id = ?4),
+                             (SELECT COALESCE(MAX(rowid), 0) FROM sessions)), ?2, ?3)",
+        params![island, words, chrono::Utc::now().to_rfc3339(), after],
     )?;
     Ok(())
 }
@@ -3984,6 +4004,10 @@ mod tests {
         let rows = database.islands().unwrap();
         assert!(rows[0].crossed);
         assert_eq!((rows[1].island, rows[1].entered_words), (1, 10));
+        // The next island counts from the crossing talk: the talks after it,
+        // begun before the crossing was made, are on it.
+        let next = database.talks_since(rows[1].entered_seq, false).unwrap();
+        assert!(next.iter().any(|t| t.kind == "word"), "{next:?}");
         assert_eq!(islands::kept_stats(rows[0].stats.as_deref()), cross.crossing.stats);
         assert_eq!(database.island_crossing(&lesson).unwrap().map(|(id, lap, _)| (id, lap)), Some((0, None)));
         assert_eq!(database.island_crossing(&word).unwrap(), None);
@@ -4003,10 +4027,15 @@ mod tests {
             yours: 210,
         };
         assert!(!database.cross_island(&open, &lap).unwrap(), "an open talk finishes no lap");
+        // A talk begun after the one that finishes the lap, before it is kept.
+        talk(&database, "street-food", noon_utc(2026, 1, 14), 1, false);
         assert!(database.cross_island(&on_andaman, &lap).unwrap());
         assert!(!database.cross_island(&on_andaman, &lap).unwrap(), "nor the same lap twice");
         let andaman = database.islands().unwrap().into_iter().find(|row| row.island == islands::ANDAMAN.id).unwrap();
         assert_eq!((andaman.laps, andaman.entered_words, andaman.crossed), (1, 210, true));
+        // The next lap counts from the talk that finished this one.
+        let next_lap = database.talks_since(andaman.entered_seq, false).unwrap();
+        assert_eq!(next_lap.iter().map(|t| t.spoken).sum::<u32>(), 1, "{next_lap:?}");
         assert_eq!(database.lesson_cadence().unwrap().talks, 0, "a new lap, a new count");
         assert_eq!(database.island_crossing(&on_andaman).unwrap().map(|(id, lap, _)| (id, lap)), Some((16, Some(1))));
     }
