@@ -4884,15 +4884,18 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
   border-radius: var(--r-card);
 }
 .island-drawing svg { display: block; width: 100%; max-height: 72vh; }
-.island-trail {
-  fill: none;
-  stroke: rgba(255, 255, 255, 0.85);
-  stroke-width: 10;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-dasharray: 2 16;
+/* Mobile's tide: strokes along the shore, under the land, the outer ones
+   swelling and easing once each 9.2 s. */
+.island-tide { fill: none; stroke-linejoin: round; }
+.island-tide--swell { animation: island-tide 9.2s ease-in-out infinite; }
+@keyframes island-tide {
+  0%, 100% { stroke-width: var(--tide); }
+  25% { stroke-width: calc(var(--tide) + var(--tide-swell)); }
+  75% { stroke-width: calc(var(--tide) - var(--tide-swell)); }
 }
-.island-trail--lit { stroke-dasharray: none; stroke-width: 7; }
+@media (prefers-reduced-motion: reduce) {
+  .island-tide--swell { animation: none; }
+}
 .island-stop__track { fill: none; stroke: rgba(147, 71, 221, 0.18); stroke-width: 6; }
 .island-stop__ring { fill: none; stroke-width: 6; stroke-linecap: round; }
 .island-stop__tick { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }

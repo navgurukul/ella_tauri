@@ -367,6 +367,14 @@ export class Trail {
     return [ax + (bx - ax) * t, ay + (by - ay) * t];
   }
 
+  /** Which way it runs `distance` along, in radians: 0 is right, π/2
+   * straight down. */
+  angle(distance: number): number {
+    const [fx, fy] = this.at(Math.max(0, distance - 2));
+    const [tx, ty] = this.at(Math.min(this.length, distance + 2));
+    return Math.atan2(ty - fy, tx - fx);
+  }
+
   /** How far along it first comes down to `y`; it never runs back up. */
   reach(y: number): number {
     for (let k = 1; k < this.points.length; k++) {

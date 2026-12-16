@@ -1,6 +1,8 @@
 import { useMemo, type CSSProperties } from "react";
+import { paintLand, paintTrail, tideOf } from "../lib/islandArt/scenery";
 import { LOOKS, MAP, SHADOW, Trail, lookOf, shoreOf, type IslandLook } from "../lib/islandLook";
 import type { GoalView, IslandCrossing, IslandStats, PathView } from "../types";
+import { IslandArt } from "./IslandArt";
 
 /**
  * The island map, ported from Ella Mobile (`island_map.dart`,
@@ -8,7 +10,8 @@ import type { GoalView, IslandCrossing, IslandStats, PathView } from "../types";
  * is on, its trail of stops, what crossing it takes, and every island on
  * the route. The backend says where they are (`PathView`); this only draws.
  *
- * Mobile's scenery, landmarks and games are not here yet.
+ * Each island's scenery, landmark and trail stones are Mobile's own
+ * painters, ported (`lib/islandArt`). Mobile's games are not here yet.
  */
 
 /** What a stop on the trail shows (`StopState`). */
@@ -210,10 +213,14 @@ function IslandDrawing({ path, look, stops }: { path: PathView; look: IslandLook
   const shore = shoreOf(look.name);
   const seats = useMemo(() => trail.seats(look, stops), [trail, look, stops]);
   const states = seats.map((_, k) => stopState(path, stops, k));
-  const here = states.findIndex((state) => state === "current" || state === "ready" || state === "waiting");
-  // The trail is lit as far as the learner has come: to their stop, or all
-  // of it once the island is crossed.
-  const lit = path.done ? trail.length : here >= 0 ? seats[here] : seats.length ? seats[seats.length - 1] : 0;
+  const points = useMemo(() => seats.map((seat) => trail.at(seat)), [trail, seats]);
+  const lit = litTo(path, seats, trail.length, stops);
+  const land = useMemo(() => paintLand(look), [look]);
+  const statesKey = states.join(",");
+  const stones = useMemo(
+    () => paintTrail(look, path.island, trail, points, statesKey.split(",") as StopState[], lit),
+    [look, path.island, trail, points, statesKey, lit],
+  );
   const pad = 24;
   const height = look.height + pad * 2;
   return (
@@ -223,18 +230,43 @@ function IslandDrawing({ path, look, stops }: { path: PathView; look: IslandLook
         role="img"
         aria-label={`${look.name}: ${Math.min(path.walked, stops)} of ${stops} stops cleared`}
       >
+        {/* The tide breaks on the shore under the land, swelling and easing. */}
+        {tideOf(look.name).map(([width, swell, color], k) => (
+          <path
+            key={k}
+            d={look.shore}
+            className={swell > 0 ? "island-tide island-tide--swell" : "island-tide"}
+            stroke={color}
+            strokeWidth={width}
+            style={{ "--tide": `${width}px`, "--tide-swell": `${swell}px` } as CSSProperties}
+          />
+        ))}
+        <IslandArt marks={land.under} />
         <path d={look.shore} fill={SHADOW} transform={`translate(${shore.shadow[0]} ${shore.shadow[1]})`} />
         <path d={look.shore} fill={look.ray} transform={`translate(0 ${shore.edge})`} />
         <path d={look.shore} fill={look.tile} />
-        <path d={trail.path()} className="island-trail" />
-        <path d={trail.path(lit)} className="island-trail island-trail--lit" style={{ stroke: look.color }} />
-        {seats.map((distance, k) => {
-          const [x, y] = trail.at(distance);
-          return <Stop key={k} x={x} y={y} state={states[k]} part={path.part} look={look} tag={stopTag(path, states[k])} />;
-        })}
+        <IslandArt marks={land.over} />
+        <IslandArt marks={stones} />
+        {points.map(([x, y], k) =>
+          states[k] === "ahead" || states[k] === "cleared" ? null : (
+            <Stop key={k} x={x} y={y} state={states[k]} part={path.part} look={look} tag={stopTag(path, states[k])} />
+          ),
+        )}
       </svg>
     </figure>
   );
+}
+
+/** How far along the trail its stones are lit in the island's colours, as
+ * Mobile's map lights them (`IslandMapLayout.lit`): all of it once its stops
+ * are walked; none before the first talk; else up to the cleared stops, and
+ * a third of the way on to the next for each talk had towards it. */
+export function litTo(path: PathView, seats: number[], length: number, stops: number): number {
+  const done = path.done ? stops : Math.min(path.walked, stops);
+  if (done >= stops) return length + 1;
+  if (done === 0 && path.part === 0) return -1;
+  const from = done > 0 ? seats[done - 1] : 0;
+  return from + ((seats[done] - from) * path.part) / 3;
 }
 
 function Stop({

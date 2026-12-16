@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { IslandCrossedCard, IslandMapScreen, IslandStrip, islandStatsLine, stopState } from "./IslandMap";
+import { IslandCrossedCard, IslandMapScreen, IslandStrip, islandStatsLine, litTo, stopState } from "./IslandMap";
 import { Sidebar } from "./Sidebar";
 import { DEFAULT_AVATAR } from "../lib/avatar";
 import { LOOKS, Trail } from "../lib/islandLook";
@@ -89,6 +89,16 @@ describe("a stop on the trail", () => {
     ]);
     expect([0, 3].map((k) => stopState(path({ walked: 4, done: true }), 4, k))).toEqual(["cleared", "cleared"]);
   });
+
+  it("lights the trail's stones as Mobile does: a third of the way on for each talk", () => {
+    const seats = [10, 40, 70, 100];
+    expect(litTo(path({ walked: 0, part: 0 }), seats, 120, 4)).toBe(-1);
+    expect(litTo(path({ walked: 0, part: 1 }), seats, 120, 4)).toBeCloseTo(10 / 3);
+    expect(litTo(path({ walked: 1, part: 0 }), seats, 120, 4)).toBe(10);
+    expect(litTo(path({ walked: 1, part: 2 }), seats, 120, 4)).toBe(30);
+    expect(litTo(path({ walked: 4 }), seats, 120, 4)).toBe(121);
+    expect(litTo(path({ walked: 2, done: true }), seats, 120, 4)).toBe(121);
+  });
 });
 
 describe("the island map on screen", () => {
@@ -154,6 +164,20 @@ describe("the island map on screen", () => {
     rerender(<IslandMapScreen path={path({ part: 0, talks_left: undefined })} {...props} />);
     expect(screen.queryByText(/more talks?$/)).toBeNull();
     expect(screen.getByRole("button", { name: "Start talking" })).toBeTruthy();
+  });
+
+  it("draws the island as Mobile's map does: its tide, scenery, trail stones and stops", () => {
+    const props = { busy: false, onLesson: vi.fn(), onTalk: vi.fn(), onWord: vi.fn(), wordToday: false, onNews: vi.fn(), newsToday: false };
+    const { container } = render(<IslandMapScreen path={path()} {...props} />);
+    const drawing = container.querySelector(".island-drawing svg")!;
+    expect(drawing.querySelectorAll(".island-tide").length).toBeGreaterThan(1);
+    // Shallows, ground and landmark, then the trail's stones and stops.
+    expect(drawing.querySelectorAll(".island-art")).toHaveLength(3);
+    expect(drawing.querySelectorAll(".island-art path").length).toBeGreaterThan(100);
+    expect(drawing.querySelectorAll("clipPath").length).toBeGreaterThan(0);
+    // Only the learner's own stop is a button-like disc; the rest are art.
+    expect(drawing.querySelectorAll(".island-stop")).toHaveLength(1);
+    expect(drawing.querySelector(".island-stop")!.getAttribute("data-state")).toBe("current");
   });
 
   it("leads a News talk goal to today's story while Home offers it, as Mobile's goals sheet", () => {
