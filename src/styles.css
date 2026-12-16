@@ -3228,6 +3228,10 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
   cursor: pointer;
   transform-origin: 0 50%;
 }
+/* "Step complete!" and an island crossed, side by side or one over the other. */
+.recap-band__moves { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.recap-band__moves:empty { display: none; }
+.recap-band__moves > * { flex: none; margin-top: 0; }
 .recap-moved:hover { background: color-mix(in srgb, var(--lv-tint) 80%, var(--lv) 20%); }
 .recap-moved__badge {
   display: flex;
@@ -4915,18 +4919,25 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
 .island-list__text small { color: var(--ink-55); font-size: 12.5px; }
 .island-list__row.is-ahead .island-list__text strong { color: var(--ink-45); }
 
+/* In the recap's band, as "Step complete!" is (`.recap-moved`), and beside it:
+   a card under the band took the tiles' room (#113). */
 .island-crossed {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 18px;
-  margin: 0 0 16px;
-  padding: 16px 22px;
-  border-radius: var(--r-card);
+  gap: 12px;
+  max-width: 100%;
+  padding: 6px 18px 6px 10px;
+  border: 1.5px solid var(--island, var(--violet));
+  border-radius: var(--r-pill);
   background: var(--island-tile, var(--white));
-  border: 2px solid var(--island, var(--violet));
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
 }
-.island-crossed svg { flex: none; width: 64px; height: 84px; }
-.island-crossed__text { flex: 1; min-width: 0; }
-.island-crossed__text .eyebrow { color: var(--island, var(--violet)); }
-.island-crossed__text h2 { margin: 2px 0 4px; font-size: 26px; }
-.island-crossed__text p:last-child { margin: 0; color: var(--ink-62); font-size: 14px; }
+button.island-crossed { cursor: pointer; }
+button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, var(--white)) 80%, var(--island, var(--violet)) 20%); }
+.island-crossed svg { flex: none; width: 32px; height: 42px; }
+.island-crossed__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.island-crossed__text strong { font-size: 20px; color: var(--island, var(--violet)); }
+.island-crossed__text > span { font-size: 13.5px; font-weight: 600; color: var(--ink-70); }
+.island-crossed__go { flex: none; font-size: 13.5px; font-weight: 700; color: var(--island, var(--violet)); }

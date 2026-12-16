@@ -367,34 +367,33 @@ export function IslandsList({ path }: { path: PathView }) {
 
 /* ------------------------------------------------------------- the recap --- */
 
-/** The recap's card for a talk that crossed an island, or finished a lap. */
 /** What a crossing is called: the island crossed, or a lap of Andaman. */
 export function crossingTitle(crossing: IslandCrossing): string {
   return crossing.lap !== undefined ? "Lap complete!" : "Island crossed!";
 }
 
+/** The recap's word that its talk crossed an island, or finished a lap: a
+ * pill in its band, beside "Step complete!", so the tiles keep their room.
+ * With `onOpen`, it opens the map. */
 export function IslandCrossedCard({ crossing, onOpen }: { crossing: IslandCrossing; onOpen?: () => void }) {
   const look = lookOf(crossing.island, crossing.name);
   const lap = crossing.lap;
+  const Pill = onOpen ? "button" : "div";
   return (
-    <section
+    <Pill
       className="island-crossed"
       data-testid="island-crossed"
       style={{ "--island": look.color, "--island-tile": look.tile } as CSSProperties}
+      onClick={onOpen}
     >
       <svg viewBox={`${look.land[0] - 8} ${look.land[1] - 8} ${look.land[2] - look.land[0] + 16} ${look.land[3] - look.land[1] + 16}`} aria-hidden="true">
         <path d={look.shore} fill={look.tile} stroke={look.color} strokeWidth={10} />
       </svg>
-      <div className="island-crossed__text">
-        <p className="eyebrow">{lap !== undefined ? `${crossing.name} · Lap ${lap}` : crossing.name}</p>
-        <h2 className="display">{crossingTitle(crossing)}</h2>
-        <p>{islandStatsLine(crossing)}</p>
-      </div>
-      {onOpen && (
-        <button className="btn btn--quiet" onClick={onOpen}>
-          See the map
-        </button>
-      )}
-    </section>
+      <span className="island-crossed__text">
+        <strong className="display">{crossingTitle(crossing)}</strong>
+        <span>{lap !== undefined ? `${crossing.name} · Lap ${lap}` : crossing.name}</span>
+      </span>
+      {onOpen && <span className="island-crossed__go">See the map</span>}
+    </Pill>
   );
 }

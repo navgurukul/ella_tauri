@@ -2054,6 +2054,46 @@ describe("Ella levels", () => {
     });
   });
 
+  it("tells a learner whose role play crossed an island in a toast, its recap's band having no room", async () => {
+    // The preview keeps no goal for a chore: its recap is Bippo's as the
+    // laptop's would be.
+    const complete = bridge.completeSession.bind(bridge);
+    const ended = vi.spyOn(bridge, "completeSession").mockImplementation(async (sessionId) => ({
+      ...(await complete(sessionId)),
+      chore: {
+        chore_id: "market-cloth-price",
+        character_id: "stall-owner",
+        unit: "Rs",
+        direction: "down",
+        target: 400,
+        figure: 380,
+        agreed: true,
+        met: true,
+        times_met: 1,
+        last_line: "Okay, okay. Rs 380, final!",
+      },
+    }));
+    try {
+      await withCrossing(SRI_LANKA, async (asked) => {
+        await openTalkPartners("Aarav", "14");
+        fireEvent.click(screen.getByRole("button", { name: /talk a stall price down/i }));
+        await screen.findByText("End talk");
+        await typeAnswers(3);
+        fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+        const toast = await screen.findByTestId("island-crossed-toast");
+        expect(asked).toHaveBeenCalledTimes(1);
+        expect(document.querySelector(".recap-band--role")).toBeInTheDocument();
+        expect(screen.queryByTestId("island-crossed")).not.toBeInTheDocument();
+        expect(toast).toHaveTextContent("Island crossed!");
+
+        fireEvent.click(within(toast).getByRole("button", { name: "Dismiss" }));
+        expect(screen.queryByTestId("island-crossed-toast")).not.toBeInTheDocument();
+      });
+    } finally {
+      ended.mockRestore();
+    }
+  });
+
   it("tells a learner whose placement chat crossed an island, which has no recap to say so", async () => {
     await withCrossing({ ...SRI_LANKA, island: 16, name: "Andaman", lap: 2 }, async (asked) => {
       await reachPlacement("Riya");

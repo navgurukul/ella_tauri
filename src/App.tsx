@@ -10,7 +10,7 @@ import { PlacementTalk } from "./components/PlacementTalk";
 import { ProfileScreen } from "./components/ProfileScreen";
 import { SetupScreen } from "./components/SetupScreen";
 import { Sidebar, type NavKey } from "./components/Sidebar";
-import { SummaryScreen } from "./components/SummaryScreen";
+import { SummaryScreen, recapShowsCrossing } from "./components/SummaryScreen";
 import { TalkScreen } from "./components/TalkScreen";
 import { TopicsScreen } from "./components/TopicsScreen";
 import { ageBand, analytics, learnerTraits, levelCode, osOf } from "./lib/analytics";
@@ -129,12 +129,17 @@ export default function App() {
   // lands, and a step or level it finished is still celebrated (`movedOn`).
   const [assessing, setAssessing] = useState<Assessing | null>(null);
   const [movedOn, setMovedOn] = useState<Assessment | null>(null);
-  /** The island a finished talk crossed: on its recap's card while that is
-   * up, else in a toast wherever the learner is (`seen` once either shows
+  /** The island a finished talk crossed: in its recap's band while that is
+   * up (a talk's, not a role's), else in a toast wherever the learner is (`seen` once either shows
    * it), as a step or level finished late is (`movedOn`). */
   const [crossed, setCrossed] = useState<{ sessionId: string; crossing: IslandCrossing; seen: boolean } | null>(null);
-  // The crossing's own recap is up: its card shows it, and no toast need.
-  const crossingOnRecap = crossed !== null && screen === "summary" && summary?.session_id === crossed.sessionId;
+  // The crossing's own recap is up, and shows it in its band: no toast need.
+  // A role's recap has no room for it, so the toast says it there too.
+  const crossingOnRecap =
+    crossed !== null &&
+    screen === "summary" &&
+    summary?.session_id === crossed.sessionId &&
+    recapShowsCrossing(summary);
   useEffect(() => {
     if (crossingOnRecap) setCrossed((current) => (current && !current.seen ? { ...current, seen: true } : current));
   }, [crossingOnRecap]);
