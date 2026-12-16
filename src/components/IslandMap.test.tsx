@@ -105,18 +105,47 @@ describe("the island map on screen", () => {
   it("offers Ella's lesson once it is ready, and a talk until then", () => {
     const onLesson = vi.fn();
     const onTalk = vi.fn();
-    const props = { busy: false, onLesson, onTalk, onWord: vi.fn(), wordToday: true };
+    const props = { busy: false, onLesson, onTalk, onWord: vi.fn(), wordToday: true, onNews: vi.fn(), newsToday: false };
     const { rerender } = render(<IslandMapScreen path={path()} {...props} />);
     expect(screen.getByText("1 more talk")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Start talking" }));
     expect(onTalk).toHaveBeenCalled();
-    // The Word of the day still to play moves its goal.
-    expect(screen.getByRole("button", { name: "Word of the day" })).toBeTruthy();
+    // Today's word, still to play, moves its goal.
+    expect(screen.getByText("Word builder", { selector: ":not(button)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Word builder" })).toBeTruthy();
 
     rerender(<IslandMapScreen path={path({ ready: true, part: 2 })} {...props} />);
     expect(screen.getByText("Lesson ready")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Start the lesson" }));
     expect(onLesson).toHaveBeenCalled();
+  });
+
+  it("leads a News talk goal to today's story while Home offers it, as Mobile's goals sheet", () => {
+    const onNews = vi.fn();
+    const news = path({
+      goals: [
+        { kind: "words", have: 4, need: 10 },
+        { kind: "news", have: 0, need: 1 },
+      ],
+    });
+    const props = { busy: false, onLesson: vi.fn(), onTalk: vi.fn(), onWord: vi.fn(), wordToday: true, onNews };
+    const { rerender } = render(<IslandMapScreen path={news} {...props} newsToday={true} />);
+    expect(screen.getByText("News talk", { selector: ":not(button)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "News talk" }));
+    expect(onNews).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Word builder" })).toBeNull();
+
+    // No story today, or the goal met: no way to it.
+    rerender(<IslandMapScreen path={news} {...props} newsToday={false} />);
+    expect(screen.queryByRole("button", { name: "News talk" })).toBeNull();
+    const met = path({
+      goals: [
+        { kind: "words", have: 4, need: 10 },
+        { kind: "news", have: 1, need: 1 },
+      ],
+    });
+    rerender(<IslandMapScreen path={met} {...props} newsToday={true} />);
+    expect(screen.queryByRole("button", { name: "News talk" })).toBeNull();
   });
 
   it("lists every island, those crossed with what they took", () => {
@@ -126,7 +155,18 @@ describe("the island map on screen", () => {
         index === 0 ? { ...island, crossed: { talks: 6, lessons: 4, words: 12, minutes: 9 } } : island,
       ),
     });
-    render(<IslandMapScreen path={crossed} busy={false} onLesson={vi.fn()} onTalk={vi.fn()} onWord={vi.fn()} wordToday={false} />);
+    render(
+      <IslandMapScreen
+        path={crossed}
+        busy={false}
+        onLesson={vi.fn()}
+        onTalk={vi.fn()}
+        onWord={vi.fn()}
+        wordToday={false}
+        onNews={vi.fn()}
+        newsToday={false}
+      />,
+    );
     expect(screen.getByRole("heading", { name: "Maldives" })).toBeTruthy();
     expect(screen.getByText("Crossed · 6 talks · 4 lessons · 12 words · 9 min")).toBeTruthy();
     expect(screen.getByText("You are here")).toBeTruthy();

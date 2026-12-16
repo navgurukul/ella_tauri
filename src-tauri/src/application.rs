@@ -596,7 +596,7 @@ impl AppService {
             return Ok(None);
         };
         let talks = self.database.talks_since(here.entered_seq, islands::finished_only(index))?;
-        Ok(islands::path(&rows, yours, &talks, self.lesson_now_on_map()?, self.islands_offered()))
+        Ok(islands::path(&rows, yours, &talks, self.lesson_now_on_map()?, self.islands_offered()?))
     }
 
     /// Where the learner is with Ella's lessons, as Home shows it: a lesson
@@ -613,10 +613,13 @@ impl AppService {
         })
     }
 
-    /// What the islands' goals can ask of the learner. News talk is not on
-    /// this build, so Word of the day stands in for it.
-    fn islands_offered(&self) -> islands::Offered {
-        islands::Offered { news: false }
+    /// What the islands' goals can ask of the learner: News talk where it
+    /// opens for them (from A2, `news::opens_for`, as Home's card and
+    /// `start_news` ask), as Mobile's `canStart`; otherwise Word builder
+    /// stands in.
+    fn islands_offered(&self) -> EllaResult<islands::Offered> {
+        let (position, _) = self.placement()?;
+        Ok(islands::Offered { news: news::opens_for(&position.level) })
     }
 
     /// Crosses the island the learner is on, should the talk `session_id`
@@ -646,7 +649,7 @@ impl AppService {
             return Ok(());
         };
         let talks = self.database.talks_since(here.entered_seq, islands::finished_only(index))?;
-        let offered = self.islands_offered();
+        let offered = self.islands_offered()?;
         // The words take reading every answer, so only for a talk that could be the one.
         if !islands::walked_and_talked(&rows, &talks, offered) {
             return Ok(());
@@ -6515,7 +6518,7 @@ mod curriculum_flow_tests {
         }
         let yours = vocab::yours_count(&service.database.spoken_turns().unwrap(), "Asha");
         assert!(yours >= 10, "{yours} words of their own");
-        // A Word of the day, answered in: the island's other goal.
+        // A Word builder talk, answered in: the island's other goal.
         let word = service.start_word().unwrap();
         service.send_text_turn(&word.id, "I do not know it").unwrap();
         service.complete_session(&word.id).unwrap();
@@ -6549,6 +6552,16 @@ mod curriculum_flow_tests {
         assert_eq!(next.islands[0].crossed.as_ref(), Some(&crossed.stats));
         assert_eq!(next.goals[1], islands::GoalView { kind: "word".into(), have: 0, need: 2 }, "talks count afresh");
         assert_eq!(next.goals[0].have, yours, "words still count from every talk");
+    }
+
+    #[test]
+    fn an_island_asks_for_news_talk_from_a2_where_it_opens_and_word_builder_below() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        place_at(&service, "A1", 1);
+        assert_eq!(service.islands_offered().unwrap(), islands::Offered { news: false });
+        place_at(&service, "A2", 1);
+        assert_eq!(service.islands_offered().unwrap(), islands::Offered { news: true });
     }
 
     #[test]

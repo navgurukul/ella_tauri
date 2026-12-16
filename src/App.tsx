@@ -972,6 +972,8 @@ export default function App() {
             onTalk={() => throughEllaFirst(topicLabel(null), () => void handleStartTopic(null))}
             onWord={() => void handleWord()}
             wordToday={Boolean(snapshot.word)}
+            onNews={() => void handleNews()}
+            newsToday={Boolean(snapshot.news)}
           />
         )}
         {screen === "topics" && (

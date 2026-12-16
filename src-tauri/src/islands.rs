@@ -7,7 +7,7 @@
 //!   (`crate::lesson`): a lesson taken since they stepped on clears a stop.
 //! - Each island has goals besides: words made the learner's own, counted
 //!   over every talk they have had (`crate::vocab`), and talks of its mode,
-//!   Word of the day or News talk, since they stepped on.
+//!   Word builder or News talk, since they stepped on.
 //! - It is crossed once the path is walked and every goal met, by the talk
 //!   whose end made it so. The next island is stepped onto at once.
 //! - The last island, Andaman, repeats: each lap is its path again, with ten
@@ -220,8 +220,8 @@ pub struct LessonNow {
     pub talks_left: Option<u32>,
 }
 
-/// What a learner can move today: whether News talk is open to them. Word of
-/// the day always is on the laptop, so it stands in where News is not.
+/// What a learner can move today: whether News talk is open to them. Word
+/// builder always is on the laptop, so it stands in where News is not.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Offered {
     pub news: bool,
@@ -370,8 +370,8 @@ fn goals_of(island: &Island, yours: u32, talks: &[KindTalks], here: &IslandRow, 
 }
 
 /// The mode of an island's other goal for this learner: one they can move
-/// today. News talk where it is open to them; otherwise Word of the day
-/// stands in, for as many talks.
+/// today. News talk where it is open to them; otherwise Word builder stands
+/// in, for as many talks.
 fn goal_mode(island: &Island, offered: Offered) -> Mode {
     match island.mode {
         Mode::News if offered.news => Mode::News,
@@ -523,7 +523,7 @@ mod tests {
     }
 
     #[test]
-    fn an_island_s_other_goal_is_news_talk_where_it_is_open_and_word_of_the_day_otherwise() {
+    fn an_island_s_other_goal_is_news_talk_where_it_is_open_and_word_builder_otherwise() {
         let rows = [row(0, true), row(1, true), row(2, false)];
         let had = talks(&[("news", 1, 0, 0), ("word", 2, 0, 0)]);
         let goal = |news| path(&rows, 50, &had, WAITING, Offered { news }).unwrap().goals[1].clone();

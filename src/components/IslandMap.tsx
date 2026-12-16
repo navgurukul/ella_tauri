@@ -33,7 +33,7 @@ export function goalLabel(kind: string): string {
     case "words":
       return "Your words";
     case "word":
-      return "Word of the day";
+      return "Word builder";
     case "news":
       return "News talk";
     default:
@@ -116,6 +116,8 @@ export function IslandMapScreen({
   onTalk,
   onWord,
   wordToday,
+  onNews,
+  newsToday,
 }: {
   path: PathView;
   busy: boolean;
@@ -123,12 +125,18 @@ export function IslandMapScreen({
   onLesson: () => void;
   /** Today's talk. */
   onTalk: () => void;
-  /** Word of the day, while there is one to play today. */
+  /** Word builder, while today's word is still to play. */
   onWord: () => void;
   wordToday: boolean;
+  /** News talk, while Home offers today's story. */
+  onNews: () => void;
+  newsToday: boolean;
 }) {
   const { name, stops, look } = islandHere(path);
   const goalsMet = path.goals.every((goal) => goal.have >= goal.need);
+  // As Mobile's goals sheet: a goal that counts the day's talks leads
+  // straight to that talk while Home still offers it.
+  const owed = (kind: string) => !goalsMet && path.goals.some((goal) => goal.kind === kind && goal.have < goal.need);
   return (
     <div className="screen screen--scroll screen--islands" data-screen="islands">
       <header className="islands-head">
@@ -167,9 +175,14 @@ export function IslandMapScreen({
                 >
                   {path.ready ? "Start the lesson" : "Start talking"}
                 </button>
-                {wordToday && !goalsMet && path.goals.some((goal) => goal.kind === "word" && goal.have < goal.need) && (
+                {wordToday && owed("word") && (
                   <button className="btn btn--quiet" disabled={busy} onClick={onWord}>
-                    Word of the day
+                    Word builder
+                  </button>
+                )}
+                {newsToday && owed("news") && (
+                  <button className="btn btn--quiet" disabled={busy} onClick={onNews}>
+                    News talk
                   </button>
                 )}
               </div>
