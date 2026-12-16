@@ -2,7 +2,9 @@ import { useMemo, type CSSProperties } from "react";
 import { paintLand, paintTrail, tideOf } from "../lib/islandArt/scenery";
 import { LOOKS, MAP, SHADOW, Trail, lookOf, shoreOf, type IslandLook } from "../lib/islandLook";
 import type { GoalView, IslandCrossing, IslandStats, PathView } from "../types";
+import { DEFAULT_AVATAR, type Avatar } from "../lib/avatar";
 import { IslandArt } from "./IslandArt";
+import { IslandGoStop, goLabel, tagOffset, type MyStopState } from "./IslandStop";
 
 /**
  * The island map, ported from Ella Mobile (`island_map.dart`,
@@ -76,17 +78,6 @@ function islandHere(path: PathView): { name: string; stops: number; look: Island
   return { name, stops: here?.stops ?? 0, look: lookOf(path.island, name) };
 }
 
-/** What the learner's stop says: how far to Ella's lesson, or what is left. */
-function stopTag(path: PathView, state: StopState): string | null {
-  if (state === "ready") return "Lesson ready";
-  if (state === "waiting") return "Finish the goals";
-  // With no count sent there is nothing to count down: `part` 0 alone would
-  // read as two talks to go.
-  if (state !== "current" || path.talks_left === undefined) return null;
-  const left = path.talks_left;
-  return `${left} more ${left === 1 ? "talk" : "talks"}`;
-}
-
 /* ------------------------------------------------------------ Home strip --- */
 
 /** Home's island card: where the learner is, and the way to the map. */
@@ -127,6 +118,7 @@ export function IslandMapScreen({
   wordToday,
   onNews,
   newsToday,
+  avatar = DEFAULT_AVATAR,
 }: {
   path: PathView;
   busy: boolean;
@@ -140,6 +132,8 @@ export function IslandMapScreen({
   /** News talk, while Home offers today's story. */
   onNews: () => void;
   newsToday: boolean;
+  /** The learner's avatar, in their button on their stop. */
+  avatar?: Avatar;
 }) {
   const { name, stops, look } = islandHere(path);
   const goalsMet = path.goals.every((goal) => goal.have >= goal.need);
@@ -164,7 +158,14 @@ export function IslandMapScreen({
       </header>
 
       <div className="islands-grid">
-        <IslandDrawing path={path} look={look} stops={stops} />
+        <IslandDrawing
+          path={path}
+          look={look}
+          stops={stops}
+          avatar={avatar}
+          busy={busy}
+          onGo={path.ready ? onLesson : onTalk}
+        />
 
         <div className="islands-side">
           <section className="card island-panel">
@@ -208,7 +209,22 @@ export function IslandMapScreen({
 
 /** One island drawn as Mobile's map draws it: its sea, its shore, its land,
  * the trail across it and the stops along the trail. */
-function IslandDrawing({ path, look, stops }: { path: PathView; look: IslandLook; stops: number }) {
+function IslandDrawing({
+  path,
+  look,
+  stops,
+  avatar,
+  busy,
+  onGo,
+}: {
+  path: PathView;
+  look: IslandLook;
+  stops: number;
+  avatar: Avatar;
+  busy: boolean;
+  /** What the learner's stop starts: a talk, or Ella's lesson once ready. */
+  onGo: () => void;
+}) {
   const trail = useMemo(() => new Trail(look), [look]);
   const shore = shoreOf(look.name);
   const seats = useMemo(() => trail.seats(look, stops), [trail, look, stops]);
@@ -247,11 +263,28 @@ function IslandDrawing({ path, look, stops }: { path: PathView; look: IslandLook
         <path d={look.shore} fill={look.tile} />
         <IslandArt marks={land.over} />
         <IslandArt marks={stones} />
-        {points.map(([x, y], k) =>
-          states[k] === "ahead" || states[k] === "cleared" ? null : (
-            <Stop key={k} x={x} y={y} state={states[k]} part={path.part} look={look} tag={stopTag(path, states[k])} />
-          ),
-        )}
+        {/* The stops ahead and those cleared are drawn with the trail; the
+            learner's own is their button, or Ella once her lesson is ready. */}
+        {points.map((at, k) => {
+          const state = states[k];
+          if (state === "ahead" || state === "cleared") return null;
+          const { tag, label } = goLabel(state as MyStopState, path.talks_left);
+          return (
+            <IslandGoStop
+              key={k}
+              at={at}
+              state={state as MyStopState}
+              share={path.part / TALKS_A_STOP}
+              look={look}
+              avatar={avatar}
+              tag={tag}
+              tagAt={tagOffset(look, points, k, state)}
+              label={label}
+              busy={busy}
+              onGo={onGo}
+            />
+          );
+        })}
       </svg>
     </figure>
   );
@@ -267,82 +300,6 @@ export function litTo(path: PathView, seats: number[], length: number, stops: nu
   if (done === 0 && path.part === 0) return -1;
   const from = done > 0 ? seats[done - 1] : 0;
   return from + ((seats[done] - from) * path.part) / 3;
-}
-
-function Stop({
-  x,
-  y,
-  state,
-  part,
-  look,
-  tag,
-}: {
-  x: number;
-  y: number;
-  state: StopState;
-  part: number;
-  look: IslandLook;
-  tag: string | null;
-}) {
-  const mine = state === "current" || state === "ready" || state === "waiting";
-  const r = (mine ? MAP.go : MAP.stop) / 2;
-  const ring = state === "waiting" || state === "ready" ? 1 : Math.min(1, part / TALKS_A_STOP);
-  const around = 2 * Math.PI * (r + 4);
-  // Tags sit on whichever side has more room.
-  const right = x < MAP.middle;
-  return (
-    <g className={`island-stop is-${state}`} data-state={state}>
-      {mine && (
-        <>
-          <circle cx={x} cy={y} r={r + 4} className="island-stop__track" />
-          {/* A ring of no length would still draw its round end as a dot. */}
-          {ring > 0 && (
-            <circle
-              cx={x}
-              cy={y}
-              r={r + 4}
-              className="island-stop__ring"
-              stroke={MAP.ella}
-              strokeDasharray={`${around * ring} ${around}`}
-              transform={`rotate(-90 ${x} ${y})`}
-            />
-          )}
-        </>
-      )}
-      <circle
-        cx={x}
-        cy={y}
-        r={r}
-        fill={state === "cleared" ? look.color : state === "ready" ? MAP.ella : "#ffffff"}
-        stroke={state === "ahead" ? look.ray : state === "cleared" ? look.deep : MAP.ella}
-        strokeWidth={3}
-      />
-      {state === "cleared" || state === "waiting" ? (
-        <path
-          d={`M${x - 9} ${y} l6 6 l12 -12`}
-          className="island-stop__tick"
-          stroke={state === "cleared" ? "#ffffff" : MAP.ella}
-        />
-      ) : state === "ready" ? (
-        <text x={x} y={y + 6} className="island-stop__ella">
-          Ella
-        </text>
-      ) : state === "current" ? (
-        <circle cx={x} cy={y} r={8} fill={MAP.ella} />
-      ) : null}
-      {tag && (
-        <text
-          x={right ? x + r + 14 : x - r - 14}
-          y={y + 5}
-          className="island-stop__tag"
-          textAnchor={right ? "start" : "end"}
-          fill={look.deep}
-        >
-          {tag}
-        </text>
-      )}
-    </g>
-  );
 }
 
 function GoalRow({ goal, hint }: { goal: GoalView; hint?: string }) {

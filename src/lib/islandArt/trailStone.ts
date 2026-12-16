@@ -284,6 +284,74 @@ export const StopButton = {
     return Math.hypot(x, y - down) < StopButton.stoneClear + margin;
   },
 
+  /** How high Ella's hops lift her, a share of 1 in `ellaBounce`, and her
+   * first and highest hop, in shares of it (`IslandStopButton.lift`,
+   * `peak`). */
+  lift: 40,
+  peak: 0.28,
+
+  /** How far the button's face and lip reach in `state`: a circle, swept
+   * down by its lip; or, for Ella, a circle round her body's middle that
+   * holds her ears too. */
+  reach(state: StopState): [number, number] {
+    return state === "ready" ? [0.64 * StopButton.ella, 0] : StopButton.footprint(state);
+  },
+
+  /** How far above its stop what is on it in `state` goes as it moves: the
+   * top of Ella's highest hop. Buttons stay put. */
+  rise(state: StopState): number {
+    return state === "ready" ? StopButton.peak * StopButton.lift : 0;
+  },
+
+  /** Whether the button in `state` at `at` reaches into `rect` (left, top,
+   * right, bottom), or within `margin` of it, Ella's hops and all. */
+  hits(state: StopState, [x, y]: Point, [left, top, right, bottom]: [number, number, number, number], margin = 0): boolean {
+    const [radius, lip] = StopButton.reach(state);
+    const across = Math.max(0, Math.max(left - x, x - right));
+    const down = Math.max(0, Math.max(top - (y + lip), y - StopButton.rise(state) - bottom));
+    const far = radius + margin;
+    return across * across + down * down < far * far;
+  },
+
+  /** About how big the tag on the learner's stop is, for its words: "Start
+   * the lesson", "Start talking", "2 more talks". */
+  tagSize(state: StopState): [number, number] {
+    return [state === "ready" ? 108 : state === "waiting" ? 92 : 90, 24];
+  },
+
+  /** `offset`, from a stop to the middle of its tag `size` big, moved as far
+   * as it takes the tag to keep 4 clear of the stop's button in `state`,
+   * Ella's hops and all: straight out from the stop, or, where that would
+   * take the tag's middle past `left` or `right` (the map's edges, from the
+   * stop), straight up or down (`StopButton.clearTag`). */
+  clearTag(
+    offset: Point,
+    state: StopState,
+    [width, height]: [number, number],
+    left = -Infinity,
+    right = Infinity,
+  ): Point {
+    const length = Math.hypot(offset[0], offset[1]);
+    if (length === 0) return offset;
+    const push = (from: Point, step: Point): Point => {
+      let at = from;
+      for (let i = 0; i < 80; i++) {
+        const box: [number, number, number, number] = [
+          at[0] - width / 2,
+          at[1] - height / 2,
+          at[0] + width / 2,
+          at[1] + height / 2,
+        ];
+        if (!StopButton.hits(state, [0, 0], box, 4)) break;
+        at = [at[0] + step[0], at[1] + step[1]];
+      }
+      return at;
+    };
+    const out = push(offset, [offset[0] / length, offset[1] / length]);
+    if (out[0] >= left && out[0] <= right) return out;
+    return push([Math.min(Math.max(offset[0], left), right), offset[1]], [0, offset[1] < 0 ? -1 : 1]);
+  },
+
   /** The tick, from the button's middle. */
   tick: new ArtPath().moveTo(-11.5, 0.5).lineTo(-3.5, 8.5).lineTo(12, -7.5),
 

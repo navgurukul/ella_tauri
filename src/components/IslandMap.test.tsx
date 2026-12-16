@@ -126,7 +126,8 @@ describe("the island map on screen", () => {
     expect(screen.getByRole("button", { name: "Word builder" })).toBeTruthy();
 
     rerender(<IslandMapScreen path={path({ ready: true, part: 2, talks_left: undefined })} {...props} />);
-    expect(screen.getByText("Lesson ready")).toBeTruthy();
+    // Ella stands on the stop, and its tag says what she has ready.
+    expect(screen.getByText("Start the lesson", { selector: ".island-tag__pill" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Start the lesson" }));
     expect(onLesson).toHaveBeenCalled();
   });

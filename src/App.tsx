@@ -1002,6 +1002,7 @@ export default function App() {
             wordToday={Boolean(snapshot.word)}
             onNews={() => void handleNews()}
             newsToday={Boolean(snapshot.news)}
+            avatar={avatar}
           />
         )}
         {screen === "topics" && (
