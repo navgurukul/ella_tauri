@@ -1966,6 +1966,109 @@ describe("Ella levels", () => {
     }
   });
 
+  /** Sri Lanka, crossed by the talk asked about: as `islandCrossing` gives it. */
+  const SRI_LANKA = { island: 0, name: "Sri Lanka", talks: 12, lessons: 6, words: 140, minutes: 55 };
+
+  /** The bridge says every talk asked about crossed `crossing`, for `body`. */
+  async function withCrossing(
+    crossing: typeof SRI_LANKA & { lap?: number },
+    body: (asked: ReturnType<typeof vi.fn>) => Promise<void>,
+  ) {
+    const asked = vi.fn(async () => crossing);
+    (bridge as EllaBridge).islandCrossing = asked;
+    try {
+      await body(asked);
+    } finally {
+      delete (bridge as EllaBridge).islandCrossing;
+    }
+  }
+
+  it("tells a learner who left the recap before their island was crossed, once, wherever they are", async () => {
+    let answer: ((assessment: Assessment) => void) | undefined;
+    const assess = vi.spyOn(bridge, "assessSession").mockImplementation(
+      () => new Promise<Assessment>((resolve) => (answer = resolve)),
+    );
+    try {
+      await withCrossing(SRI_LANKA, async (asked) => {
+        await onboard("Tara");
+        fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+        await screen.findByText("End talk");
+        await typeAnswers(3);
+        fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+        expect(await screen.findAllByRole("status", { name: "Ella is looking back over your talk…" })).not.toHaveLength(0);
+        fireEvent.click(screen.getByRole("button", { name: "Done" }));
+        await screen.findByText("Namaste, Tara!");
+        expect(asked).not.toHaveBeenCalled();
+
+        const sessionId = assess.mock.calls[0][0];
+        act(() =>
+          answer?.({
+            session_id: sessionId,
+            kind: "talk",
+            standing: {
+              level_number: 3,
+              level_count: 6,
+              level_name: "Finding My Voice",
+              step: 1,
+              step_count: 5,
+              step_title: "Step 1",
+              percent: 20,
+              placed: true,
+            },
+            skills: [],
+            scored: true,
+          }),
+        );
+        const toast = await screen.findByTestId("island-crossed-toast");
+        expect(asked).toHaveBeenCalledWith(sessionId);
+        expect(toast).toHaveTextContent("Island crossed!");
+        expect(toast).toHaveTextContent("Sri Lanka");
+        // No map to open without a path.
+        expect(within(toast).queryByRole("button", { name: "See the map" })).not.toBeInTheDocument();
+
+        fireEvent.click(within(toast).getByRole("button", { name: "Dismiss" }));
+        expect(screen.queryByTestId("island-crossed-toast")).not.toBeInTheDocument();
+        expect(screen.getByText("Namaste, Tara!")).toBeInTheDocument();
+      });
+    } finally {
+      assess.mockRestore();
+    }
+  });
+
+  it("shows a crossing that comes while its recap is up on the recap's card, and in no toast", async () => {
+    await withCrossing(SRI_LANKA, async (asked) => {
+      await onboard("Tara");
+      fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+      await screen.findByText("End talk");
+      await typeAnswers(3);
+      fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+      const card = await screen.findByTestId("island-crossed");
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(card).toHaveTextContent("Island crossed!");
+      expect(screen.queryByTestId("island-crossed-toast")).not.toBeInTheDocument();
+
+      // Seen on the card, it does not follow the learner home.
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await screen.findByText("Namaste, Tara!");
+      expect(screen.queryByTestId("island-crossed-toast")).not.toBeInTheDocument();
+    });
+  });
+
+  it("tells a learner whose placement chat crossed an island, which has no recap to say so", async () => {
+    await withCrossing({ ...SRI_LANKA, island: 16, name: "Andaman", lap: 2 }, async (asked) => {
+      await reachPlacement("Riya");
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await screen.findByText("Namaste, Riya!");
+      fireEvent.click(screen.getByRole("button", { name: /my level: finding my voice/i }));
+      fireEvent.click(await screen.findByRole("button", { name: "Not sure? Find my level" }));
+      await typeAnswers(5);
+      const toast = await screen.findByTestId("island-crossed-toast");
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(toast).toHaveTextContent("Lap complete!");
+      expect(toast).toHaveTextContent("Andaman · Lap 2");
+    });
+  });
+
   it("shows a placement picked up again from Home as one, and places nobody when it is ended early", async () => {
     await saveLearner("Isha", 13);
     const open = await bridge.startPlacement();

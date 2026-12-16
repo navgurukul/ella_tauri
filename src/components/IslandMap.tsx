@@ -368,6 +368,11 @@ export function IslandsList({ path }: { path: PathView }) {
 /* ------------------------------------------------------------- the recap --- */
 
 /** The recap's card for a talk that crossed an island, or finished a lap. */
+/** What a crossing is called: the island crossed, or a lap of Andaman. */
+export function crossingTitle(crossing: IslandCrossing): string {
+  return crossing.lap !== undefined ? "Lap complete!" : "Island crossed!";
+}
+
 export function IslandCrossedCard({ crossing, onOpen }: { crossing: IslandCrossing; onOpen?: () => void }) {
   const look = lookOf(crossing.island, crossing.name);
   const lap = crossing.lap;
@@ -382,7 +387,7 @@ export function IslandCrossedCard({ crossing, onOpen }: { crossing: IslandCrossi
       </svg>
       <div className="island-crossed__text">
         <p className="eyebrow">{lap !== undefined ? `${crossing.name} · Lap ${lap}` : crossing.name}</p>
-        <h2 className="display">{lap !== undefined ? "Lap complete!" : "Island crossed!"}</h2>
+        <h2 className="display">{crossingTitle(crossing)}</h2>
         <p>{islandStatsLine(crossing)}</p>
       </div>
       {onOpen && (

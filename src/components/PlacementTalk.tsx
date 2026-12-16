@@ -50,9 +50,10 @@ export function PlacementTalk({
   greetName: string;
   recheck?: boolean;
   startImmediately?: boolean;
-  /** The level has been read and kept. Told even when the learner skipped
-   * past the wait and this screen is gone, so the app can catch up. */
-  onRead: () => void;
+  /** The level has been read and kept, for the chat `sessionId`. Told even
+   * when the learner skipped past the wait and this screen is gone, so the
+   * app can catch up. */
+  onRead: (sessionId: string) => void;
   /** With the assessment once placed; with null when skipped. */
   onDone: (placed: Assessment | null) => void;
 }) {
@@ -102,7 +103,7 @@ export function PlacementTalk({
     if (!reading.current) {
       reading.current = bridge.assessSession(sessionId);
       reading.current.then(
-        () => read.current(),
+        () => read.current(sessionId),
         () => undefined,
       );
     }
