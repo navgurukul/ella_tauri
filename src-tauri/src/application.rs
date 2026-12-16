@@ -660,6 +660,9 @@ impl AppService {
         if self.database.island_crossing(session_id)?.is_some() {
             return Ok(());
         }
+        if !may_cross_island(&self.database.session(session_id)?) {
+            return Ok(());
+        }
         let rows = self.database.islands()?;
         // Before the map has been shown there is no island to cross.
         let Some((index, here)) = islands::here(&rows) else {
@@ -4035,6 +4038,23 @@ fn placement_assessment(
     })
 }
 
+/// Whether `session` may be the talk that crosses an island, as Ella Mobile
+/// asks (`spoke && !support && recheck === null`): the learner said
+/// something, Ella never turned it to support, and it is not the level check.
+/// A first placement chat may; the check, which only moves a learner already
+/// placed, may not.
+fn may_cross_island(session: &Session) -> bool {
+    let spoke = session.messages.iter().any(|message| message.speaker == Speaker::Learner);
+    let said: Vec<&str> = session
+        .messages
+        .iter()
+        .filter(|message| message.speaker == Speaker::Ella)
+        .map(|message| message.content.as_str())
+        .collect();
+    let recheck = session.topic_id == PLACEMENT_TOPIC_ID && session.topic_label == RECHECK_LABEL;
+    spoke && !safety::in_support(&said) && !recheck
+}
+
 fn first_name(name: &str) -> &str {
     name.split_whitespace().next().unwrap_or(name)
 }
@@ -6677,6 +6697,63 @@ mod curriculum_flow_tests {
         assert_eq!(crossed.name, "Sri Lanka");
         // Started again, nothing more is crossed.
         assert_eq!(service.bootstrap().unwrap().path.unwrap().island, 1);
+    }
+
+    #[test]
+    fn only_a_talk_the_learner_spoke_in_crosses_an_island() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        place_at(&service, "A1", 1);
+        walk_sri_lanka_to_its_last_lesson(&service);
+
+        let lesson = service.start_lesson().unwrap();
+        for _ in 1..=lesson_prompt::LESSON_GOODBYE_BY {
+            service.send_text_turn(&lesson.id, "I walked to school yesterday").unwrap();
+        }
+        // Scored, the island's every goal met, and not yet crossed.
+        service.assess_now(&lesson.id, &|_| {}).unwrap();
+        let silent = service.start_session("street-food").unwrap();
+        service.complete_session(&silent.id).unwrap();
+        service.cross_island_after(&silent.id);
+        assert!(service.database.island_crossing(&silent.id).unwrap().is_none(), "nothing said, nothing crossed");
+        assert_eq!(islands::here(&service.database.islands().unwrap()).unwrap().0, 0);
+
+        service.cross_island_after(&lesson.id);
+        assert_eq!(service.island_crossing(&lesson.id).unwrap().expect("crossed").name, "Sri Lanka");
+    }
+
+    #[test]
+    fn a_talk_turned_to_support_or_the_level_check_crosses_no_island() {
+        let message = |speaker, content: &str| Message {
+            id: Uuid::new_v4().to_string(),
+            speaker,
+            content: content.into(),
+            turn: 0,
+            created_at: now(),
+        };
+        let session = |topic_id: &str, topic_label: &str, messages| Session {
+            id: Uuid::new_v4().to_string(),
+            topic_id: topic_id.into(),
+            topic_label: topic_label.into(),
+            status: "complete".into(),
+            started_at: now(),
+            completed_at: None,
+            messages,
+            word: None,
+            news: None,
+        };
+        let spoken = || vec![message(Speaker::Ella, "Hello!"), message(Speaker::Learner, "I like cricket")];
+        assert!(may_cross_island(&session("street-food", "Street food", spoken())));
+        assert!(!may_cross_island(&session("street-food", "Street food", vec![message(Speaker::Ella, "Hello!")])));
+        let mut support = spoken();
+        support.push(message(Speaker::Ella, safety::CONCERN_LINE));
+        assert!(!may_cross_island(&session("street-food", "Street food", support)));
+        let mut adult = spoken();
+        adult.push(message(Speaker::Ella, safety::ADULT_CONCERN_LINE));
+        assert!(!may_cross_island(&session("street-food", "Street food", adult)));
+        // A first placement chat may cross; the level check may not.
+        assert!(may_cross_island(&session(PLACEMENT_TOPIC_ID, PLACEMENT_LABEL, spoken())));
+        assert!(!may_cross_island(&session(PLACEMENT_TOPIC_ID, RECHECK_LABEL, spoken())));
     }
 
     #[test]
