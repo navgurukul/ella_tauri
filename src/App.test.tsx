@@ -2109,6 +2109,41 @@ describe("Ella levels", () => {
     });
   });
 
+  it("goes Home when the map's path is gone on a re-read, rather than leaving the page blank", async () => {
+    await saveLearner("Asha", 14);
+    const PATH = {
+      island: 0,
+      islands: [{ name: "Sri Lanka", stops: 4 }],
+      walked: 1,
+      part: 1,
+      ready: false,
+      talks_left: 1,
+      goals: [{ kind: "words", have: 4, need: 10 }],
+      done: false,
+    };
+    let mapOn = true;
+    const read = bridge.bootstrap.bind(bridge);
+    // No story today, so Home looks again: each look reads the path anew.
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      return snapshot.learner ? { ...snapshot, news: null, path: mapOn ? PATH : null } : snapshot;
+    });
+    const looks = NEWS_LOOKS_MS.splice(0, NEWS_LOOKS_MS.length, 300, 600, 900);
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      fireEvent.click(screen.getByRole("button", { name: "Island map" }));
+      expect(screen.getByRole("heading", { name: "Sri Lanka" })).toBeInTheDocument();
+
+      mapOn = false;
+      expect(await screen.findByText("Namaste, Asha!", {}, { timeout: 3000 })).toBeInTheDocument();
+      expect(document.querySelector('[data-screen="islands"]')).toBeNull();
+    } finally {
+      NEWS_LOOKS_MS.splice(0, NEWS_LOOKS_MS.length, ...looks);
+      home.mockRestore();
+    }
+  });
+
   it("shows a placement picked up again from Home as one, and places nobody when it is ended early", async () => {
     await saveLearner("Isha", 13);
     const open = await bridge.startPlacement();

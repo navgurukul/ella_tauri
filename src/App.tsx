@@ -306,6 +306,13 @@ export default function App() {
     if (shown) void refreshSnapshot();
   }, [day, shown]);
 
+  // The map goes with its path, as when a re-read finds it switched off:
+  // Home then, rather than a blank page until another screen is picked.
+  const mapGone = screen === "islands" && snapshot !== null && !snapshot.path;
+  useEffect(() => {
+    if (mapGone) setScreen("home");
+  }, [mapGone]);
+
   // A word or news talk left open on an earlier day is closed when Home is
   // shown, or on Home as the day moves on, never on a snapshot read, which a
   // talk under way can cause: one open on screen is never closed under the
