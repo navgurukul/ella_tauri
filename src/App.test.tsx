@@ -1966,6 +1966,237 @@ describe("Ella levels", () => {
     }
   });
 
+  /** Sri Lanka, crossed by the talk asked about: as `islandCrossing` gives it. */
+  const SRI_LANKA = { island: 0, name: "Sri Lanka", talks: 12, lessons: 6, words: 140, minutes: 55 };
+
+  /** The bridge says every talk asked about crossed `crossing`, for `body`. */
+  async function withCrossing(
+    crossing: typeof SRI_LANKA & { lap?: number },
+    body: (asked: ReturnType<typeof vi.fn>) => Promise<void>,
+  ) {
+    const asked = vi.fn(async () => crossing);
+    (bridge as EllaBridge).islandCrossing = asked;
+    try {
+      await body(asked);
+    } finally {
+      delete (bridge as EllaBridge).islandCrossing;
+    }
+  }
+
+  it("tells a learner who left the recap before their island was crossed, once, wherever they are", async () => {
+    let answer: ((assessment: Assessment) => void) | undefined;
+    const assess = vi.spyOn(bridge, "assessSession").mockImplementation(
+      () => new Promise<Assessment>((resolve) => (answer = resolve)),
+    );
+    try {
+      await withCrossing(SRI_LANKA, async (asked) => {
+        await onboard("Tara");
+        fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+        await screen.findByText("End talk");
+        await typeAnswers(3);
+        fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+        expect(await screen.findAllByRole("status", { name: "Ella is looking back over your talk…" })).not.toHaveLength(0);
+        fireEvent.click(screen.getByRole("button", { name: "Done" }));
+        await screen.findByText("Namaste, Tara!");
+        expect(asked).not.toHaveBeenCalled();
+
+        const sessionId = assess.mock.calls[0][0];
+        act(() =>
+          answer?.({
+            session_id: sessionId,
+            kind: "talk",
+            standing: {
+              level_number: 3,
+              level_count: 6,
+              level_name: "Finding My Voice",
+              step: 1,
+              step_count: 5,
+              step_title: "Step 1",
+              percent: 20,
+              placed: true,
+            },
+            skills: [],
+            scored: true,
+          }),
+        );
+        const toast = await screen.findByTestId("island-crossed-toast");
+        expect(asked).toHaveBeenCalledWith(sessionId);
+        expect(toast).toHaveTextContent("Island crossed!");
+        expect(toast).toHaveTextContent("Sri Lanka");
+        // No map to open without a path.
+        expect(within(toast).queryByRole("button", { name: "See the map" })).not.toBeInTheDocument();
+
+        fireEvent.click(within(toast).getByRole("button", { name: "Dismiss" }));
+        expect(screen.queryByTestId("island-crossed-toast")).not.toBeInTheDocument();
+        expect(screen.getByText("Namaste, Tara!")).toBeInTheDocument();
+      });
+    } finally {
+      assess.mockRestore();
+    }
+  });
+
+  it("shows a step finished and an island crossed after the recap one over the other, each in its colours", async () => {
+    let answer: ((assessment: Assessment) => void) | undefined;
+    const assess = vi.spyOn(bridge, "assessSession").mockImplementation(
+      () => new Promise<Assessment>((resolve) => (answer = resolve)),
+    );
+    try {
+      await withCrossing(SRI_LANKA, async () => {
+        await onboard("Tara");
+        fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+        await screen.findByText("End talk");
+        await typeAnswers(3);
+        fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+        fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+        await screen.findByText("Namaste, Tara!");
+
+        act(() =>
+          answer?.({
+            session_id: assess.mock.calls[0][0],
+            kind: "talk",
+            advanced: "step",
+            standing: {
+              level_number: 3,
+              level_count: 6,
+              level_name: "Finding My Voice",
+              step: 2,
+              step_count: 5,
+              step_title: "Step 2",
+              percent: 20,
+              placed: true,
+            },
+            skills: [],
+            scored: true,
+          }),
+        );
+        const island = await screen.findByTestId("island-crossed-toast");
+        const step = screen.getByText("Step complete!").closest(".moved-on-toast") as HTMLElement;
+        // One stack holds the two, so neither lies over the other.
+        expect(island.parentElement).toHaveClass("moved-on-toasts");
+        expect(step.nextElementSibling).toBe(island);
+        // The tick, title and edge take these: unset, the tick is white on white.
+        for (const colour of ["--lv", "--lv-deep", "--lv-tint"]) {
+          expect(island.style.getPropertyValue(colour)).not.toBe("");
+        }
+
+        fireEvent.click(within(step).getByRole("button", { name: "Dismiss" }));
+        expect(screen.queryByText("Step complete!")).not.toBeInTheDocument();
+        expect(screen.getByTestId("island-crossed-toast")).toHaveTextContent("Island crossed!");
+      });
+    } finally {
+      assess.mockRestore();
+    }
+  });
+
+  it("shows a crossing that comes while its recap is up on the recap's card, and in no toast", async () => {
+    await withCrossing(SRI_LANKA, async (asked) => {
+      await onboard("Tara");
+      fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+      await screen.findByText("End talk");
+      await typeAnswers(3);
+      fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+      const card = await screen.findByTestId("island-crossed");
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(card).toHaveTextContent("Island crossed!");
+      expect(screen.queryByTestId("island-crossed-toast")).not.toBeInTheDocument();
+
+      // Seen on the card, it does not follow the learner home.
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await screen.findByText("Namaste, Tara!");
+      expect(screen.queryByTestId("island-crossed-toast")).not.toBeInTheDocument();
+    });
+  });
+
+  it("tells a learner whose role play crossed an island in a toast, its recap's band having no room", async () => {
+    // The preview keeps no goal for a chore: its recap is Bippo's as the
+    // laptop's would be.
+    const complete = bridge.completeSession.bind(bridge);
+    const ended = vi.spyOn(bridge, "completeSession").mockImplementation(async (sessionId) => ({
+      ...(await complete(sessionId)),
+      chore: {
+        chore_id: "market-cloth-price",
+        character_id: "stall-owner",
+        unit: "Rs",
+        direction: "down",
+        target: 400,
+        figure: 380,
+        agreed: true,
+        met: true,
+        times_met: 1,
+        last_line: "Okay, okay. Rs 380, final!",
+      },
+    }));
+    try {
+      await withCrossing(SRI_LANKA, async (asked) => {
+        await openTalkPartners("Aarav", "14");
+        fireEvent.click(screen.getByRole("button", { name: /talk a stall price down/i }));
+        await screen.findByText("End talk");
+        await typeAnswers(3);
+        fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+        const toast = await screen.findByTestId("island-crossed-toast");
+        expect(asked).toHaveBeenCalledTimes(1);
+        expect(document.querySelector(".recap-band--role")).toBeInTheDocument();
+        expect(screen.queryByTestId("island-crossed")).not.toBeInTheDocument();
+        expect(toast).toHaveTextContent("Island crossed!");
+
+        fireEvent.click(within(toast).getByRole("button", { name: "Dismiss" }));
+        expect(screen.queryByTestId("island-crossed-toast")).not.toBeInTheDocument();
+      });
+    } finally {
+      ended.mockRestore();
+    }
+  });
+
+  it("tells a learner whose placement chat crossed an island, which has no recap to say so", async () => {
+    await withCrossing({ ...SRI_LANKA, island: 16, name: "Andaman", lap: 2 }, async (asked) => {
+      await reachPlacement("Riya");
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await screen.findByText("Namaste, Riya!");
+      fireEvent.click(screen.getByRole("button", { name: /my level: finding my voice/i }));
+      fireEvent.click(await screen.findByRole("button", { name: "Not sure? Find my level" }));
+      await typeAnswers(5);
+      const toast = await screen.findByTestId("island-crossed-toast");
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(toast).toHaveTextContent("Lap complete!");
+      expect(toast).toHaveTextContent("Andaman · Lap 2");
+    });
+  });
+
+  it("goes Home when the map's path is gone on a re-read, rather than leaving the page blank", async () => {
+    await saveLearner("Asha", 14);
+    const PATH = {
+      island: 0,
+      islands: [{ name: "Sri Lanka", stops: 4 }],
+      walked: 1,
+      part: 1,
+      ready: false,
+      talks_left: 1,
+      goals: [{ kind: "words", have: 4, need: 10 }],
+      done: false,
+    };
+    let mapOn = true;
+    const read = bridge.bootstrap.bind(bridge);
+    // No story today, so Home looks again: each look reads the path anew.
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      return snapshot.learner ? { ...snapshot, news: null, path: mapOn ? PATH : null } : snapshot;
+    });
+    const looks = NEWS_LOOKS_MS.splice(0, NEWS_LOOKS_MS.length, 300, 600, 900);
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      fireEvent.click(screen.getByRole("button", { name: "Island map" }));
+      expect(screen.getByRole("heading", { name: "Sri Lanka" })).toBeInTheDocument();
+
+      mapOn = false;
+      expect(await screen.findByText("Namaste, Asha!", {}, { timeout: 3000 })).toBeInTheDocument();
+      expect(document.querySelector('[data-screen="islands"]')).toBeNull();
+    } finally {
+      NEWS_LOOKS_MS.splice(0, NEWS_LOOKS_MS.length, ...looks);
+      home.mockRestore();
+    }
+  });
+
   it("shows a placement picked up again from Home as one, and places nobody when it is ended early", async () => {
     await saveLearner("Isha", 13);
     const open = await bridge.startPlacement();

@@ -283,6 +283,11 @@ pub struct AppSnapshot {
     /// Home invites them to it, and every other talk waits for it.
     #[serde(default)]
     pub placement_recheck_due: bool,
+    /// Where the learner is on the island map (`crate::islands`). `None`
+    /// while the map is switched off, when signed out, and when it cannot be
+    /// worked out: the map is an extra, and Home loads without it.
+    #[serde(default)]
+    pub path: Option<crate::islands::PathView>,
     pub engine_status: EngineStatus,
 }
 

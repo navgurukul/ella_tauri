@@ -547,6 +547,13 @@ pub fn word_states(turns: &[SpokenTurn], name: &str) -> HashMap<&'static str, Wo
     states
 }
 
+/// How many words are the learner's own, of everything they have said aloud:
+/// the island map's words goal (`crate::islands`). Unlike My words, counted
+/// from the first talk.
+pub fn yours_count(turns: &[SpokenTurn], name: &str) -> u32 {
+    word_states(turns, name).values().filter(|state| state.yours_at.is_some()).count() as u32
+}
+
 /// A learner's words in the order the card lists them, the most said first:
 /// by the talks each was said in, then how often, then the rarest, then the
 /// first said.

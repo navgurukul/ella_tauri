@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { CircleCheck, LoaderCircle, X } from "lucide-react";
 import { CastScreen } from "./components/CastScreen";
 import { HomeScreen } from "./components/HomeScreen";
+import { IslandMapScreen, crossingTitle } from "./components/IslandMap";
 import { LessonNudge } from "./components/LessonNudge";
 import { LevelsScreen } from "./components/LevelsScreen";
 import { MicRecheck, OnboardingFlow, PinChange, PinGate, type ObStep } from "./components/OnboardingFlow";
@@ -9,12 +10,13 @@ import { PlacementTalk } from "./components/PlacementTalk";
 import { ProfileScreen } from "./components/ProfileScreen";
 import { SetupScreen } from "./components/SetupScreen";
 import { Sidebar, type NavKey } from "./components/Sidebar";
-import { SummaryScreen } from "./components/SummaryScreen";
+import { SummaryScreen, recapShowsCrossing } from "./components/SummaryScreen";
 import { TalkScreen } from "./components/TalkScreen";
 import { TopicsScreen } from "./components/TopicsScreen";
 import { ageBand, analytics, learnerTraits, levelCode, osOf } from "./lib/analytics";
 import { avatarFor, forgetLegacyAvatarColor, legacyAvatarColor, randomAvatar } from "./lib/avatar";
 import { bridge } from "./lib/bridge";
+import { lookOf } from "./lib/islandLook";
 import { CAST, chorePartner, newlyEarned, nextTopicLabel, recommendedTopicId, streak } from "./lib/presentation";
 import { useSetup } from "./lib/setup";
 import { catalogueTopic } from "./lib/topics";
@@ -34,6 +36,7 @@ import type {
   BadgeStart,
   CastGoal,
   CastId,
+  IslandCrossing,
   LearnerProgress,
   Session,
   SessionSummary,
@@ -72,6 +75,7 @@ type Screen =
   | "cast"
   | "profile"
   | "levels"
+  | "islands"
   | "words"
   | "miccheck"
   | "pin"
@@ -84,6 +88,7 @@ const NAV_FOR: Partial<Record<Screen, NavKey | null>> = {
   home: "home",
   topics: "home",
   cast: "cast",
+  islands: "islands",
   profile: null,
   levels: null,
   words: null,
@@ -125,6 +130,20 @@ export default function App() {
   // lands, and a step or level it finished is still celebrated (`movedOn`).
   const [assessing, setAssessing] = useState<Assessing | null>(null);
   const [movedOn, setMovedOn] = useState<Assessment | null>(null);
+  /** The island a finished talk crossed: in its recap's band while that is
+   * up (a talk's, not a role's), else in a toast wherever the learner is (`seen` once either shows
+   * it), as a step or level finished late is (`movedOn`). */
+  const [crossed, setCrossed] = useState<{ sessionId: string; crossing: IslandCrossing; seen: boolean } | null>(null);
+  // The crossing's own recap is up, and shows it in its band: no toast need.
+  // A role's recap has no room for it, so the toast says it there too.
+  const crossingOnRecap =
+    crossed !== null &&
+    screen === "summary" &&
+    summary?.session_id === crossed.sessionId &&
+    recapShowsCrossing(summary);
+  useEffect(() => {
+    if (crossingOnRecap) setCrossed((current) => (current && !current.seen ? { ...current, seen: true } : current));
+  }, [crossingOnRecap]);
   const [busy, setBusy] = useState(false);
   // A talk the learner picked while Ella's lesson is overdue, held while she
   // asks them to talk to her first: what they picked, and how to open it.
@@ -287,6 +306,13 @@ export default function App() {
     dayRead.current = day;
     if (shown) void refreshSnapshot();
   }, [day, shown]);
+
+  // The map goes with its path, as when a re-read finds it switched off:
+  // Home then, rather than a blank page until another screen is picked.
+  const mapGone = screen === "islands" && snapshot !== null && !snapshot.path;
+  useEffect(() => {
+    if (mapGone) setScreen("home");
+  }, [mapGone]);
 
   // A word or news talk left open on an earlier day is closed when Home is
   // shown, or on Home as the day moves on, never on a snapshot read, which a
@@ -720,6 +746,8 @@ export default function App() {
       );
       // Kept until something shows it: the summary, if it is still up, or
       // else the toast wherever the learner has gone.
+      // The island is crossed as soon as the talk is scored, before its fixes.
+      askCrossing(sessionId, signIn);
       if (settled) {
         analytics.event("talk_result", {
           talk_type: result.kind,
@@ -758,6 +786,18 @@ export default function App() {
       });
   }
 
+  /** Asks whether the talk `sessionId` crossed an island, and keeps the
+   * crossing to show, once, unless it is kept already. */
+  function askCrossing(sessionId: string, signIn: number) {
+    bridge
+      .islandCrossing?.(sessionId)
+      .then((crossing) => {
+        if (!crossing || signIns.current !== signIn) return;
+        setCrossed((current) => (current?.sessionId === sessionId ? current : { sessionId, crossing, seen: false }));
+      })
+      .catch(() => undefined);
+  }
+
   /**
    * "Log out" only signs out. Nothing is deleted: every talk, the streak and
    * the avatar colour stay saved on this laptop, and "Log in" brings them all
@@ -774,6 +814,7 @@ export default function App() {
       setAssessing(null);
       asked.current = null;
       setMovedOn(null);
+      setCrossed(null);
       setOnboardingStart(start);
       setScreen("onboarding");
     });
@@ -931,6 +972,7 @@ export default function App() {
           avatar={avatar}
           onNavigate={setScreen}
           onProfile={() => setScreen("profile")}
+          islandMap={Boolean(snapshot.path)}
         />
       )}
       <main className="stage">
@@ -947,6 +989,19 @@ export default function App() {
             onLevels={openLevels}
             onAllTopics={() => setScreen("topics")}
             onLevelCheck={() => openLevelCheck(true)}
+            onIslands={() => setScreen("islands")}
+          />
+        )}
+        {screen === "islands" && snapshot.path && (
+          <IslandMapScreen
+            path={snapshot.path}
+            busy={busy}
+            onLesson={() => void handleLesson()}
+            onTalk={() => throughEllaFirst(topicLabel(null), () => void handleStartTopic(null))}
+            onWord={() => void handleWord()}
+            wordToday={Boolean(snapshot.word)}
+            onNews={() => void handleNews()}
+            newsToday={Boolean(snapshot.news)}
           />
         )}
         {screen === "topics" && (
@@ -1018,7 +1073,11 @@ export default function App() {
             greetName={snapshot.learner?.name ?? "friend"}
             recheck={levelCheck !== null}
             startImmediately={levelCheck?.startImmediately ?? false}
-            onRead={() => void refreshSnapshot()}
+            onRead={(sessionId) => {
+              void refreshSnapshot();
+              // A placement chat can cross an island too: its toast says so.
+              askCrossing(sessionId, signIns.current);
+            }}
             onDone={(placed) => {
               // Placed, the new level is the next thing to see; skipped, back
               // to where they asked for it.
@@ -1066,19 +1125,39 @@ export default function App() {
               throughEllaFirst(partnerName(chorePartner(choreId)) ?? "this talk", () => void handleStartChore(choreId))
             }
             onLevels={openLevels}
+            crossing={crossed?.sessionId === summary.session_id ? crossed.crossing : null}
+            onIslands={snapshot.path ? () => setScreen("islands") : undefined}
           />
         )}
       </main>
-      {movedOn && !(screen === "summary" && summary?.session_id === movedOn.session_id) && (
-        <MovedOnToast
-          assessment={movedOn}
-          onLevels={() => {
-            setMovedOn(null);
-            openLevels();
-          }}
-          onClose={() => setMovedOn(null)}
-        />
-      )}
+      {/* One talk can finish a step and cross an island: its toasts stand one
+          over the other, so neither hides the other. */}
+      <div className="moved-on-toasts">
+        {movedOn && !(screen === "summary" && summary?.session_id === movedOn.session_id) && (
+          <MovedOnToast
+            assessment={movedOn}
+            onLevels={() => {
+              setMovedOn(null);
+              openLevels();
+            }}
+            onClose={() => setMovedOn(null)}
+          />
+        )}
+        {crossed && !crossed.seen && !crossingOnRecap && (
+          <IslandCrossedToast
+            crossing={crossed.crossing}
+            onMap={
+              snapshot.path
+                ? () => {
+                    setCrossed((current) => current && { ...current, seen: true });
+                    setScreen("islands");
+                  }
+                : undefined
+            }
+            onClose={() => setCrossed((current) => current && { ...current, seen: true })}
+          />
+        )}
+      </div>
       {nudge && snapshot.lesson && (
         <LessonNudge
           lesson={snapshot.lesson}
@@ -1272,6 +1351,48 @@ function MovedOnToast({
       <button className="btn btn--quiet btn--compact" onClick={onLevels}>
         See levels
       </button>
+      <button className="moved-on-toast__close" onClick={onClose} aria-label="Dismiss">
+        <X size={16} />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * A talk crossed an island where its recap could not show it: the learner
+ * had left the recap before the crossing came, or the talk was a placement
+ * chat, which has none. They hear about it where they are, in the island's
+ * own colours, as its pill in the recap has them.
+ */
+function IslandCrossedToast({
+  crossing,
+  onMap,
+  onClose,
+}: {
+  crossing: IslandCrossing;
+  onMap?: () => void;
+  onClose: () => void;
+}) {
+  const look = lookOf(crossing.island, crossing.name);
+  return (
+    <div
+      className="moved-on-toast"
+      role="status"
+      data-testid="island-crossed-toast"
+      style={{ "--lv": look.color, "--lv-deep": look.deep, "--lv-tint": look.tile } as CSSProperties}
+    >
+      <span className="moved-on__badge moved-on__badge--small" aria-hidden="true">
+        ✓
+      </span>
+      <span className="moved-on-toast__text">
+        <strong className="display">{crossingTitle(crossing)}</strong>
+        <span>{crossing.lap !== undefined ? `${crossing.name} · Lap ${crossing.lap}` : crossing.name}</span>
+      </span>
+      {onMap && (
+        <button className="btn btn--quiet btn--compact" onClick={onMap}>
+          See the map
+        </button>
+      )}
       <button className="moved-on-toast__close" onClick={onClose} aria-label="Dismiss">
         <X size={16} />
       </button>

@@ -4,6 +4,7 @@ import { BadgeDisc } from "./Badges";
 import { PartnerFigure } from "./CastScreen";
 import { EllaMascot } from "./EllaMascot";
 import { FlameGlyph } from "./Sidebar";
+import { IslandCrossedCard } from "./IslandMap";
 import { bridge } from "../lib/bridge";
 import { levelTone } from "../lib/curriculum";
 import {
@@ -21,6 +22,7 @@ import type {
   CastId,
   ChoreRecap,
   Fix,
+  IslandCrossing,
   LearnerBadge,
   LearnerProgress,
   SessionSummary,
@@ -66,7 +68,13 @@ export function SummaryScreen({
   onDone,
   onTryAgain,
   onLevels,
+  crossing = null,
+  onIslands,
 }: {
+  /** The island this talk crossed, once the backend says so: shown in a
+   * talk's band, never a role's (`recapShowsCrossing`). */
+  crossing?: IslandCrossing | null;
+  onIslands?: () => void;
   summary: SessionSummary;
   /** Null until the backend has answered. */
   assessment: Assessment | null;
@@ -117,6 +125,10 @@ export function SummaryScreen({
     // The new words and a new badge share one column, so the streak keeps room.
     (badgesEarned.length > 0 || newWords ? 1 : 0);
 
+  // A crossed island goes in a talk's band, beside "Step complete!". A
+  // role's band has no room for it: the app's toast says it (`recapShowsCrossing`).
+  const crossed = crossing && recapShowsCrossing(summary) && <IslandCrossedCard crossing={crossing} onOpen={onIslands} />;
+
   return (
     <div className="screen screen--recap" data-screen="summary">
       <div className="recap">
@@ -128,6 +140,7 @@ export function SummaryScreen({
             first={firstName(learnerName)}
             assessment={assessment}
             onLevels={onLevels}
+            crossed={crossed}
           />
         )}
 
@@ -215,11 +228,14 @@ function TalkBand({
   first,
   assessment,
   onLevels,
+  crossed,
 }: {
   summary: SessionSummary;
   first: string;
   assessment: Assessment | null;
   onLevels: () => void;
+  /** The island this talk crossed, beside "Step complete!". */
+  crossed: ReactNode;
 }) {
   const hero =
     summary.turns === 0
@@ -233,7 +249,10 @@ function TalkBand({
       <div className="recap-band__text">
         <p className="recap-band__eyebrow">{summary.topic_label}</p>
         <h1 className={`display recap-band__hero recap-band__hero--${heroSize(hero)}`}>{hero}</h1>
-        <MovedOn assessment={assessment} onLevels={onLevels} />
+        <div className="recap-band__moves">
+          <MovedOn assessment={assessment} onLevels={onLevels} />
+          {crossed}
+        </div>
       </div>
       <div className="recap-band__ella">
         <EllaMascot
@@ -364,6 +383,12 @@ function MovedOn({ assessment, onLevels }: { assessment: Assessment | null; onLe
       </span>
     </button>
   );
+}
+
+/** Whether the recap of `summary` shows an island its talk crossed: a talk's
+ * band has room for it beside "Step complete!", and a role's band does not. */
+export function recapShowsCrossing(summary: SessionSummary): boolean {
+  return !summary.chore;
 }
 
 /* ------------------------------------------------------------ the tiles --- */

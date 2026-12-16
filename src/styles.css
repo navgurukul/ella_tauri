@@ -3228,6 +3228,10 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
   cursor: pointer;
   transform-origin: 0 50%;
 }
+/* "Step complete!" and an island crossed, side by side or one over the other. */
+.recap-band__moves { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.recap-band__moves:empty { display: none; }
+.recap-band__moves > * { flex: none; margin-top: 0; }
 .recap-moved:hover { background: color-mix(in srgb, var(--lv-tint) 80%, var(--lv) 20%); }
 .recap-moved__badge {
   display: flex;
@@ -4358,12 +4362,21 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
 .placement-error { max-width: 520px; text-align: center; }
 .placement-actions { display: flex; align-items: center; gap: 18px; }
 
-/* A step or level finished after the learner left the recap. */
-.moved-on-toast {
+/* A step or level finished, or an island crossed, after the learner left the
+   recap: both at once stand one over the other. */
+.moved-on-toasts {
   position: fixed;
   left: 50%;
   bottom: 28px;
   z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.moved-on-toast {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -4372,7 +4385,7 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
   border-radius: var(--r-tile);
   background: var(--white);
   box-shadow: 0 18px 40px rgba(38, 38, 38, 0.18);
-  transform: translateX(-50%);
+  pointer-events: auto;
 }
 .moved-on__badge--small { width: 40px; height: 40px; font-size: 20px; box-shadow: 0 0 0 4px var(--lv-tint); }
 .moved-on-toast__text { display: flex; flex-direction: column; gap: 2px; }
@@ -4786,3 +4799,162 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
 }
 .update-toast__notes li + li { margin-top: 6px; }
 
+
+/* ------------------------------------------------------------ island map ---
+   Ported from Ella Mobile's map (`island_map.dart`): the island the learner
+   is on with its trail of stops, what crossing it takes, and every island on
+   the route. Each island brings its own colours as `--island`. */
+
+.card--island {
+  padding: 20px 20px 18px;
+  background: var(--white);
+  border: 1.5px solid var(--ink-10);
+}
+.card--island .eyebrow { color: var(--island, var(--violet)); }
+.card--island__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 12px;
+  font-size: 20px;
+  color: var(--island-deep, var(--ink));
+}
+.card--island .btn { margin-top: 14px; }
+
+.island-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 13px;
+  background: var(--ink-07);
+  color: var(--ink-72);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.island-dots {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.island-dot {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--ink-10);
+}
+.island-dot.is-cleared { background: var(--island, var(--violet)); }
+.island-dot.is-current,
+.island-dot.is-ready,
+.island-dot.is-waiting { background: var(--violet); opacity: 0.45; }
+.island-dot.is-ready { opacity: 1; }
+
+.island-goals { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.island-goals--small { gap: 10px; }
+.island-goal__head { display: flex; justify-content: space-between; font-size: 14px; font-weight: 600; }
+.island-goal__head b { color: var(--ink-62); font-weight: 700; }
+.island-goal.is-done .island-goal__head b { color: var(--green); }
+.island-goal__bar {
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 4px;
+  background: var(--ink-08);
+  overflow: hidden;
+}
+.island-goal__bar i { display: block; height: 100%; border-radius: 4px; background: var(--violet); }
+.island-goal.is-done .island-goal__bar i { background: var(--green); }
+.island-goal small { display: block; margin-top: 6px; color: var(--ink-55); font-size: 12.5px; }
+
+.screen--islands { padding: 36px 44px 40px; }
+.islands-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.islands-head__chips { display: flex; gap: 8px; }
+.islands-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 24px;
+  align-items: start;
+  margin-top: 24px;
+}
+.island-drawing {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--r-card);
+}
+.island-drawing svg { display: block; width: 100%; max-height: 72vh; }
+.island-trail {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 10;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 2 16;
+}
+.island-trail--lit { stroke-dasharray: none; stroke-width: 7; }
+.island-stop__track { fill: none; stroke: rgba(147, 71, 221, 0.18); stroke-width: 6; }
+.island-stop__ring { fill: none; stroke-width: 6; stroke-linecap: round; }
+.island-stop__tick { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.island-stop__ella { fill: var(--white); font-size: 15px; font-weight: 800; text-anchor: middle; }
+.island-stop__tag { font-size: 15px; font-weight: 700; paint-order: stroke; stroke: rgba(255, 255, 255, 0.9); stroke-width: 4px; }
+
+.islands-side { display: flex; flex-direction: column; gap: 16px; }
+.island-panel,
+.island-list { padding: 20px; background: var(--white); border: 1.5px solid var(--ink-10); overflow: visible; }
+.island-panel__title { margin: 0; font-size: 18px; }
+.island-panel__note { margin: 4px 0 16px; color: var(--ink-60); font-size: 13.5px; }
+.island-panel__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+
+.island-list ol { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.island-list__row { display: flex; align-items: center; gap: 12px; }
+.island-list__mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--ink-08);
+  color: var(--white);
+  font-size: 13px;
+  font-weight: 700;
+}
+.island-list__row.is-ahead .island-list__mark { color: var(--ink-45); }
+.island-list__row.is-here .island-list__mark { box-shadow: 0 0 0 3px var(--white), 0 0 0 5px var(--violet); }
+.island-list__text { display: flex; flex-direction: column; min-width: 0; }
+.island-list__text strong { font-size: 14.5px; }
+.island-list__text small { color: var(--ink-55); font-size: 12.5px; }
+.island-list__row.is-ahead .island-list__text strong { color: var(--ink-45); }
+
+/* In the recap's band, as "Step complete!" is (`.recap-moved`), and beside it:
+   a card under the band took the tiles' room (#113). */
+.island-crossed {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+  padding: 6px 18px 6px 10px;
+  border: 1.5px solid var(--island, var(--violet));
+  border-radius: var(--r-pill);
+  background: var(--island-tile, var(--white));
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+button.island-crossed { cursor: pointer; }
+button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, var(--white)) 80%, var(--island, var(--violet)) 20%); }
+.island-crossed svg { flex: none; width: 32px; height: 42px; }
+.island-crossed__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.island-crossed__text strong { font-size: 20px; color: var(--island, var(--violet)); }
+.island-crossed__text > span { font-size: 13.5px; font-weight: 600; color: var(--ink-70); }
+.island-crossed__go { flex: none; font-size: 13.5px; font-weight: 700; color: var(--island, var(--violet)); }
+/* Beside "Step complete!" it goes without its "See the map", as that has no
+   "See levels", so the two fit side by side. Narrower windows have them one
+   over the other, and the headline comes in to leave the band room. */
+.recap-moved + .island-crossed .island-crossed__go { display: none; }
+@media (max-width: 1340px) {
+  .recap-band__moves { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .recap-band__text:has(.recap-moved + .island-crossed) .recap-band__hero { font-size: 48px; }
+}

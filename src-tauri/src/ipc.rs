@@ -423,6 +423,18 @@ pub async fn assess_session(
     .await
 }
 
+/// The island a finished talk crossed, for the recap's card; `None` when it
+/// crossed none, and while the island map is switched off. Asked once the
+/// talk's assessment is in, which is when the crossing is made.
+#[tauri::command]
+pub async fn island_crossing(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<Option<crate::islands::Crossing>, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.island_crossing(&session_id)).await
+}
+
 /// The level map: every level, lowest first, as it stands for the learner.
 #[tauri::command]
 pub async fn levels(state: State<'_, AppState>) -> Result<Vec<LevelView>, String> {

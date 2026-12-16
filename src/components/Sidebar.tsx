@@ -5,7 +5,7 @@ import { XpPill, XpSheet } from "./Xp";
 import type { Avatar } from "../lib/avatar";
 import type { XpView } from "../types";
 
-export type NavKey = "home" | "cast";
+export type NavKey = "home" | "cast" | "islands";
 
 const NAV: Array<{ key: NavKey; label: string; icon: ReactElement }> = [
   {
@@ -36,6 +36,16 @@ const NAV: Array<{ key: NavKey; label: string; icon: ReactElement }> = [
       </svg>
     ),
   },
+  {
+    key: "islands",
+    label: "Island map",
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12.6 3.4c2.6-.6 5 .5 6 2.4-1.5-.6-3-.6-4.3 0 2 .3 3.6 1.6 4.1 3.5-1.6-1.2-3.6-1.6-5.2-1l1.6 8.7h-2.1L11.3 8.6c-1.2 1-1.9 2.6-1.8 4.3-1.2-1.7-1.2-3.9.1-5.4-1.4-.3-2.9.1-4 1 .6-2 2.4-3.3 4.5-3.4-.8-.9-2-1.4-3.2-1.4 1.8-1 4-.8 5.7.3z" />
+        <path d="M3 19.2c0-1.9 4-3.4 9-3.4s9 1.5 9 3.4c0 .9-.9 1.4-2 1.4H5c-1.1 0-2-.5-2-1.4z" />
+      </svg>
+    ),
+  },
 ];
 
 export function Sidebar({
@@ -48,7 +58,10 @@ export function Sidebar({
   onNavigate,
   onProfile,
   wordsNew = false,
+  islandMap = false,
 }: {
+  /** The island map is switched on for this learner: its row shows. */
+  islandMap?: boolean;
   /** Null on screens that are not in the nav, like the profile. */
   active: NavKey | null;
   /** The profile, and the level map and My words behind it, light up the
@@ -74,7 +87,7 @@ export function Sidebar({
       </div>
 
       <nav className="nav" aria-label="Main navigation">
-        {NAV.map((item) => (
+        {NAV.filter((item) => item.key !== "islands" || islandMap).map((item) => (
           <button
             key={item.key}
             className={`nav__item ${active === item.key ? "is-active" : ""}`}

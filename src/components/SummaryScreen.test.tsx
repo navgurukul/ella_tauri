@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SummaryScreen } from "./SummaryScreen";
+import { SummaryScreen, recapShowsCrossing } from "./SummaryScreen";
 import { bridge } from "../lib/bridge";
 import type { Assessment, ChoreRecap, LearnerBadge, LearnerProgress, SessionSummary, Standing } from "../types";
 
@@ -339,6 +339,39 @@ describe("the recap", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onDone).toHaveBeenCalledOnce();
+  });
+
+  it("says an island was crossed in a talk's band, beside the step it finished, and opens the map", () => {
+    const onIslands = vi.fn();
+    renderRecap({
+      assessment: assessed({ advanced: "step" }),
+      crossing: { island: 0, name: "Sri Lanka", talks: 12, lessons: 6, words: 140, minutes: 55 },
+      onIslands,
+    });
+    const band = document.querySelector(".recap-band--talk") as HTMLElement;
+    const pill = within(band).getByTestId("island-crossed");
+    expect(within(band).getByText("Step complete!")).toBeInTheDocument();
+    expect(pill).toHaveTextContent("Island crossed!");
+    expect(pill).toHaveTextContent("Sri Lanka");
+    // Right after "Step complete!", which is how the styles know to fit both.
+    expect(band.querySelector(".recap-moved + .island-crossed")).toBe(pill);
+    // Under the band, the tiles keep their room.
+    expect(band.nextElementSibling).toHaveClass("recap__tiles");
+    fireEvent.click(within(pill).getByText("See the map"));
+    expect(onIslands).toHaveBeenCalledOnce();
+  });
+
+  it("leaves an island crossed out of a role's band, which has no room for it", () => {
+    renderRecap({
+      summary: summaryOf({ chore: stall }),
+      assessment: assessed({ advanced: "step" }),
+      crossing: { island: 0, name: "Sri Lanka", talks: 12, lessons: 6, words: 140, minutes: 55 },
+      onIslands: vi.fn(),
+    });
+    expect(screen.getByRole("heading", { name: "Goal met!" })).toBeInTheDocument();
+    expect(screen.queryByTestId("island-crossed")).not.toBeInTheDocument();
+    expect(recapShowsCrossing(summaryOf({ chore: stall }))).toBe(false);
+    expect(recapShowsCrossing(summaryOf())).toBe(true);
   });
 
   it("counts a goal met again", () => {

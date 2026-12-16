@@ -23,6 +23,7 @@ import type {
   EllaBridge,
   Learner,
   LearnerProgress,
+  IslandCrossing,
   LevelView,
   Message,
   Session,
@@ -183,6 +184,7 @@ class TauriBridge implements EllaBridge {
       scored: new Channel<Assessment>((scored) => onScored?.(scored)),
     });
   levels = () => invoke<LevelView[]>("levels");
+  islandCrossing = (sessionId: string) => invoke<IslandCrossing | null>("island_crossing", { sessionId });
   startChore = (choreId: string) => invoke<Session>("start_chore", { choreId });
   getSession = (sessionId: string) => invoke<Session>("get_session", { sessionId });
   speakOpening = (sessionId: string) => invoke<SpokenLine>("speak_opening", { sessionId });
