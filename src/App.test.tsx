@@ -2035,6 +2035,59 @@ describe("Ella levels", () => {
     }
   });
 
+  it("shows a step finished and an island crossed after the recap one over the other, each in its colours", async () => {
+    let answer: ((assessment: Assessment) => void) | undefined;
+    const assess = vi.spyOn(bridge, "assessSession").mockImplementation(
+      () => new Promise<Assessment>((resolve) => (answer = resolve)),
+    );
+    try {
+      await withCrossing(SRI_LANKA, async () => {
+        await onboard("Tara");
+        fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+        await screen.findByText("End talk");
+        await typeAnswers(3);
+        fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+        fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+        await screen.findByText("Namaste, Tara!");
+
+        act(() =>
+          answer?.({
+            session_id: assess.mock.calls[0][0],
+            kind: "talk",
+            advanced: "step",
+            standing: {
+              level_number: 3,
+              level_count: 6,
+              level_name: "Finding My Voice",
+              step: 2,
+              step_count: 5,
+              step_title: "Step 2",
+              percent: 20,
+              placed: true,
+            },
+            skills: [],
+            scored: true,
+          }),
+        );
+        const island = await screen.findByTestId("island-crossed-toast");
+        const step = screen.getByText("Step complete!").closest(".moved-on-toast") as HTMLElement;
+        // One stack holds the two, so neither lies over the other.
+        expect(island.parentElement).toHaveClass("moved-on-toasts");
+        expect(step.nextElementSibling).toBe(island);
+        // The tick, title and edge take these: unset, the tick is white on white.
+        for (const colour of ["--lv", "--lv-deep", "--lv-tint"]) {
+          expect(island.style.getPropertyValue(colour)).not.toBe("");
+        }
+
+        fireEvent.click(within(step).getByRole("button", { name: "Dismiss" }));
+        expect(screen.queryByText("Step complete!")).not.toBeInTheDocument();
+        expect(screen.getByTestId("island-crossed-toast")).toHaveTextContent("Island crossed!");
+      });
+    } finally {
+      assess.mockRestore();
+    }
+  });
+
   it("shows a crossing that comes while its recap is up on the recap's card, and in no toast", async () => {
     await withCrossing(SRI_LANKA, async (asked) => {
       await onboard("Tara");

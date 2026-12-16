@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { CircleCheck, LoaderCircle, X } from "lucide-react";
 import { CastScreen } from "./components/CastScreen";
 import { HomeScreen } from "./components/HomeScreen";
@@ -16,6 +16,7 @@ import { TopicsScreen } from "./components/TopicsScreen";
 import { ageBand, analytics, learnerTraits, levelCode, osOf } from "./lib/analytics";
 import { avatarFor, forgetLegacyAvatarColor, legacyAvatarColor, randomAvatar } from "./lib/avatar";
 import { bridge } from "./lib/bridge";
+import { lookOf } from "./lib/islandLook";
 import { CAST, chorePartner, newlyEarned, nextTopicLabel, recommendedTopicId, streak } from "./lib/presentation";
 import { useSetup } from "./lib/setup";
 import { catalogueTopic } from "./lib/topics";
@@ -1129,30 +1130,34 @@ export default function App() {
           />
         )}
       </main>
-      {crossed && !crossed.seen && !crossingOnRecap && (
-        <IslandCrossedToast
-          crossing={crossed.crossing}
-          onMap={
-            snapshot.path
-              ? () => {
-                  setCrossed((current) => current && { ...current, seen: true });
-                  setScreen("islands");
-                }
-              : undefined
-          }
-          onClose={() => setCrossed((current) => current && { ...current, seen: true })}
-        />
-      )}
-      {movedOn && !(screen === "summary" && summary?.session_id === movedOn.session_id) && (
-        <MovedOnToast
-          assessment={movedOn}
-          onLevels={() => {
-            setMovedOn(null);
-            openLevels();
-          }}
-          onClose={() => setMovedOn(null)}
-        />
-      )}
+      {/* One talk can finish a step and cross an island: its toasts stand one
+          over the other, so neither hides the other. */}
+      <div className="moved-on-toasts">
+        {movedOn && !(screen === "summary" && summary?.session_id === movedOn.session_id) && (
+          <MovedOnToast
+            assessment={movedOn}
+            onLevels={() => {
+              setMovedOn(null);
+              openLevels();
+            }}
+            onClose={() => setMovedOn(null)}
+          />
+        )}
+        {crossed && !crossed.seen && !crossingOnRecap && (
+          <IslandCrossedToast
+            crossing={crossed.crossing}
+            onMap={
+              snapshot.path
+                ? () => {
+                    setCrossed((current) => current && { ...current, seen: true });
+                    setScreen("islands");
+                  }
+                : undefined
+            }
+            onClose={() => setCrossed((current) => current && { ...current, seen: true })}
+          />
+        )}
+      </div>
       {nudge && snapshot.lesson && (
         <LessonNudge
           lesson={snapshot.lesson}
@@ -1356,7 +1361,8 @@ function MovedOnToast({
 /**
  * A talk crossed an island where its recap could not show it: the learner
  * had left the recap before the crossing came, or the talk was a placement
- * chat, which has none. They hear about it where they are.
+ * chat, which has none. They hear about it where they are, in the island's
+ * own colours, as its pill in the recap has them.
  */
 function IslandCrossedToast({
   crossing,
@@ -1367,8 +1373,14 @@ function IslandCrossedToast({
   onMap?: () => void;
   onClose: () => void;
 }) {
+  const look = lookOf(crossing.island, crossing.name);
   return (
-    <div className="moved-on-toast" role="status" data-testid="island-crossed-toast">
+    <div
+      className="moved-on-toast"
+      role="status"
+      data-testid="island-crossed-toast"
+      style={{ "--lv": look.color, "--lv-deep": look.deep, "--lv-tint": look.tile } as CSSProperties}
+    >
       <span className="moved-on__badge moved-on__badge--small" aria-hidden="true">
         ✓
       </span>
