@@ -353,6 +353,8 @@ describe("the recap", () => {
     expect(within(band).getByText("Step complete!")).toBeInTheDocument();
     expect(pill).toHaveTextContent("Island crossed!");
     expect(pill).toHaveTextContent("Sri Lanka");
+    // Right after "Step complete!", which is how the styles know to fit both.
+    expect(band.querySelector(".recap-moved + .island-crossed")).toBe(pill);
     // Under the band, the tiles keep their room.
     expect(band.nextElementSibling).toHaveClass("recap__tiles");
     fireEvent.click(within(pill).getByText("See the map"));
