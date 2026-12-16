@@ -41,14 +41,17 @@ export function goalLabel(kind: string): string {
   }
 }
 
-/** How a goal is moved, under its name. */
-function goalHint(goal: GoalView, lap: number | undefined): string {
+/** How a goal is moved, under its name, when there is something to say.
+ *  As Mobile's goals sheet, Word builder's says nothing once the goal is met,
+ *  nor while today's word is still to play (`wordToday`): its button is there. */
+function goalHint(goal: GoalView, lap: number | undefined, wordToday: boolean): string | undefined {
   if (goal.kind === "words") {
     return lap !== undefined && lap > 1
       ? "Make new words yours on this lap by saying them in two talks."
       : "Say a word in two talks to make it yours.";
   }
   if (goal.kind === "news") return "A News talk or a Word builder talk counts. One of each a day.";
+  if (goal.have >= goal.need || wordToday) return undefined;
   return "One a day. A new one comes tomorrow.";
 }
 
@@ -166,7 +169,7 @@ export function IslandMapScreen({
             <p className="island-panel__note">Each stop: two talks, then a lesson with Ella.</p>
             <ul className="island-goals">
               {path.goals.map((goal) => (
-                <GoalRow key={goal.kind} goal={goal} hint={goalHint(goal, path.lap)} />
+                <GoalRow key={goal.kind} goal={goal} hint={goalHint(goal, path.lap, wordToday)} />
               ))}
             </ul>
             {!path.done && (

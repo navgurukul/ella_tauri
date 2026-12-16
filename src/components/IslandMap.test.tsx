@@ -121,6 +121,30 @@ describe("the island map on screen", () => {
     expect(onLesson).toHaveBeenCalled();
   });
 
+  it("says one Word builder talk a day only once today's is played and the goal still open, as Mobile", () => {
+    const props = { busy: false, onLesson: vi.fn(), onTalk: vi.fn(), onWord: vi.fn(), onNews: vi.fn(), newsToday: false };
+    const ONE_A_DAY = "One a day. A new one comes tomorrow.";
+    // Today's word still to play: its button is there, and no line.
+    const { rerender } = render(<IslandMapScreen path={path()} {...props} wordToday={true} />);
+    expect(screen.getByRole("button", { name: "Word builder" })).toBeTruthy();
+    expect(screen.queryByText(ONE_A_DAY)).toBeNull();
+
+    // Played today, the goal still open: the next comes tomorrow.
+    rerender(<IslandMapScreen path={path()} {...props} wordToday={false} />);
+    expect(screen.queryByRole("button", { name: "Word builder" })).toBeNull();
+    expect(screen.getByText(ONE_A_DAY)).toBeTruthy();
+
+    // The goal met: nothing more to say.
+    const met = path({
+      goals: [
+        { kind: "words", have: 4, need: 10 },
+        { kind: "word", have: 1, need: 1 },
+      ],
+    });
+    rerender(<IslandMapScreen path={met} {...props} wordToday={false} />);
+    expect(screen.queryByText(ONE_A_DAY)).toBeNull();
+  });
+
   it("counts no talks to the next stop where the backend sends no count", () => {
     const props = { busy: false, onLesson: vi.fn(), onTalk: vi.fn(), onWord: vi.fn(), wordToday: true, onNews: vi.fn(), newsToday: false };
     const { rerender } = render(<IslandMapScreen path={path({ part: 0, talks_left: 2 })} {...props} />);
