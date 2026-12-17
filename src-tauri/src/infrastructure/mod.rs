@@ -5,6 +5,7 @@ pub mod engine_manager;
 pub mod engines;
 pub use ella_prompts::lesson_prompt;
 pub mod model_queue;
+pub mod guess_prompt;
 pub mod news_prompt;
 pub mod models;
 pub mod safety;
