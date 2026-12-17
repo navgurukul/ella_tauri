@@ -5,6 +5,7 @@ pub use ella_prompts::curriculum;
 mod desktop_settings;
 pub mod domain;
 pub mod error;
+pub mod guess;
 pub mod infrastructure;
 mod install;
 pub mod islands;
