@@ -4896,6 +4896,9 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
   .island-tide--swell { animation: none; }
 }
+/* The boat moored off the island (`IslandBoat.tsx`) rocks about points in its own box. */
+.island-boat { pointer-events: none; }
+.island-boat__hull, .island-boat__shadow { transform-box: view-box; transform-origin: 0 0; }
 /* The learner's stop (`IslandStop.tsx`): their button, or Ella, which
    starts what its tag says. It shrinks a little as it is pressed. */
 .island-go { cursor: pointer; outline: none; transform-box: fill-box; transform-origin: center; transition: transform 0.12s ease-out; }

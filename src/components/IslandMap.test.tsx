@@ -181,6 +181,17 @@ describe("the island map on screen", () => {
     expect(drawing.querySelector(".island-stop")!.getAttribute("data-state")).toBe("current");
   });
 
+  it("moors the island's boat off its shore till the route is done, but Sri Lanka's always", () => {
+    const props = { busy: false, onLesson: vi.fn(), onTalk: vi.fn(), onWord: vi.fn(), wordToday: false, onNews: vi.fn(), newsToday: false };
+    const { container, rerender } = render(<IslandMapScreen path={path({ island: 1 })} {...props} />);
+    const boat = () => container.querySelector(".island-drawing .island-boat");
+    expect(boat()?.getAttribute("data-boat")).toBe("Maldives");
+    rerender(<IslandMapScreen path={path({ island: 1, done: true })} {...props} />);
+    expect(boat()).toBeNull();
+    rerender(<IslandMapScreen path={path({ island: 0, done: true })} {...props} />);
+    expect(boat()?.getAttribute("data-boat")).toBe("Sri Lanka");
+  });
+
   it("leads a News talk goal to today's story while Home offers it, as Mobile's goals sheet", () => {
     const onNews = vi.fn();
     const news = path({

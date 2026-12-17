@@ -4,6 +4,7 @@ import { LOOKS, MAP, SHADOW, Trail, lookOf, shoreOf, type IslandLook } from "../
 import type { GoalView, IslandCrossing, IslandStats, PathView } from "../types";
 import { DEFAULT_AVATAR, type Avatar } from "../lib/avatar";
 import { IslandArt } from "./IslandArt";
+import { IslandBoat } from "./IslandBoat";
 import { IslandGoStop, goLabel, tagOffset, type MyStopState } from "./IslandStop";
 
 /**
@@ -263,6 +264,9 @@ function IslandDrawing({
         <path d={look.shore} fill={look.tile} />
         <IslandArt marks={land.over} />
         <IslandArt marks={stones} />
+        {/* The island's boat waits off its shore till the island is
+            crossed; Sri Lanka's, at the start of the route, is always there. */}
+        {(!path.done || look.name === "Sri Lanka") && <IslandBoat name={look.name} index={LOOKS.indexOf(look)} />}
         {/* The stops ahead and those cleared are drawn with the trail; the
             learner's own is their button, or Ella once her lesson is ready. */}
         {points.map((at, k) => {
