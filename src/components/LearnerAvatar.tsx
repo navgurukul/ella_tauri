@@ -210,9 +210,7 @@ const LEAST_CUT = 4;
  * picker; mobile's stop on the island map.
  */
 export function AvatarRising({ avatar, size }: { avatar: Avatar; size: number }) {
-  const art = ART[avatar.id];
-  const cut = Math.min(art.mouthBottom + UNDER_MOUTH, art.height - LEAST_CUT);
-  const side = cut / (1 - OVER_HEAD);
+  const [x, y, side] = risingBox(avatar);
   return (
     <span
       className="avatar-rising"
@@ -220,9 +218,41 @@ export function AvatarRising({ avatar, size }: { avatar: Avatar; size: number })
       style={{ width: size, height: size, background: avatar.tint }}
       aria-hidden="true"
     >
-      <svg width={size} height={size} viewBox={`${(art.width - side) / 2} ${-side * OVER_HEAD} ${side} ${side}`}>
+      <svg width={size} height={size} viewBox={`${x} ${y} ${side} ${side}`}>
         <Drawing avatar={avatar} />
       </svg>
     </span>
+  );
+}
+
+/** The square of the avatar's drawing that `AvatarRising` shows: its left,
+ * its top and its side, in the avatar's units. */
+function risingBox(avatar: Avatar): [number, number, number] {
+  const art = ART[avatar.id];
+  const cut = Math.min(art.mouthBottom + UNDER_MOUTH, art.height - LEAST_CUT);
+  const side = cut / (1 - OVER_HEAD);
+  return [(art.width - side) / 2, -side * OVER_HEAD, side];
+}
+
+/**
+ * `AvatarRising` inside a drawing: the avatar rising out of the foot of a
+ * round tile in its wash, `r` round, centred on `cx`, `cy`. The learner's
+ * button on the island map (mobile's `IslandStopButton`).
+ */
+export function AvatarRisingIn({ avatar, cx, cy, r }: { avatar: Avatar; cx: number; cy: number; r: number }) {
+  const clip = `avatar-rising-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const [x, y, side] = risingBox(avatar);
+  return (
+    <g className="avatar-rising-in" data-avatar={avatar.id} aria-hidden="true">
+      <clipPath id={clip}>
+        <circle cx={cx} cy={cy} r={r} />
+      </clipPath>
+      <g clipPath={`url(#${clip})`}>
+        <circle cx={cx} cy={cy} r={r} fill={avatar.tint} />
+        <svg x={cx - r} y={cy - r} width={2 * r} height={2 * r} viewBox={`${x} ${y} ${side} ${side}`}>
+          <Drawing avatar={avatar} />
+        </svg>
+      </g>
+    </g>
   );
 }

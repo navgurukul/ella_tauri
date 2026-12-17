@@ -4867,6 +4867,29 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
 .island-goal__bar i { display: block; height: 100%; border-radius: 4px; background: var(--violet); }
 .island-goal.is-done .island-goal__bar i { background: var(--green); }
 .island-goal small { display: block; margin-top: 6px; color: var(--ink-55); font-size: 12.5px; }
+/* The map panel's goals, as rows of Mobile's goals sheet: the goal's
+   picture in its tile (`IslandGoalArt.tsx`), then its name, "4 of 10", a bar
+   in its own colour and how it moves. */
+.island-goals:has(.island-goal--pictured) { gap: 18px; }
+.island-goal--pictured { display: flex; align-items: flex-start; gap: 16px; }
+.island-goal__body { flex: 1; min-width: 0; padding-top: 4px; }
+.island-goal--pictured .island-goal__head { align-items: baseline; gap: 8px; }
+.island-goal__name { font-family: var(--display); font-size: 18px; line-height: 22px; font-weight: 700; }
+.island-goal--pictured .island-goal__head b { font-size: 13px; color: rgba(38, 38, 38, 0.75); white-space: nowrap; }
+.island-goal--pictured.is-done .island-goal__head b { color: rgba(38, 38, 38, 0.75); }
+.island-goal--pictured .island-goal__bar { background: rgba(38, 38, 38, 0.1); }
+.island-goal--pictured small { font-size: 13px; line-height: 18px; font-weight: 500; color: rgba(38, 38, 38, 0.75); }
+.goal-tile { position: relative; flex: none; display: block; width: var(--goal-tile); height: var(--goal-tile); border-radius: calc(20px * var(--goal-unit)); }
+.goal-tile__crop { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+.goal-tile__picture { position: absolute; right: calc(-8px * var(--goal-unit)); bottom: calc(-4px * var(--goal-unit)); width: 128px; height: 96px; transform: scale(calc(0.56 * var(--goal-unit))); transform-origin: bottom right; }
+.goal-tick { position: absolute; top: -5px; right: -5px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: solid #FFFFFF; background: #68B506; }
+.goal-art { position: relative; display: block; width: 128px; height: 96px; }
+.goal-art__pill { position: absolute; box-sizing: border-box; display: flex; align-items: center; height: 26px; padding-left: 4px; border-radius: 13px; background: #FFFFFF; box-shadow: 0 4px 10px rgba(38, 38, 38, 0.1); }
+.goal-art__disc { flex: none; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: #68B506; }
+.goal-art__line { flex: none; height: 6px; margin-left: 6px; border-radius: 3px; background: rgba(147, 71, 221, 0.45); }
+.goal-art__sheet { position: absolute; box-sizing: border-box; border-radius: 6px; }
+.goal-art__sheet--back { left: 50px; top: 18px; width: 70px; height: 84px; transform: rotate(9deg); background: rgba(255, 255, 255, 0.7); }
+.goal-art__sheet--front { left: 22px; top: 26px; width: 78px; height: 88px; padding: 9px; transform: rotate(-6deg); background: #FFFFFF; box-shadow: 0 8px 18px rgba(38, 38, 38, 0.12); }
 
 .screen--islands { padding: 36px 44px 40px; }
 .islands-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
@@ -4884,20 +4907,87 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
   border-radius: var(--r-card);
 }
 .island-drawing svg { display: block; width: 100%; max-height: 72vh; }
-.island-trail {
-  fill: none;
-  stroke: rgba(255, 255, 255, 0.85);
-  stroke-width: 10;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-dasharray: 2 16;
+/* The crossing onto a new island (`IslandArrival.tsx`): the island left
+   behind slides off to the left, its stamp having landed in its corner, as
+   the new one slides in from the right; its clouds part and the learner's
+   button pops up on its first stop. */
+.island-crossing { position: relative; overflow: hidden; border-radius: var(--r-card); }
+.island-crossing__behind {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  width: 100%;
+  animation: island-leave var(--slide-over) ease-in-out var(--slide) forwards;
 }
-.island-trail--lit { stroke-dasharray: none; stroke-width: 7; }
-.island-stop__track { fill: none; stroke: rgba(147, 71, 221, 0.18); stroke-width: 6; }
-.island-stop__ring { fill: none; stroke-width: 6; stroke-linecap: round; }
-.island-stop__tick { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
-.island-stop__ella { fill: var(--white); font-size: 15px; font-weight: 800; text-anchor: middle; }
-.island-stop__tag { font-size: 15px; font-weight: 700; paint-order: stroke; stroke: rgba(255, 255, 255, 0.9); stroke-width: 4px; }
+.island-crossing__ahead { animation: island-enter var(--slide-over) ease-in-out var(--slide) both; }
+@keyframes island-leave { to { transform: translateX(-100%); } }
+@keyframes island-enter { from { transform: translateX(100%); } to { transform: none; } }
+/* As a rubber stamp comes down on a page: big and faint, turned a little,
+   onto its place (`islandStampLanding`). */
+.island-crossing__stamp {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  animation-name: island-stamp-lands;
+  animation-timing-function: ease-in;
+  animation-fill-mode: both;
+}
+@keyframes island-stamp-lands {
+  0% { opacity: 0; transform: rotate(-8deg) scale(1.6); }
+  33% { opacity: 1; }
+  100% { opacity: 1; transform: none; }
+}
+/* Each cloud goes off to its own side and fades (`mmPartL`, `mmPartR`). */
+.island-cloud { animation-timing-function: ease-in; animation-fill-mode: forwards; }
+.island-cloud.parts-left { animation-name: island-cloud-left; }
+.island-cloud.parts-right { animation-name: island-cloud-right; }
+@keyframes island-cloud-left { to { transform: translateX(-300px); opacity: 0; } }
+@keyframes island-cloud-right { to { transform: translateX(300px); opacity: 0; } }
+.island-crossing__ahead .island-stop {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: island-stop-pops var(--marker-over) cubic-bezier(0.34, 1.56, 0.64, 1) var(--marker) both;
+}
+@keyframes island-stop-pops { from { transform: scale(0); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .island-crossing__behind { display: none; }
+  .island-crossing__ahead, .island-crossing__ahead .island-stop, .island-cloud { animation: none; }
+  .island-cloud { display: none; }
+}
+/* Mobile's tide: strokes along the shore, under the land, the outer ones
+   swelling and easing once each 9.2 s. */
+.island-tide { fill: none; stroke-linejoin: round; }
+.island-tide--swell { animation: island-tide 9.2s ease-in-out infinite; }
+@keyframes island-tide {
+  0%, 100% { stroke-width: var(--tide); }
+  25% { stroke-width: calc(var(--tide) + var(--tide-swell)); }
+  75% { stroke-width: calc(var(--tide) - var(--tide-swell)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .island-tide--swell { animation: none; }
+}
+/* The boat moored off the island (`IslandBoat.tsx`) rocks about points in its own box. */
+.island-boat { pointer-events: none; }
+.island-boat__hull, .island-boat__shadow { transform-box: view-box; transform-origin: 0 0; }
+/* The learner's stop (`IslandStop.tsx`): their button, or Ella, which
+   starts what its tag says. It shrinks a little as it is pressed. */
+.island-go { cursor: pointer; outline: none; transform-box: fill-box; transform-origin: center; transition: transform 0.12s ease-out; }
+.island-go:active { transform: scale(0.96); }
+.island-go[aria-disabled="true"] { cursor: default; }
+.island-go[aria-disabled="true"]:active { transform: none; }
+.island-go__hit { fill: transparent; }
+.island-go__focus { fill: none; stroke: var(--violet, #9347DD); stroke-width: 3; opacity: 0; }
+.island-go:focus-visible .island-go__focus { opacity: 1; }
+.island-tag { overflow: visible; pointer-events: none; }
+.island-tag__room { display: flex; align-items: center; justify-content: center; width: 100%; height: 24px; }
+.island-tag__pill {
+  height: 24px; padding: 0 10px; border-radius: 12px; background: #FFFFFF; color: #262626;
+  font-size: 11.5px; font-weight: 700; line-height: 24px; white-space: nowrap;
+  box-shadow: 0 2px 0 rgba(38, 38, 38, 0.08);
+}
+.island-tag__pill.is-ready { background: #9347DD; color: #FFFFFF; }
+.island-tag__pill.is-waiting { color: #FFFFFF; }
 
 .islands-side { display: flex; flex-direction: column; gap: 16px; }
 .island-panel,
@@ -4923,6 +5013,12 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
 }
 .island-list__row.is-ahead .island-list__mark { color: var(--ink-45); }
 .island-list__row.is-here .island-list__mark { box-shadow: 0 0 0 3px var(--white), 0 0 0 5px var(--violet); }
+/* The stamp an island crossed has earned (`IslandStamp.tsx`), in place of
+   its number in the list and of its shape in the recap's pill. */
+.island-stamp { flex: none; display: block; overflow: visible; }
+.island-stamp text { font-family: var(--body); }
+/* Beside a stamp, 42 wide, the numbers keep the names in line. */
+.island-list ol:has(.is-stamped) .island-list__mark { margin-inline: 6px; }
 .island-list__text { display: flex; flex-direction: column; min-width: 0; }
 .island-list__text strong { font-size: 14.5px; }
 .island-list__text small { color: var(--ink-55); font-size: 12.5px; }
@@ -4945,7 +5041,6 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
 }
 button.island-crossed { cursor: pointer; }
 button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, var(--white)) 80%, var(--island, var(--violet)) 20%); }
-.island-crossed svg { flex: none; width: 32px; height: 42px; }
 .island-crossed__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .island-crossed__text strong { font-size: 20px; color: var(--island, var(--violet)); }
 .island-crossed__text > span { font-size: 13.5px; font-weight: 600; color: var(--ink-70); }

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { IslandCrossedCard, IslandMapScreen, IslandStrip, islandStatsLine, stopState } from "./IslandMap";
+import { IslandCrossedCard, IslandMapScreen, IslandStrip, islandStatsLine, litTo, stopState } from "./IslandMap";
 import { Sidebar } from "./Sidebar";
 import { DEFAULT_AVATAR } from "../lib/avatar";
 import { LOOKS, Trail } from "../lib/islandLook";
@@ -89,6 +89,16 @@ describe("a stop on the trail", () => {
     ]);
     expect([0, 3].map((k) => stopState(path({ walked: 4, done: true }), 4, k))).toEqual(["cleared", "cleared"]);
   });
+
+  it("lights the trail's stones as Mobile does: a third of the way on for each talk", () => {
+    const seats = [10, 40, 70, 100];
+    expect(litTo(path({ walked: 0, part: 0 }), seats, 120, 4)).toBe(-1);
+    expect(litTo(path({ walked: 0, part: 1 }), seats, 120, 4)).toBeCloseTo(10 / 3);
+    expect(litTo(path({ walked: 1, part: 0 }), seats, 120, 4)).toBe(10);
+    expect(litTo(path({ walked: 1, part: 2 }), seats, 120, 4)).toBe(30);
+    expect(litTo(path({ walked: 4 }), seats, 120, 4)).toBe(121);
+    expect(litTo(path({ walked: 2, done: true }), seats, 120, 4)).toBe(121);
+  });
 });
 
 describe("the island map on screen", () => {
@@ -116,9 +126,26 @@ describe("the island map on screen", () => {
     expect(screen.getByRole("button", { name: "Word builder" })).toBeTruthy();
 
     rerender(<IslandMapScreen path={path({ ready: true, part: 2, talks_left: undefined })} {...props} />);
-    expect(screen.getByText("Lesson ready")).toBeTruthy();
+    // Ella stands on the stop, and its tag says what she has ready.
+    expect(screen.getByText("Start the lesson", { selector: ".island-tag__pill" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Start the lesson" }));
     expect(onLesson).toHaveBeenCalled();
+  });
+
+  it("has a stop waiting on the goals start Ella's lesson when one is ready, and say so", () => {
+    const onLesson = vi.fn();
+    const onTalk = vi.fn();
+    const props = { busy: false, onLesson, onTalk, onWord: vi.fn(), wordToday: true, onNews: vi.fn(), newsToday: false };
+    // Walked to the last stop, a goal still owed, and a lesson ready.
+    const owed = path({ walked: 4, part: 0, ready: true, talks_left: undefined, done: false });
+    const { container } = render(<IslandMapScreen path={owed} {...props} />);
+    const stop = container.querySelector(".island-drawing .island-stop .island-go")!;
+    expect(stop.getAttribute("aria-label")).toBe("Start the lesson");
+    expect(screen.getByText("Start the lesson", { selector: ".island-tag__pill" })).toBeTruthy();
+    expect(screen.queryByText("Start talking")).toBeNull();
+    fireEvent.click(stop);
+    expect(onLesson).toHaveBeenCalledTimes(1);
+    expect(onTalk).not.toHaveBeenCalled();
   });
 
   it("says one Word builder talk a day only once today's is played and the goal still open, as Mobile", () => {
@@ -154,6 +181,31 @@ describe("the island map on screen", () => {
     rerender(<IslandMapScreen path={path({ part: 0, talks_left: undefined })} {...props} />);
     expect(screen.queryByText(/more talks?$/)).toBeNull();
     expect(screen.getByRole("button", { name: "Start talking" })).toBeTruthy();
+  });
+
+  it("draws the island as Mobile's map does: its tide, scenery, trail stones and stops", () => {
+    const props = { busy: false, onLesson: vi.fn(), onTalk: vi.fn(), onWord: vi.fn(), wordToday: false, onNews: vi.fn(), newsToday: false };
+    const { container } = render(<IslandMapScreen path={path()} {...props} />);
+    const drawing = container.querySelector(".island-drawing svg")!;
+    expect(drawing.querySelectorAll(".island-tide").length).toBeGreaterThan(1);
+    // Shallows, ground and landmark, then the trail's stones and stops.
+    expect(drawing.querySelectorAll(".island-art")).toHaveLength(3);
+    expect(drawing.querySelectorAll(".island-art path").length).toBeGreaterThan(100);
+    expect(drawing.querySelectorAll("clipPath").length).toBeGreaterThan(0);
+    // Only the learner's own stop is a button-like disc; the rest are art.
+    expect(drawing.querySelectorAll(".island-stop")).toHaveLength(1);
+    expect(drawing.querySelector(".island-stop")!.getAttribute("data-state")).toBe("current");
+  });
+
+  it("moors the island's boat off its shore till the route is done, but Sri Lanka's always", () => {
+    const props = { busy: false, onLesson: vi.fn(), onTalk: vi.fn(), onWord: vi.fn(), wordToday: false, onNews: vi.fn(), newsToday: false };
+    const { container, rerender } = render(<IslandMapScreen path={path({ island: 1 })} {...props} />);
+    const boat = () => container.querySelector(".island-drawing .island-boat");
+    expect(boat()?.getAttribute("data-boat")).toBe("Maldives");
+    rerender(<IslandMapScreen path={path({ island: 1, done: true })} {...props} />);
+    expect(boat()).toBeNull();
+    rerender(<IslandMapScreen path={path({ island: 0, done: true })} {...props} />);
+    expect(boat()?.getAttribute("data-boat")).toBe("Sri Lanka");
   });
 
   it("leads a News talk goal to today's story while Home offers it, as Mobile's goals sheet", () => {
@@ -220,7 +272,9 @@ describe("the island map on screen", () => {
       <IslandCrossedCard crossing={{ island: 0, name: "Sri Lanka", talks: 1, lessons: 4, words: 10, minutes: 3 }} />,
     );
     expect(screen.getByText("Island crossed!")).toBeTruthy();
-    expect(screen.getByText("Sri Lanka")).toBeTruthy();
+    expect(screen.getByText("Sri Lanka", { selector: ".island-crossed__text span" })).toBeTruthy();
+    // The island's stamp, earned, in place of its shape.
+    expect(screen.getByRole("img", { name: "Earned stamp, Sri Lanka, Indian Ocean" })).toBeTruthy();
     // Without a way to the map, it opens nothing.
     expect(screen.queryByRole("button")).toBeNull();
     rerender(
