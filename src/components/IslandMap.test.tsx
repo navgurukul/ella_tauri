@@ -256,7 +256,9 @@ describe("the island map on screen", () => {
       <IslandCrossedCard crossing={{ island: 0, name: "Sri Lanka", talks: 1, lessons: 4, words: 10, minutes: 3 }} />,
     );
     expect(screen.getByText("Island crossed!")).toBeTruthy();
-    expect(screen.getByText("Sri Lanka")).toBeTruthy();
+    expect(screen.getByText("Sri Lanka", { selector: ".island-crossed__text span" })).toBeTruthy();
+    // The island's stamp, earned, in place of its shape.
+    expect(screen.getByRole("img", { name: "Earned stamp, Sri Lanka, Indian Ocean" })).toBeTruthy();
     // Without a way to the map, it opens nothing.
     expect(screen.queryByRole("button")).toBeNull();
     rerender(

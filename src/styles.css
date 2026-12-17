@@ -4965,6 +4965,12 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
 }
 .island-list__row.is-ahead .island-list__mark { color: var(--ink-45); }
 .island-list__row.is-here .island-list__mark { box-shadow: 0 0 0 3px var(--white), 0 0 0 5px var(--violet); }
+/* The stamp an island crossed has earned (`IslandStamp.tsx`), in place of
+   its number in the list and of its shape in the recap's pill. */
+.island-stamp { flex: none; display: block; overflow: visible; }
+.island-stamp text { font-family: var(--body); }
+/* Beside a stamp, 42 wide, the numbers keep the names in line. */
+.island-list ol:has(.is-stamped) .island-list__mark { margin-inline: 6px; }
 .island-list__text { display: flex; flex-direction: column; min-width: 0; }
 .island-list__text strong { font-size: 14.5px; }
 .island-list__text small { color: var(--ink-55); font-size: 12.5px; }
@@ -4987,7 +4993,6 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
 }
 button.island-crossed { cursor: pointer; }
 button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, var(--white)) 80%, var(--island, var(--violet)) 20%); }
-.island-crossed svg { flex: none; width: 32px; height: 42px; }
 .island-crossed__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .island-crossed__text strong { font-size: 20px; color: var(--island, var(--violet)); }
 .island-crossed__text > span { font-size: 13.5px; font-weight: 600; color: var(--ink-70); }

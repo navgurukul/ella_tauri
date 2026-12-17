@@ -6,6 +6,7 @@ import { DEFAULT_AVATAR, type Avatar } from "../lib/avatar";
 import { IslandArt } from "./IslandArt";
 import { IslandBoat } from "./IslandBoat";
 import { GoalTile, goalColours } from "./IslandGoalArt";
+import { IslandStamp } from "./IslandStamp";
 import { IslandGoStop, goLabel, tagOffset, type MyStopState } from "./IslandStop";
 
 /**
@@ -369,11 +370,18 @@ export function IslandsList({ path }: { path: PathView }) {
                     ? "Crossed"
                     : "Ahead";
           const state = index === path.island ? "here" : island.crossed ? "crossed" : index < path.island ? "passed" : "ahead";
+          // An island crossed has earned its stamp, as on Mobile's Islands
+          // page; one passed on an earlier route has none.
+          const stamped = (island.crossed !== undefined || index < path.island) && !island.bypassed && (index !== path.island || path.done);
           return (
-            <li key={island.name} className={`island-list__row is-${state}`}>
-              <span className="island-list__mark" style={{ background: state === "ahead" ? undefined : look.color }}>
-                {index + 1}
-              </span>
+            <li key={island.name} className={`island-list__row is-${state}${stamped ? " is-stamped" : ""}`}>
+              {stamped ? (
+                <IslandStamp look={look} height={48} />
+              ) : (
+                <span className="island-list__mark" style={{ background: state === "ahead" ? undefined : look.color }}>
+                  {index + 1}
+                </span>
+              )}
               <span className="island-list__text">
                 <strong>{island.name}</strong>
                 <small>{status}</small>
@@ -408,9 +416,7 @@ export function IslandCrossedCard({ crossing, onOpen }: { crossing: IslandCrossi
       style={{ "--island": look.color, "--island-tile": look.tile } as CSSProperties}
       onClick={onOpen}
     >
-      <svg viewBox={`${look.land[0] - 8} ${look.land[1] - 8} ${look.land[2] - look.land[0] + 16} ${look.land[3] - look.land[1] + 16}`} aria-hidden="true">
-        <path d={look.shore} fill={look.tile} stroke={look.color} strokeWidth={10} />
-      </svg>
+      <IslandStamp look={look} height={40} />
       <span className="island-crossed__text">
         <strong className="display">{crossingTitle(crossing)}</strong>
         <span>{lap !== undefined ? `${crossing.name} · Lap ${lap}` : crossing.name}</span>
