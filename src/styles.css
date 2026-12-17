@@ -4867,6 +4867,29 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
 .island-goal__bar i { display: block; height: 100%; border-radius: 4px; background: var(--violet); }
 .island-goal.is-done .island-goal__bar i { background: var(--green); }
 .island-goal small { display: block; margin-top: 6px; color: var(--ink-55); font-size: 12.5px; }
+/* The map panel's goals, as rows of Mobile's goals sheet: the goal's
+   picture in its tile (`IslandGoalArt.tsx`), then its name, "4 of 10", a bar
+   in its own colour and how it moves. */
+.island-goals:has(.island-goal--pictured) { gap: 18px; }
+.island-goal--pictured { display: flex; align-items: flex-start; gap: 16px; }
+.island-goal__body { flex: 1; min-width: 0; padding-top: 4px; }
+.island-goal--pictured .island-goal__head { align-items: baseline; gap: 8px; }
+.island-goal__name { font-family: var(--display); font-size: 18px; line-height: 22px; font-weight: 700; }
+.island-goal--pictured .island-goal__head b { font-size: 13px; color: rgba(38, 38, 38, 0.75); white-space: nowrap; }
+.island-goal--pictured.is-done .island-goal__head b { color: rgba(38, 38, 38, 0.75); }
+.island-goal--pictured .island-goal__bar { background: rgba(38, 38, 38, 0.1); }
+.island-goal--pictured small { font-size: 13px; line-height: 18px; font-weight: 500; color: rgba(38, 38, 38, 0.75); }
+.goal-tile { position: relative; flex: none; display: block; width: var(--goal-tile); height: var(--goal-tile); border-radius: calc(20px * var(--goal-unit)); }
+.goal-tile__crop { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+.goal-tile__picture { position: absolute; right: calc(-8px * var(--goal-unit)); bottom: calc(-4px * var(--goal-unit)); width: 128px; height: 96px; transform: scale(calc(0.56 * var(--goal-unit))); transform-origin: bottom right; }
+.goal-tick { position: absolute; top: -5px; right: -5px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: solid #FFFFFF; background: #68B506; }
+.goal-art { position: relative; display: block; width: 128px; height: 96px; }
+.goal-art__pill { position: absolute; box-sizing: border-box; display: flex; align-items: center; height: 26px; padding-left: 4px; border-radius: 13px; background: #FFFFFF; box-shadow: 0 4px 10px rgba(38, 38, 38, 0.1); }
+.goal-art__disc { flex: none; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: #68B506; }
+.goal-art__line { flex: none; height: 6px; margin-left: 6px; border-radius: 3px; background: rgba(147, 71, 221, 0.45); }
+.goal-art__sheet { position: absolute; box-sizing: border-box; border-radius: 6px; }
+.goal-art__sheet--back { left: 50px; top: 18px; width: 70px; height: 84px; transform: rotate(9deg); background: rgba(255, 255, 255, 0.7); }
+.goal-art__sheet--front { left: 22px; top: 26px; width: 78px; height: 88px; padding: 9px; transform: rotate(-6deg); background: #FFFFFF; box-shadow: 0 8px 18px rgba(38, 38, 38, 0.12); }
 
 .screen--islands { padding: 36px 44px 40px; }
 .islands-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }

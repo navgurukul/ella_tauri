@@ -5,6 +5,7 @@ import type { GoalView, IslandCrossing, IslandStats, PathView } from "../types";
 import { DEFAULT_AVATAR, type Avatar } from "../lib/avatar";
 import { IslandArt } from "./IslandArt";
 import { IslandBoat } from "./IslandBoat";
+import { GoalTile, goalColours } from "./IslandGoalArt";
 import { IslandGoStop, goLabel, tagOffset, type MyStopState } from "./IslandStop";
 
 /**
@@ -174,7 +175,7 @@ export function IslandMapScreen({
             <p className="island-panel__note">Each stop: two talks, then a lesson with Ella.</p>
             <ul className="island-goals">
               {path.goals.map((goal) => (
-                <GoalRow key={goal.kind} goal={goal} hint={goalHint(goal, path.lap, wordToday)} />
+                <GoalRow key={goal.kind} goal={goal} hint={goalHint(goal, path.lap, wordToday)} pictured />
               ))}
             </ul>
             {!path.done && (
@@ -306,9 +307,31 @@ export function litTo(path: PathView, seats: number[], length: number, stops: nu
   return from + ((seats[done] - from) * path.part) / 3;
 }
 
-function GoalRow({ goal, hint }: { goal: GoalView; hint?: string }) {
+/** One goal: on Home, its name, count and bar; on the map's panel, as a
+ * row of Mobile's goals sheet, with its picture first, "4 of 10", and the
+ * bar in the goal's own colour. */
+function GoalRow({ goal, hint, pictured = false }: { goal: GoalView; hint?: string; pictured?: boolean }) {
   const done = goal.have >= goal.need;
   const share = goal.need > 0 ? Math.min(1, goal.have / goal.need) : 1;
+  if (pictured) {
+    return (
+      <li className={`island-goal island-goal--pictured ${done ? "is-done" : ""}`.trim()} data-kind={goal.kind}>
+        <GoalTile kind={goal.kind} met={done} />
+        <div className="island-goal__body">
+          <div className="island-goal__head">
+            <span className="island-goal__name">{goalLabel(goal.kind)}</span>
+            <b>
+              {Math.min(goal.have, goal.need)} of {goal.need}
+            </b>
+          </div>
+          <div className="island-goal__bar" aria-hidden="true">
+            <i style={{ width: `${share * 100}%`, background: goalColours(goal.kind).strong }} />
+          </div>
+          {hint && <small>{hint}</small>}
+        </div>
+      </li>
+    );
+  }
   return (
     <li className={`island-goal ${done ? "is-done" : ""}`.trim()}>
       <div className="island-goal__head">
