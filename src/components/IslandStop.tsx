@@ -43,14 +43,17 @@ const HOP = 1500;
 export type MyStopState = Extract<StopState, "current" | "ready" | "waiting">;
 
 /** What the tag on the learner's stop says, and what the stop does. A
- * stop waiting on the island's goals starts Ella's lesson when one is
+ * stop waiting on the island's goals plays the island's game once it is
+ * all that is left (`game`), else starts Ella's lesson when one is
  * `ready`, as the map's own button does, and says so. */
 export function goLabel(
   state: MyStopState,
   talksLeft: number | undefined,
   ready = false,
+  game = false,
 ): { tag: string | null; label: string } {
   if (state === "ready") return { tag: "Start the lesson", label: "Start the lesson with Ella" };
+  if (state === "waiting" && game) return { tag: "Play Guess it", label: "Play Guess it" };
   if (state === "waiting") return ready ? { tag: "Start the lesson", label: "Start the lesson" } : { tag: "Start talking", label: "Start talking" };
   // With no count sent there is nothing to count down: `part` 0 alone would
   // read as two talks to go.

@@ -4882,6 +4882,8 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
 .island-goal--pictured small { font-size: 13px; line-height: 18px; font-weight: 500; color: rgba(38, 38, 38, 0.75); }
 .goal-tile { position: relative; flex: none; display: block; width: var(--goal-tile); height: var(--goal-tile); border-radius: calc(20px * var(--goal-unit)); }
 .goal-tile__crop { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+/* The island's game while it waits for the rest: a locked card's faded grey picture. */
+.goal-tile.is-locked .goal-tile__picture { filter: grayscale(1); opacity: 0.4; }
 .goal-tile__picture { position: absolute; right: calc(-8px * var(--goal-unit)); bottom: calc(-4px * var(--goal-unit)); width: 128px; height: 96px; transform: scale(calc(0.56 * var(--goal-unit))); transform-origin: bottom right; }
 .goal-tick { position: absolute; top: -5px; right: -5px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: solid #FFFFFF; background: #68B506; }
 .goal-art { position: relative; display: block; width: 128px; height: 96px; }

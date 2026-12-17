@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { IslandCrossedCard, IslandMapScreen, IslandStrip, islandStatsLine, litTo, stopState } from "./IslandMap";
+import { IslandCrossedCard, IslandMapScreen, IslandStrip, gameOpen, islandStatsLine, litTo, stopState, waits } from "./IslandMap";
 import { Sidebar } from "./Sidebar";
 import { DEFAULT_AVATAR } from "../lib/avatar";
 import { LOOKS, Trail } from "../lib/islandLook";
@@ -240,6 +240,47 @@ describe("the island map on screen", () => {
     rerender(<IslandMapScreen path={met} {...props} newsToday={true} />);
     expect(screen.queryByRole("button", { name: "News talk" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Word builder" })).toBeNull();
+  });
+
+  it("keeps Sri Lanka's game grey till the rest is done, then plays it from the map's buttons", () => {
+    const words = { kind: "words", have: 10, need: 10 };
+    const word = { kind: "word", have: 1, need: 1 };
+    const game = { kind: "guess", have: 0, need: 1 };
+    const onGuess = vi.fn();
+    const onTalk = vi.fn();
+    const props = { busy: false, onLesson: vi.fn(), onTalk, onWord: vi.fn(), wordToday: false, onNews: vi.fn(), newsToday: false, onGuess };
+    // A stop still to walk: the game waits, grey.
+    const walking = path({ goals: [words, word, game] });
+    expect([gameOpen(walking), waits(walking, game)]).toEqual([false, true]);
+    const { container, rerender } = render(<IslandMapScreen path={walking} {...props} />);
+    const row = () => container.querySelector('.island-goal[data-kind="guess"]')!;
+    expect(row().textContent).toContain("Guess it");
+    expect(row().textContent).toContain("Unlocks when the rest is done.");
+    expect(row().querySelector(".goal-tile")).toHaveClass("is-locked");
+    expect(row().querySelector(".goal-art--guess")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Start talking" }));
+    expect(onTalk).toHaveBeenCalled();
+
+    // Walked, but a goal short: still waiting.
+    const short = path({ walked: 4, part: 0, goals: [{ ...words, have: 9 }, word, game] });
+    expect(gameOpen(short)).toBe(false);
+
+    // Walked, every other goal met: the game is open, and the buttons play it.
+    const open = path({ walked: 4, part: 0, goals: [words, word, game] });
+    expect([gameOpen(open), waits(open, game)]).toEqual([true, false]);
+    rerender(<IslandMapScreen path={open} {...props} />);
+    expect(row().textContent).toContain("Play one guessing game with Ella.");
+    expect(row().querySelector(".goal-tile")).not.toHaveClass("is-locked");
+    fireEvent.click(container.querySelector(".island-panel .btn--talk")!);
+    expect(container.querySelector(".island-panel .btn--talk")?.textContent).toBe("Play Guess it");
+    expect(onGuess).toHaveBeenCalledTimes(1);
+    // The stop the learner waits on says so, and plays it too.
+    fireEvent.click(container.querySelector(".island-stop .island-go")!);
+    expect(onGuess).toHaveBeenCalledTimes(2);
+    expect(container.querySelector(".island-stop .island-go")?.getAttribute("aria-label")).toBe("Play Guess it");
+
+    // An island with no game has none to open.
+    expect(gameOpen(path({ walked: 4, goals: [words, word] }))).toBe(false);
   });
 
   it("lists every island, those crossed with what they took", () => {

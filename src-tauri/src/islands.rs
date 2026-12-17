@@ -1,6 +1,6 @@
-//! The island map: Ella Mobile's `islands.ts`, rule for rule, but without the
-//! games two of the first islands end in there (Guess it and Word chain are
-//! not on the laptop yet), so every island here crosses as one with no game.
+//! The island map: Ella Mobile's `islands.ts`, rule for rule, but without
+//! Word chain, the Maldives' game there, which is not on the laptop yet: the
+//! Maldives crosses here as an island with no game.
 //!
 //! - The learner walks a path of stops across each island. A stop is two
 //!   successful talks and then Ella's lesson, by her own count
@@ -10,6 +10,8 @@
 //!   Word builder or News talk, since they stepped on.
 //! - It is crossed once the path is walked and every goal met, by the talk
 //!   whose end made it so. The next island is stepped onto at once.
+//! - Sri Lanka ends in a game, Guess it: its last goal, open once the rest
+//!   is done, and only a talk of it crosses the island.
 //! - The last island, Andaman, repeats: each lap is its path again, with ten
 //!   new words of the learner's own and its talks.
 //! - Islands are apart from levels: a learner can be on any island at any
@@ -69,10 +71,18 @@ pub struct Island {
     /// The mode of its other goal, and how many talks of it since stepping on.
     pub mode: Mode,
     pub talks: u32,
+    /// The island's own game, by the kind its talks are kept as: played
+    /// last, and only a talk of it crosses. `None` for an island with none.
+    pub game: Option<&'static str>,
 }
 
 const fn island(id: u32, name: &'static str, stops: u32, words: u32, mode: Mode, talks: u32) -> Island {
-    Island { id, name, stops, words, mode, talks }
+    Island { id, name, stops, words, mode, talks, game: None }
+}
+
+/// An island that ends in a game, of kind `game`.
+const fn with_game(island: Island, game: &'static str) -> Island {
+    Island { game: Some(game), ..island }
 }
 
 /// The last island, walked again and again in laps.
@@ -83,7 +93,7 @@ pub const REPEAT_WORDS: u32 = 10;
 
 /// Every island, in the order the route crosses them.
 pub const ISLANDS: [Island; 17] = [
-    island(0, "Sri Lanka", 4, 10, Mode::Word, 1),
+    with_game(island(0, "Sri Lanka", 4, 10, Mode::Word, 1), GUESS_KIND),
     island(1, "Maldives", 4, 25, Mode::Word, 2),
     island(2, "Mauritius", 5, 50, Mode::News, 1),
     island(3, "Madagascar", 5, 80, Mode::Word, 3),
@@ -107,6 +117,7 @@ pub const LESSON_KIND: &str = "lesson";
 pub const PLACEMENT_KIND: &str = "placement";
 pub const WORD_KIND: &str = "word";
 pub const NEWS_KIND: &str = "news";
+pub const GUESS_KIND: &str = "guess";
 /// The goal of words made the learner's own.
 pub const WORDS_GOAL: &str = "words";
 
@@ -305,13 +316,17 @@ pub fn path(rows: &[IslandRow], yours: u32, talks: &[KindTalks], lesson: LessonN
 
 /// Whether the learner's path on the island they are on is walked and its
 /// talks had: the cheap part of [`crossing`], asked first so their words
-/// are counted only when this talk could be the one.
-pub fn walked_and_talked(rows: &[IslandRow], talks: &[KindTalks], offered: Offered) -> bool {
+/// are counted only when this talk, of kind `ended`, could be the one. On an
+/// island with a game only a talk of it can.
+pub fn walked_and_talked(rows: &[IslandRow], talks: &[KindTalks], offered: Offered, ended: &str) -> bool {
     let Some((index, here)) = here(rows) else {
         return false;
     };
     let island = ISLANDS[index];
     if here.crossed && island != ANDAMAN {
+        return false;
+    }
+    if island.game.is_some_and(|game| game != ended) {
         return false;
     }
     lessons_taken(talks) >= island.stops && moved_by(talks, goal_mode(&island, offered)) >= island.talks
@@ -332,16 +347,18 @@ pub struct CrossNow {
     pub yours: u32,
 }
 
-/// The crossing the talk that has just ended makes, if the island the
-/// learner is on now has its path walked and every goal met; `None`
-/// otherwise. Arguments as for [`path`].
-pub fn crossing(rows: &[IslandRow], yours: u32, talks: &[KindTalks], offered: Offered) -> Option<CrossNow> {
-    if !walked_and_talked(rows, talks, offered) {
+/// The crossing the talk that has just ended, of kind `ended`, makes, if the
+/// island the learner is on now has its path walked and every goal met;
+/// `None` otherwise. The island's game is no goal to meet first: it is this
+/// very talk. Arguments as for [`path`].
+pub fn crossing(rows: &[IslandRow], yours: u32, talks: &[KindTalks], offered: Offered, ended: &str) -> Option<CrossNow> {
+    if !walked_and_talked(rows, talks, offered, ended) {
         return None;
     }
     let (index, here) = here(rows)?;
     let island = ISLANDS[index];
-    if !goals_of(&island, yours, talks, here, offered).iter().all(|goal| goal.have >= goal.need) {
+    let goals = goals_of(&island, yours, talks, here, offered);
+    if !goals.iter().all(|goal| Some(goal.kind.as_str()) == island.game || goal.have >= goal.need) {
         return None;
     }
     let andaman = island == ANDAMAN;
@@ -368,10 +385,17 @@ fn goals_of(island: &Island, yours: u32, talks: &[KindTalks], here: &IslandRow, 
     } else {
         (yours, island.words)
     };
-    vec![
+    let mut goals = vec![
         GoalView { kind: WORDS_GOAL.into(), have, need },
         GoalView { kind: mode.kind().into(), have: moved_by(talks, mode), need: island.talks },
-    ]
+    ];
+    // The island's own game, played last: one talk of it, which crosses the
+    // island. So none counts before that talk, and one played early leaves
+    // it still to play.
+    if let Some(game) = island.game {
+        goals.push(GoalView { kind: game.into(), have: 0, need: 1 });
+    }
+    goals
 }
 
 /// The mode of an island's other goal for this learner: one they can move
@@ -511,8 +535,9 @@ mod tests {
             [
                 GoalView { kind: "words".into(), have: 10, need: 10 },
                 GoalView { kind: "word".into(), have: 0, need: 1 },
+                GoalView { kind: "guess".into(), have: 0, need: 1 },
             ],
-            "no game on the laptop"
+            "its game last"
         );
         assert_eq!(path.islands.len(), 17);
         assert!(path.islands.iter().all(|island| island.crossed.is_none() && !island.bypassed));
@@ -569,8 +594,8 @@ mod tests {
         let words_only = talks(&[("lesson", 5, 5, 0), ("word", 2, 0, 0)]);
         let goal = path(&rows, 99, &words_only, WAITING, Offered { news: true }).unwrap().goals[1].clone();
         assert_eq!(goal, GoalView { kind: "news".into(), have: 2, need: ISLANDS[2].talks });
-        assert!(walked_and_talked(&rows, &words_only, Offered { news: true }));
-        assert!(crossing(&rows, 99, &words_only, Offered { news: true }).is_some());
+        assert!(walked_and_talked(&rows, &words_only, Offered { news: true }, "lesson"));
+        assert!(crossing(&rows, 99, &words_only, Offered { news: true }, "lesson").is_some());
         // Word builder still counts only its own talks.
         assert_eq!(moved_by(&talks(&[("news", 3, 0, 0), ("word", 1, 0, 0)]), Mode::Word), 1);
     }
@@ -580,15 +605,15 @@ mod tests {
         let rows = [row(0, true), row(1, false)];
         let had = talks(&[("lesson", 4, 4, 60_000), ("word", 2, 0, 60_000), ("talk", 2, 2, 60_000), ("placement", 1, 0, 0)]);
         // Short of words: not yet.
-        assert!(crossing(&rows, 24, &had, Offered::default()).is_none());
+        assert!(crossing(&rows, 24, &had, Offered::default(), "lesson").is_none());
         // Short of a lesson: not yet, words or no.
         let short = talks(&[("lesson", 4, 3, 0), ("word", 2, 0, 0)]);
-        assert!(!walked_and_talked(&rows, &short, Offered::default()));
-        assert!(crossing(&rows, 99, &short, Offered::default()).is_none());
+        assert!(!walked_and_talked(&rows, &short, Offered::default(), "lesson"));
+        assert!(crossing(&rows, 99, &short, Offered::default(), "lesson").is_none());
         // Short of Word talks: not yet.
-        assert!(crossing(&rows, 99, &talks(&[("lesson", 4, 4, 0), ("word", 1, 0, 0)]), Offered::default()).is_none());
+        assert!(crossing(&rows, 99, &talks(&[("lesson", 4, 4, 0), ("word", 1, 0, 0)]), Offered::default(), "lesson").is_none());
 
-        let crossed = crossing(&rows, 25, &had, Offered::default()).unwrap();
+        let crossed = crossing(&rows, 25, &had, Offered::default(), "lesson").unwrap();
         assert_eq!(
             crossed.crossing,
             Crossing {
@@ -600,7 +625,32 @@ mod tests {
         );
         assert_eq!((crossed.island, crossed.next, crossed.andaman, crossed.yours), (1, Some(2), false, 25));
         // Crossed, it is not crossed again.
-        assert!(crossing(&[row(0, true), row(1, true)], 25, &had, Offered::default()).is_none());
+        assert!(crossing(&[row(0, true), row(1, true)], 25, &had, Offered::default(), "lesson").is_none());
+    }
+
+    #[test]
+    fn sri_lanka_is_crossed_only_by_its_game_once_everything_else_is_done() {
+        let rows = [row(0, false)];
+        let had = talks(&[("lesson", 4, 4, 0), ("word", 1, 0, 0), ("guess", 2, 0, 0)]);
+        // Every other goal met: a lesson, a word talk or a talk cannot cross it.
+        for ended in ["lesson", "word", "talk"] {
+            assert!(!walked_and_talked(&rows, &had, Offered::default(), ended), "{ended}");
+            assert!(crossing(&rows, 10, &had, Offered::default(), ended).is_none(), "{ended}");
+        }
+        // A game played while the rest is still to do crosses nothing.
+        assert!(crossing(&rows, 9, &had, Offered::default(), "guess").is_none(), "short of words");
+        let short = talks(&[("lesson", 4, 3, 0), ("word", 1, 0, 0)]);
+        assert!(crossing(&rows, 10, &short, Offered::default(), "guess").is_none(), "short of a lesson");
+        // Games played before count for nothing: the goal waits for this one.
+        let path = path(&rows, 10, &had, WAITING, Offered::default()).unwrap();
+        assert_eq!(path.goals[2], GoalView { kind: "guess".into(), have: 0, need: 1 });
+
+        let crossed = crossing(&rows, 10, &had, Offered::default(), "guess").unwrap();
+        assert_eq!((crossed.crossing.name.as_str(), crossed.next), ("Sri Lanka", Some(1)));
+        assert_eq!(crossed.crossing.stats.talks, 3, "the games count among its talks");
+        // The Maldives has no game here: Word chain is not on the laptop yet.
+        assert_eq!(ISLANDS[1].game, None);
+        assert!(ISLANDS[1..].iter().all(|island| island.game.is_none()));
     }
 
     #[test]
@@ -633,7 +683,7 @@ mod tests {
         assert!(!finished_only(15));
 
         let had = talks(&[("lesson", 5, 5, 0), ("word", 4, 0, 0)]);
-        let lap = crossing(&rows, 210, &had, Offered::default()).unwrap();
+        let lap = crossing(&rows, 210, &had, Offered::default(), "lesson").unwrap();
         assert_eq!((lap.andaman, lap.next, lap.laps, lap.crossing.lap), (true, None, 0, Some(1)));
         assert_eq!(lap.crossing.stats.words, 10);
 
@@ -645,8 +695,8 @@ mod tests {
         let second = path(&rows, 215, &[], WAITING, Offered::default()).unwrap();
         assert_eq!((second.lap, second.done, second.walked), (Some(2), false, 0));
         assert_eq!(second.goals[0], GoalView { kind: "words".into(), have: 5, need: 10 });
-        assert!(crossing(&rows, 219, &had, Offered::default()).is_none());
-        assert_eq!(crossing(&rows, 220, &had, Offered::default()).unwrap().crossing.lap, Some(2));
+        assert!(crossing(&rows, 219, &had, Offered::default(), "lesson").is_none());
+        assert_eq!(crossing(&rows, 220, &had, Offered::default(), "lesson").unwrap().crossing.lap, Some(2));
         assert_eq!(to_step_onto(&rows, 220), None, "nowhere further to step");
     }
 }

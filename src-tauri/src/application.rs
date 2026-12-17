@@ -664,12 +664,13 @@ impl AppService {
         };
         let talks = self.database.talks_since(here.entered_seq, islands::finished_only(index))?;
         let offered = self.islands_offered()?;
+        let ended = self.database.session_curriculum(session_id)?.kind.unwrap_or_else(|| "talk".into());
         // The words take reading every answer, so only for a talk that could be the one.
-        if !islands::walked_and_talked(&rows, &talks, offered) {
+        if !islands::walked_and_talked(&rows, &talks, offered, &ended) {
             return Ok(());
         }
         let yours = vocab::yours_count(&self.database.spoken_turns()?, first_name(&learner.name));
-        if let Some(cross) = islands::crossing(&rows, yours, &talks, offered) {
+        if let Some(cross) = islands::crossing(&rows, yours, &talks, offered, &ended) {
             self.database.cross_island(session_id, &cross)?;
         }
         Ok(())
@@ -5294,6 +5295,7 @@ mod tests {
         }
         let snapshot_keys = vec![
             "engine_status",
+            "guess",
             "learner",
             "lesson",
             "news",
@@ -6827,6 +6829,26 @@ mod curriculum_flow_tests {
         session.id
     }
 
+    /// Starts a Guess it game and answers Ella's questions at length: a talk
+    /// the learner spoke in, long enough for notes on their words, not yet
+    /// ended.
+    fn start_guess_game(service: &AppService) -> String {
+        let game = service.start_guess().unwrap();
+        service.guess_next(&game.id, 0).unwrap();
+        for answer in LONG_TALK {
+            service.send_text_turn(&game.id, answer).unwrap();
+        }
+        game.id
+    }
+
+    /// Plays a Guess it game, Sri Lanka's own: started, answered in, ended.
+    fn play_guess(service: &AppService) -> String {
+        let game = start_guess_game(service);
+        service.complete_session(&game).unwrap();
+        service.assess_session(&game).unwrap();
+        game
+    }
+
     #[test]
     fn the_island_map_is_shown_only_where_it_is_switched_on() {
         let heard = Arc::new(Mutex::new(Heard::default()));
@@ -6875,11 +6897,15 @@ mod curriculum_flow_tests {
             last = take_lesson(&service);
             if stop + 1 < stops {
                 assert_eq!(path().walked, stop + 1, "the lesson clears the stop");
-                assert!(service.island_crossing(&last).unwrap().is_none());
             }
+            assert!(service.island_crossing(&last).unwrap().is_none());
         }
+        // Every goal met but its game, which is open now and crosses it.
+        assert_eq!(path().goals[2], islands::GoalView { kind: "guess".into(), have: 0, need: 1 });
+        assert_eq!(path().island, 0, "the last lesson leaves Sri Lanka's game to play");
+        let last = play_guess(&service);
 
-        let crossed = service.island_crossing(&last).unwrap().expect("the last lesson crosses Sri Lanka");
+        let crossed = service.island_crossing(&last).unwrap().expect("Guess it crosses Sri Lanka");
         assert_eq!((crossed.island, crossed.name.as_str(), crossed.lap), (0, "Sri Lanka", None));
         assert_eq!(crossed.stats.lessons, stops);
         assert_eq!(crossed.stats.words, yours, "every word counts on the first island");
@@ -6927,17 +6953,16 @@ mod curriculum_flow_tests {
         let service = judged(Judge::new(&heard)).with_island_map(true);
         place_at(&service, "A1", 1);
         walk_sri_lanka_to_its_last_lesson(&service);
+        take_lesson(&service);
 
-        let lesson = service.start_lesson().unwrap();
-        for _ in 1..=lesson_prompt::LESSON_GOODBYE_BY {
-            service.send_text_turn(&lesson.id, "I walked to school yesterday").unwrap();
-        }
+        let game = start_guess_game(&service);
+        service.complete_session(&game).unwrap();
         let begun = std::cell::RefCell::new(None);
         service
-            .assess_session_with(&lesson.id, &|_| {
+            .assess_session_with(&game, &|_| {
                 // Scores kept, fixes still to come: the island is crossed
                 // already, and the learner starts their next talk.
-                assert!(service.island_crossing(&lesson.id).unwrap().is_some(), "crossed before the fixes");
+                assert!(service.island_crossing(&game).unwrap().is_some(), "crossed before the fixes");
                 *begun.borrow_mut() = Some(service.start_session("street-food").unwrap().id);
             })
             .unwrap();
@@ -6959,26 +6984,29 @@ mod curriculum_flow_tests {
     }
 
     #[test]
-    fn a_crossing_missed_when_the_app_stopped_is_made_by_the_next_talk() {
+    fn a_crossing_missed_when_the_app_stopped_is_made_by_the_next_talk_that_can_make_it() {
         let heard = Arc::new(Mutex::new(Heard::default()));
         let service = judged(Judge::new(&heard)).with_island_map(true);
         place_at(&service, "A1", 1);
         walk_sri_lanka_to_its_last_lesson(&service);
+        take_lesson(&service);
 
-        let lesson = service.start_lesson().unwrap();
-        for _ in 1..=lesson_prompt::LESSON_GOODBYE_BY {
-            service.send_text_turn(&lesson.id, "I walked to school yesterday").unwrap();
-        }
+        let game = start_guess_game(&service);
+        service.complete_session(&game).unwrap();
         // Scored and kept, and the app stopped before the crossing.
-        service.assess_now(&lesson.id, &|_| {}).unwrap();
+        service.assess_now(&game, &|_| {}).unwrap();
         let path = service.bootstrap().unwrap().path.unwrap();
         assert_eq!((path.island, path.walked), (0, islands::ISLANDS[0].stops), "walked, and not crossed by a read");
 
-        let next = service.start_session("street-food").unwrap();
-        service.send_text_turn(&next.id, LONG_TALK[0]).unwrap();
-        service.complete_session(&next.id).unwrap();
-        service.assess_session(&next.id).unwrap();
-        assert_eq!(service.island_crossing(&next.id).unwrap().expect("crossed").name, "Sri Lanka");
+        // Sri Lanka ends in its game: a talk of another kind cannot cross it.
+        let talk = service.start_session("street-food").unwrap();
+        service.send_text_turn(&talk.id, LONG_TALK[0]).unwrap();
+        service.complete_session(&talk.id).unwrap();
+        service.assess_session(&talk.id).unwrap();
+        assert!(service.island_crossing(&talk.id).unwrap().is_none());
+
+        let next = play_guess(&service);
+        assert_eq!(service.island_crossing(&next).unwrap().expect("crossed").name, "Sri Lanka");
         assert_eq!(service.bootstrap().unwrap().path.unwrap().island, 1);
     }
 
@@ -7003,7 +7031,7 @@ mod curriculum_flow_tests {
     }
 
     #[test]
-    fn a_word_builder_talk_that_meets_the_last_goal_crosses_the_island_itself() {
+    fn a_word_builder_talk_that_meets_the_last_goal_leaves_the_game_to_cross_the_island() {
         let heard = Arc::new(Mutex::new(Heard::default()));
         let service = judged(Judge::new(&heard)).with_island_map(true);
         place_at(&service, "A1", 1);
@@ -7018,15 +7046,18 @@ mod curriculum_flow_tests {
         let word = service.start_word().unwrap();
         service.send_text_turn(&word.id, "I do not know it").unwrap();
         end_as_the_window_does(&service, &word.id);
+        assert!(service.island_crossing(&word.id).unwrap().is_none(), "Sri Lanka ends in its game");
 
-        assert_eq!(service.island_crossing(&word.id).unwrap().expect("its own crossing").name, "Sri Lanka");
+        let game = start_guess_game(&service);
+        end_as_the_window_does(&service, &game);
+        assert_eq!(service.island_crossing(&game).unwrap().expect("its own crossing").name, "Sri Lanka");
         let path = service.bootstrap().unwrap().path.unwrap();
         assert_eq!(path.island, 1);
         assert_eq!(path.goals[1], islands::GoalView { kind: "word".into(), have: 0, need: 2 }, "not counted twice");
     }
 
     #[test]
-    fn a_talk_whose_words_meet_the_last_goal_crosses_the_island_itself() {
+    fn a_talk_whose_words_meet_the_last_goal_leaves_the_game_to_cross_the_island() {
         let heard = Arc::new(Mutex::new(Heard::default()));
         let service = judged(Judge::new(&heard)).with_island_map(true);
         place_at(&service, "A1", 1);
@@ -7047,7 +7078,10 @@ mod curriculum_flow_tests {
         }
 
         assert!(service.island_crossing(&talks[0]).unwrap().is_none(), "the talk before did not win the words");
-        assert_eq!(service.island_crossing(&talks[1]).unwrap().expect("its own crossing").name, "Sri Lanka");
+        assert!(service.island_crossing(&talks[1]).unwrap().is_none(), "Sri Lanka ends in its game");
+        let game = start_guess_game(&service);
+        end_as_the_window_does(&service, &game);
+        assert_eq!(service.island_crossing(&game).unwrap().expect("its own crossing").name, "Sri Lanka");
         assert_eq!(service.bootstrap().unwrap().path.unwrap().island, 1);
     }
 
@@ -7078,21 +7112,17 @@ mod curriculum_flow_tests {
         let service = judged(Judge::new(&heard)).with_island_map(true);
         place_at(&service, "A1", 1);
         walk_sri_lanka_to_its_last_lesson(&service);
+        take_lesson(&service);
 
-        let lesson = service.start_lesson().unwrap();
-        for _ in 1..=lesson_prompt::LESSON_GOODBYE_BY {
-            service.send_text_turn(&lesson.id, "I walked to school yesterday").unwrap();
-        }
-        // Scored, the island's every goal met, and not yet crossed.
-        service.assess_now(&lesson.id, &|_| {}).unwrap();
-        let silent = service.start_session("street-food").unwrap();
+        // The island's every goal met but its game, and a game left unplayed.
+        let silent = service.start_guess().unwrap();
         service.complete_session(&silent.id).unwrap();
         service.cross_island_after(&silent.id);
         assert!(service.database.island_crossing(&silent.id).unwrap().is_none(), "nothing said, nothing crossed");
         assert_eq!(islands::here(&service.database.islands().unwrap()).unwrap().0, 0);
 
-        service.cross_island_after(&lesson.id);
-        assert_eq!(service.island_crossing(&lesson.id).unwrap().expect("crossed").name, "Sri Lanka");
+        let game = play_guess(&service);
+        assert_eq!(service.island_crossing(&game).unwrap().expect("crossed").name, "Sri Lanka");
     }
 
     #[test]
