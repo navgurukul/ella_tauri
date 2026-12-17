@@ -4907,6 +4907,54 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
   border-radius: var(--r-card);
 }
 .island-drawing svg { display: block; width: 100%; max-height: 72vh; }
+/* The crossing onto a new island (`IslandArrival.tsx`): the island left
+   behind slides off to the left, its stamp having landed in its corner, as
+   the new one slides in from the right; its clouds part and the learner's
+   button pops up on its first stop. */
+.island-crossing { position: relative; overflow: hidden; border-radius: var(--r-card); }
+.island-crossing__behind {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  width: 100%;
+  animation: island-leave var(--slide-over) ease-in-out var(--slide) forwards;
+}
+.island-crossing__ahead { animation: island-enter var(--slide-over) ease-in-out var(--slide) both; }
+@keyframes island-leave { to { transform: translateX(-100%); } }
+@keyframes island-enter { from { transform: translateX(100%); } to { transform: none; } }
+/* As a rubber stamp comes down on a page: big and faint, turned a little,
+   onto its place (`islandStampLanding`). */
+.island-crossing__stamp {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  animation-name: island-stamp-lands;
+  animation-timing-function: ease-in;
+  animation-fill-mode: both;
+}
+@keyframes island-stamp-lands {
+  0% { opacity: 0; transform: rotate(-8deg) scale(1.6); }
+  33% { opacity: 1; }
+  100% { opacity: 1; transform: none; }
+}
+/* Each cloud goes off to its own side and fades (`mmPartL`, `mmPartR`). */
+.island-cloud { animation-timing-function: ease-in; animation-fill-mode: forwards; }
+.island-cloud.parts-left { animation-name: island-cloud-left; }
+.island-cloud.parts-right { animation-name: island-cloud-right; }
+@keyframes island-cloud-left { to { transform: translateX(-300px); opacity: 0; } }
+@keyframes island-cloud-right { to { transform: translateX(300px); opacity: 0; } }
+.island-crossing__ahead .island-stop {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: island-stop-pops var(--marker-over) cubic-bezier(0.34, 1.56, 0.64, 1) var(--marker) both;
+}
+@keyframes island-stop-pops { from { transform: scale(0); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .island-crossing__behind { display: none; }
+  .island-crossing__ahead, .island-crossing__ahead .island-stop, .island-cloud { animation: none; }
+  .island-cloud { display: none; }
+}
 /* Mobile's tide: strokes along the shore, under the land, the outer ones
    swelling and easing once each 9.2 s. */
 .island-tide { fill: none; stroke-linejoin: round; }

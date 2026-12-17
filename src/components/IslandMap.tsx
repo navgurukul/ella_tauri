@@ -1,8 +1,9 @@
-import { useMemo, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { paintLand, paintTrail, tideOf } from "../lib/islandArt/scenery";
 import { LOOKS, MAP, SHADOW, Trail, lookOf, shoreOf, type IslandLook } from "../lib/islandLook";
 import type { GoalView, IslandCrossing, IslandStats, PathView } from "../types";
 import { DEFAULT_AVATAR, type Avatar } from "../lib/avatar";
+import { ARRIVAL, IslandClouds, stillMotion } from "./IslandArrival";
 import { IslandArt } from "./IslandArt";
 import { IslandBoat } from "./IslandBoat";
 import { GoalTile, goalColours } from "./IslandGoalArt";
@@ -122,6 +123,8 @@ export function IslandMapScreen({
   onNews,
   newsToday,
   avatar = DEFAULT_AVATAR,
+  arrival = null,
+  onArrived,
 }: {
   path: PathView;
   busy: boolean;
@@ -137,8 +140,34 @@ export function IslandMapScreen({
   newsToday: boolean;
   /** The learner's avatar, in their button on their stop. */
   avatar?: Avatar;
+  /** An island crossed that the map has not yet shown the learner moving
+   * on from: it plays the crossing, once, as the map opens. */
+  arrival?: IslandCrossing | null;
+  /** The crossing has been taken up to play: it is not to play again. */
+  onArrived?: () => void;
 }) {
   const { name, stops, look } = islandHere(path);
+  // The crossing plays from the island just before this one; a lap of
+  // Andaman, or the last island crossed, has nowhere to slide on to.
+  const [playing] = useState(() =>
+    arrival && arrival.island === path.island - 1 && !path.done && !stillMotion() ? arrival : null,
+  );
+  const [stage, setStage] = useState<"leaving" | "arriving" | null>(playing ? "leaving" : null);
+  useEffect(() => {
+    if (arrival) onArrived?.();
+    // Taken up once, as the map opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!playing) return undefined;
+    const header = window.setTimeout(() => setStage("arriving"), Math.round(ARRIVAL.header * 1000));
+    const end = window.setTimeout(() => setStage(null), Math.round(ARRIVAL.end * 1000));
+    return () => {
+      window.clearTimeout(header);
+      window.clearTimeout(end);
+    };
+  }, [playing]);
+  const left = playing && stage === "leaving" ? islandHere({ ...path, island: playing.island }) : null;
   const goalsMet = path.goals.every((goal) => goal.have >= goal.need);
   // As Mobile's goals sheet: a goal that counts the day's talks leads
   // straight to that talk while Home still offers it.
@@ -148,9 +177,9 @@ export function IslandMapScreen({
       <header className="islands-head">
         <div>
           <p className="eyebrow">
-            Island {path.island + 1} of {path.islands.length}
+            Island {(left ? playing!.island : path.island) + 1} of {path.islands.length}
           </p>
-          <h1 className="display page-title">{name}</h1>
+          <h1 className="display page-title">{left ? left.name : name}</h1>
         </div>
         <div className="islands-head__chips">
           {path.lap !== undefined && path.lap > 1 && <span className="island-chip">Lap {path.lap}</span>}
@@ -161,14 +190,18 @@ export function IslandMapScreen({
       </header>
 
       <div className="islands-grid">
-        <IslandDrawing
-          path={path}
-          look={look}
-          stops={stops}
-          avatar={avatar}
-          busy={busy}
-          onGo={path.ready ? onLesson : onTalk}
-        />
+        {playing && stage !== null ? (
+          <CrossingStage crossing={playing} path={path} avatar={avatar} busy={busy} onGo={path.ready ? onLesson : onTalk} />
+        ) : (
+          <IslandDrawing
+            path={path}
+            look={look}
+            stops={stops}
+            avatar={avatar}
+            busy={busy}
+            onGo={path.ready ? onLesson : onTalk}
+          />
+        )}
 
         <div className="islands-side">
           <section className="card island-panel">
@@ -219,6 +252,8 @@ function IslandDrawing({
   avatar,
   busy,
   onGo,
+  arriving = false,
+  boat = true,
 }: {
   path: PathView;
   look: IslandLook;
@@ -227,6 +262,10 @@ function IslandDrawing({
   busy: boolean;
   /** What the learner's stop starts: a talk, or Ella's lesson once ready. */
   onGo: () => void;
+  /** Being arrived on: its clouds part and the learner's button pops up. */
+  arriving?: boolean;
+  /** Its boat; not on the island being left. */
+  boat?: boolean;
 }) {
   const trail = useMemo(() => new Trail(look), [look]);
   const shore = shoreOf(look.name);
@@ -243,7 +282,7 @@ function IslandDrawing({
   const pad = 24;
   const height = look.height + pad * 2;
   return (
-    <figure className="island-drawing" style={{ background: look.water }}>
+    <figure className={`island-drawing${arriving ? " is-arriving" : ""}`} style={{ background: look.water }}>
       <svg
         viewBox={`0 ${-pad} ${MAP.width} ${height}`}
         role="img"
@@ -268,7 +307,7 @@ function IslandDrawing({
         <IslandArt marks={stones} />
         {/* The island's boat waits off its shore till the island is
             crossed; Sri Lanka's, at the start of the route, is always there. */}
-        {(!path.done || look.name === "Sri Lanka") && <IslandBoat name={look.name} index={LOOKS.indexOf(look)} />}
+        {boat && (!path.done || look.name === "Sri Lanka") && <IslandBoat name={look.name} index={LOOKS.indexOf(look)} />}
         {/* The stops ahead and those cleared are drawn with the trail; the
             learner's own is their button, or Ella once her lesson is ready. */}
         {points.map((at, k) => {
@@ -291,8 +330,47 @@ function IslandDrawing({
             />
           );
         })}
+        {arriving && <IslandClouds name={look.name} />}
       </svg>
     </figure>
+  );
+}
+
+/** The crossing as the laptop plays it: the island left behind, every stop
+ * ticked, its stamp landing in its corner; then the map slides on to the
+ * new island, whose clouds part, and the learner's button pops up there. */
+function CrossingStage({
+  crossing,
+  path,
+  avatar,
+  busy,
+  onGo,
+}: {
+  crossing: IslandCrossing;
+  path: PathView;
+  avatar: Avatar;
+  busy: boolean;
+  onGo: () => void;
+}) {
+  const here = islandHere(path);
+  const behind = islandHere({ ...path, island: crossing.island });
+  // The island left behind as crossed: every stop cleared, nothing owed.
+  const walked: PathView = { ...path, island: crossing.island, walked: behind.stops, part: 0, ready: false, talks_left: undefined, done: true };
+  return (
+    <div className="island-crossing" data-testid="island-crossing" style={{ "--slide": `${ARRIVAL.slide}s`, "--slide-over": `${ARRIVAL.slideOver}s` } as CSSProperties}>
+      <div className="island-crossing__behind" aria-hidden="true">
+        <IslandDrawing path={walked} look={behind.look} stops={behind.stops} avatar={avatar} busy onGo={() => undefined} boat={false} />
+        <span
+          className="island-crossing__stamp"
+          style={{ animationDelay: `${ARRIVAL.stampLands}s`, animationDuration: `${ARRIVAL.stampOver}s` }}
+        >
+          <IslandStamp look={behind.look} height={92} />
+        </span>
+      </div>
+      <div className="island-crossing__ahead" style={{ "--marker": `${ARRIVAL.marker}s`, "--marker-over": `${ARRIVAL.markerOver}s` } as CSSProperties}>
+        <IslandDrawing path={path} look={here.look} stops={here.stops} avatar={avatar} busy={busy} onGo={onGo} arriving />
+      </div>
+    </div>
   );
 }
 

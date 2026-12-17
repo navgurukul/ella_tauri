@@ -132,8 +132,9 @@ export default function App() {
   const [movedOn, setMovedOn] = useState<Assessment | null>(null);
   /** The island a finished talk crossed: in its recap's band while that is
    * up (a talk's, not a role's), else in a toast wherever the learner is (`seen` once either shows
-   * it), as a step or level finished late is (`movedOn`). */
-  const [crossed, setCrossed] = useState<{ sessionId: string; crossing: IslandCrossing; seen: boolean } | null>(null);
+   * it), as a step or level finished late is (`movedOn`); `played` once the
+   * map has played the learner moving on from it. */
+  const [crossed, setCrossed] = useState<{ sessionId: string; crossing: IslandCrossing; seen: boolean; played?: boolean } | null>(null);
   // The crossing's own recap is up, and shows it in its band: no toast need.
   // A role's recap has no room for it, so the toast says it there too.
   const crossingOnRecap =
@@ -1003,6 +1004,8 @@ export default function App() {
             onNews={() => void handleNews()}
             newsToday={Boolean(snapshot.news)}
             avatar={avatar}
+            arrival={crossed && !crossed.played ? crossed.crossing : null}
+            onArrived={() => setCrossed((current) => current && { ...current, played: true })}
           />
         )}
         {screen === "topics" && (
