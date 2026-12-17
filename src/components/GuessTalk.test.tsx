@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { answeredOf, DailyGuessCard, endPill, GuessProgress, guessButtons, questionOn } from "./GuessTalk";
+import { answeredOf, DailyGuessCard, endPill, GuessProgress, guessButtons, GuessStarters, questionOn } from "./GuessTalk";
 import type { GuessShown } from "../types";
 
 const SHOWN: GuessShown = {
@@ -65,5 +65,22 @@ describe("Home's Guess it card", () => {
     render(<DailyGuessCard disabled={false} onStart={onStart} />);
     fireEvent.click(screen.getByRole("button", { name: /Guess it, 3 min/ }));
     expect(onStart).toHaveBeenCalled();
+  });
+});
+
+describe("GuessStarters", () => {
+  it("offers each starter to hear, and shows the one being said", () => {
+    const onHear = vi.fn();
+    render(<GuessStarters starters={["Is it…?", "Can you…?"]} saying={0} disabled={false} onHear={onHear} />);
+    const group = screen.getByRole("group", { name: "You could start with" });
+    expect(group).toHaveTextContent("Is it…?");
+    expect(screen.getByRole("button", { name: "Hear “Is it…?”" })).toHaveClass("is-saying");
+    fireEvent.click(screen.getByRole("button", { name: "Hear “Can you…?”" }));
+    expect(onHear).toHaveBeenCalledWith(1);
+  });
+
+  it("can't be heard while Ella is busy", () => {
+    render(<GuessStarters starters={["Yes, it is."]} saying={null} disabled onHear={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Hear “Yes, it is.”" })).toBeDisabled();
   });
 });

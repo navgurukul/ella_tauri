@@ -186,6 +186,8 @@ export interface GuessShown {
   score: { you: number; ella: number };
   /** At a game's end, whose game comes next. */
   next: GuessGame | null;
+  /** Words a beginner may start with while someone asks; absent for others. */
+  starters?: string[];
 }
 
 /** A Guess it talk moved on by a button: Ella's line, the game, and her line said. */
@@ -881,6 +883,8 @@ export interface EllaBridge {
   /** Today's word said by Ella, for the speaker on a word talk's card.
    * Tauri bridge only; in the browser it falls back to system speech. */
   speakWord?(sessionId: string): Promise<SpokenLine>;
+  /** One of the game's starters, by its place among them, said by Ella. */
+  speakGuessStarter?(sessionId: string, index: number): Promise<SpokenLine>;
   getSession(sessionId: string): Promise<Session>;
   sendTextTurn(sessionId: string, text: string): Promise<TurnResult>;
   sendVoiceTurn(input: VoiceTurnInput): Promise<TurnResult>;

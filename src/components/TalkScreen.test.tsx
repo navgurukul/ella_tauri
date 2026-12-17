@@ -441,9 +441,46 @@ describe("Guess it on the talk screen", () => {
     expect(screen.getByTestId("guess-progress")).toHaveTextContent("tiger");
     expect(screen.getByTestId("guess-progress")).toHaveTextContent("Question 1 of 12");
     expect(document.querySelector(".talk-copy")).not.toHaveClass("is-guess-end");
+    // While she asks, the stage closes up round the game's card.
+    expect(document.querySelector(".talk-copy")).toHaveClass("is-guess-play");
     finish(said[1]);
     // Now an answer is asked for: the mic opens.
     await waitFor(() => expect(mic.start).toHaveBeenCalledOnce());
+  });
+
+  it("lets a beginner hear the starters Ella's question may be answered with", async () => {
+    const said = linesSaid();
+    const session = await openGuess(
+      { phase: "ask", step: 1, asked: 1, starters: ["Yes, it is.", "No, it isn't."] },
+      "Does it live in water?",
+    );
+    const speak = vi.fn().mockResolvedValue({ audio: null, speech_words: [], streamed_segments: 0 });
+    (bridge as { speakGuessStarter?: unknown }).speakGuessStarter = speak;
+    try {
+      await finish(said[0]);
+      // Beside "Hear it again", in one row.
+      const row = screen.getByRole("button", { name: /hear it again/i }).parentElement!;
+      expect(row).toHaveClass("talk-hints", "has-starters");
+      expect(row).toContainElement(screen.getByRole("group", { name: "You could start with" }));
+      const no = screen.getByRole("button", { name: "Hear “No, it isn't.”" });
+      fireEvent.click(no);
+      await waitFor(() => expect(said).toHaveLength(2));
+      // The backend is asked for it by its place, and says only that.
+      expect(speak).toHaveBeenCalledWith(session.id, 1);
+      expect(said[1].text).toBe("No, it isn't.");
+      expect(no).toHaveClass("is-saying");
+      expect(screen.getByRole("button", { name: "Hear “Yes, it is.”" })).not.toHaveClass("is-saying");
+      await finish(said[1]);
+      expect(no).not.toHaveClass("is-saying");
+    } finally {
+      delete (bridge as { speakGuessStarter?: unknown }).speakGuessStarter;
+    }
+  });
+
+  it("shows no starters to anyone the game offers none", async () => {
+    await openGuess({ phase: "ask", step: 1, asked: 1 }, "Does it live in water?");
+    expect(screen.queryByRole("group", { name: "You could start with" })).not.toBeInTheDocument();
+    expect(document.querySelector(".talk-hints")).not.toHaveClass("has-starters");
   });
 
   it("answers Ella's guess with Yes and No, never the mic", async () => {
@@ -465,6 +502,7 @@ describe("Guess it on the talk screen", () => {
     expect(screen.getByRole("button", { name: "Now you guess" })).toBeInTheDocument();
     // The stage closes up round the tall card, but only at a game's end.
     expect(document.querySelector(".talk-copy")).toHaveClass("is-guess-end");
+    expect(document.querySelector(".talk-copy")).not.toHaveClass("is-guess-play");
   });
 
   it("sends what was written by itself once Ella has given up", async () => {

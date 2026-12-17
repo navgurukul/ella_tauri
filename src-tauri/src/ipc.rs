@@ -318,6 +318,17 @@ pub async fn speak_fix(
     off_main_thread(move || service.speak_fix(&session_id, index.unwrap_or(0))).await
 }
 
+/// A beginner's starter in a Guess it game, said by Ella, by its place.
+#[tauri::command]
+pub async fn speak_guess_starter(
+    state: State<'_, AppState>,
+    session_id: String,
+    index: usize,
+) -> Result<SpokenLine, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.speak_guess_starter(&session_id, index)).await
+}
+
 /// Today's word, said by Ella: the speaker on a word talk's card.
 #[tauri::command]
 pub async fn speak_word(

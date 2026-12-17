@@ -1506,7 +1506,7 @@ impl AppService {
             messages: vec![opening.clone()],
             word: None,
             news: None,
-            guess: Some(guess::guess_view(&talk)),
+            guess: Some(guess::guess_view(&talk, &position.level)),
         };
         self.database
             .create_guess_session(&session, &opening, &position.level, &guess::keep(&talk))?;
@@ -1529,6 +1529,10 @@ impl AppService {
         let talk = meta.guess_talk.as_deref().and_then(guess::read_guess_talk).ok_or_else(|| {
             EllaError::Conflict("This game can't go on. Start Guess it again.".into())
         })?;
+        let level = match meta.level_code {
+            Some(level) => level,
+            None => self.placement()?.0.level,
+        };
         let (moved, message) = if talk.step == after + 1 {
             let said = session
                 .messages
@@ -1541,10 +1545,6 @@ impl AppService {
         } else if talk.step != after {
             return Err(EllaError::Conflict("This game has moved on. Open it again.".into()));
         } else {
-            let level = match meta.level_code {
-                Some(level) => level,
-                None => self.placement()?.0.level,
-            };
             let (moved, line) = guess::move_on(&talk, &level)
                 .ok_or_else(|| EllaError::Conflict("The game can't move on from here.".into()))?;
             let message = Message {
@@ -1571,7 +1571,33 @@ impl AppService {
                 SpokenLine { audio: None, speech_words: Vec::new(), speech_phonemes: Vec::new(), streamed_segments: 0 }
             }
         };
-        Ok(GuessMoved { ella_message: message, guess: guess::guess_view(&moved), spoken })
+        Ok(GuessMoved { ella_message: message, guess: guess::guess_view(&moved, &level), spoken })
+    }
+
+    /// One of the starters a beginner is offered in a Guess it game
+    /// (`guess::starters`), by its place among them, said by Ella. Only those
+    /// the game offers now are said: the window names none of its own.
+    pub fn speak_guess_starter(&self, session_id: &str, index: usize) -> EllaResult<SpokenLine> {
+        let meta = self.database.session_curriculum(session_id)?;
+        if meta.kind.as_deref() != Some(GUESS_KIND) {
+            return Err(EllaError::NotFound("This talk is not a game of Guess it.".into()));
+        }
+        let talk = meta.guess_talk.as_deref().and_then(guess::read_guess_talk);
+        let level = match meta.level_code {
+            Some(level) => level,
+            None => self.placement()?.0.level,
+        };
+        let line = talk
+            .as_ref()
+            .and_then(|talk| guess::starters(talk, &level).get(index).copied())
+            .ok_or_else(|| EllaError::NotFound("There is no starter to hear here.".into()))?;
+        let synthesized = self.engine.speak(line, None)?;
+        Ok(SpokenLine {
+            streamed_segments: synthesized.segments,
+            audio: synthesized.audio,
+            speech_words: synthesized.words,
+            speech_phonemes: synthesized.phonemes,
+        })
     }
 
     /// News talk: Ella reads the day's story, told for the learner's level,
@@ -1786,7 +1812,16 @@ impl AppService {
         let mut session = self.database.session(id)?;
         session.word = self.word_talk_of(id)?.map(|talk| talk.shown());
         session.news = self.news_talk_of(id)?.map(|talk| talk.shown());
-        session.guess = self.guess_talk_of(id)?.map(|talk| guess::guess_view(&talk));
+        session.guess = match self.guess_talk_of(id)? {
+            Some(talk) => {
+                let level = match self.database.session_curriculum(id)?.level_code {
+                    Some(level) => level,
+                    None => self.placement()?.0.level,
+                };
+                Some(guess::guess_view(&talk, &level))
+            }
+            None => None,
+        };
         Ok(session)
     }
 
@@ -2962,7 +2997,7 @@ impl AppService {
             }
             Phase::Guess | Phase::Ask if flagged => {
                 let (talk, line) = screened(&talk);
-                return self.finish_guess_turn(session, turn, clean, flagged, talk, line, trace, timed);
+                return self.finish_guess_turn(session, turn, level, clean, flagged, talk, line, trace, timed);
             }
             Phase::Guess if guess::says_yes(clean) => guess::got_it(&talk),
             Phase::Guess if talk.asked >= guess::MOST_QUESTIONS => guess::give_up(&talk),
@@ -2990,11 +3025,11 @@ impl AppService {
             // Nothing was asked for: the learner spoke while writing, or at a game's end.
             Phase::Write | Phase::End | Phase::Guess => {
                 let line = guess::waiting_line(&talk);
-                return self.finish_guess_turn(session, turn, clean, flagged, talk, line, trace, timed);
+                return self.finish_guess_turn(session, turn, level, clean, flagged, talk, line, trace, timed);
             }
         };
         let line = after.line.clone();
-        self.finish_guess_turn(session, turn, clean, flagged, after, line, trace, timed)
+        self.finish_guess_turn(session, turn, level, clean, flagged, after, line, trace, timed)
     }
 
     /// The rest of a Guess it turn, as for a word talk's: the talk never
@@ -3004,6 +3039,7 @@ impl AppService {
         &self,
         session: &Session,
         turn: u32,
+        level: &str,
         clean: &str,
         flagged: bool,
         after: GuessTalk,
@@ -3015,7 +3051,7 @@ impl AppService {
         let mut result = self.finish_mode_turn(session, turn, clean, flagged, false, None, reply, trace, timed, "guess_scripted", &|learner, ella, spoken_ms| {
             self.database.persist_guess_turn(&session.id, Some(learner), ella, spoken_ms, &kept)
         })?;
-        result.guess = Some(guess::guess_view(&after));
+        result.guess = Some(guess::guess_view(&after, level));
         Ok(result)
     }
 
@@ -10547,5 +10583,24 @@ mod guess_talk_tests {
         service.guess_next(&session.id, 0).unwrap();
         let answer = reply(&service, &session.id, "No");
         assert_eq!(answer.ella_message.content, guess::scene_of("animal").more[0]);
+    }
+
+    #[test]
+    fn a_beginner_hears_the_starters_the_game_offers_and_no_other_line() {
+        let (service, _) = cloud(Vec::new());
+        let level = service.placement().unwrap().0.level;
+        assert!(["A0", "A1", "A2"].contains(&level.as_str()), "a new learner starts as a beginner: {level}");
+        let session = service.start_guess().unwrap();
+        assert!(session.guess.unwrap().starters.is_empty(), "nothing to say while they write");
+        assert!(service.speak_guess_starter(&session.id, 0).is_err());
+
+        let moved = service.guess_next(&session.id, 0).unwrap();
+        assert_eq!(moved.guess.starters, guess::ANSWER_STARTERS);
+        assert_eq!(service.get_session(&session.id).unwrap().guess.unwrap().starters, guess::ANSWER_STARTERS);
+        assert!(service.speak_guess_starter(&session.id, 1).is_ok());
+        assert!(service.speak_guess_starter(&session.id, 2).is_err(), "only those it offers");
+
+        let talk = service.start_session("street-food").unwrap();
+        assert!(service.speak_guess_starter(&talk.id, 0).is_err(), "not a game");
     }
 }

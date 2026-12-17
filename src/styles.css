@@ -231,6 +231,46 @@ button { font-family: inherit; }
 .btn--replay svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
 .btn--compact { height: 40px; padding: 0 22px; font-size: 14px; }
+
+/* "Hear it again" and, for a beginner in Guess it, the starters beside it in
+   one row. With no starters the row is no box, and the button stands alone. */
+.talk-hints { display: contents; }
+.talk-hints.has-starters { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
+
+/* A beginner's starters in Guess it (Mobile's hint chips): white, with a blue
+   disc to hear each, and a blue wash while Ella says it. */
+.guess-starters { display: contents; }
+.guess-starter {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 14px 0 6px;
+  border-radius: 20px;
+  border: 1.5px solid var(--ink-10);
+  background: var(--white);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.guess-starter:not(:disabled):hover { border-color: #5B7DEF; }
+.guess-starter.is-saying { background: #E4ECFB; border-color: #5B7DEF; }
+.guess-starter:disabled { cursor: not-allowed; opacity: 0.55; }
+.guess-starter:focus-visible { outline: 3px solid var(--violet); outline-offset: 3px; }
+.guess-starter__disc {
+  display: inline-grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #5B7DEF;
+  color: var(--white);
+}
+.guess-starter__disc svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.guess-starter__disc .guess-starter__cone { fill: currentColor; }
+.guess-starter__disc .wave { gap: 2px; height: 14px; }
+.guess-starter__disc .wave > span { width: 3px; background: var(--white); }
+.guess-starter__line { font-size: 17px; font-weight: 700; }
 .btn--block { width: 100%; }
 
 .link-button {
@@ -5251,6 +5291,7 @@ button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, 
 .daily-guess__text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .daily-guess__title { overflow: hidden; font-size: 20px; line-height: 1.1; white-space: nowrap; text-overflow: ellipsis; }
 .daily-guess__mark { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--white); font-size: 26px; }
+.talk-copy.is-guess-play { gap: 12px; }
 .talk-copy.is-guess-end { gap: 10px; }
 
 /* Guess it's tile on the recap (Mobile's `GuessRecapCard`): its indigo

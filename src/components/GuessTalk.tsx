@@ -1,4 +1,5 @@
 import type { GuessEnding, GuessShown } from "../types";
+import { SpeakingWave } from "./EllaMascot";
 
 /**
  * Guess it on the talk screen, as on Ella Mobile (`guess_area.dart`), its
@@ -277,4 +278,48 @@ export function GuessControls({
     default:
       return null;
   }
+}
+
+/**
+ * The words a beginner may start with while someone asks (Mobile's hint
+ * chips): each is a tap from Ella saying it, so it can be said after her.
+ */
+export function GuessStarters({
+  starters,
+  saying,
+  disabled,
+  onHear,
+}: {
+  starters: string[];
+  /** The place of the one she is saying, if any. */
+  saying: number | null;
+  disabled: boolean;
+  onHear: (index: number) => void;
+}) {
+  return (
+    <div className="guess-starters" role="group" aria-label="You could start with">
+      {starters.map((line, index) => (
+        <button
+          key={line}
+          type="button"
+          className={`guess-starter${saying === index ? " is-saying" : ""}`}
+          disabled={disabled}
+          aria-label={`Hear “${line}”`}
+          onClick={() => onHear(index)}
+        >
+          <span className="guess-starter__disc" aria-hidden="true">
+            {saying === index ? (
+              <SpeakingWave />
+            ) : (
+              <svg viewBox="0 0 24 24" width="15" height="15">
+                <path className="guess-starter__cone" d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" />
+                <path d="M15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11" />
+              </svg>
+            )}
+          </span>
+          <span className="display guess-starter__line">{line}</span>
+        </button>
+      ))}
+    </div>
+  );
 }

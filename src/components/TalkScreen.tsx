@@ -16,6 +16,7 @@ import {
   GuessEnd,
   GuessProgress,
   GuessRole,
+  GuessStarters,
   GuessWrite,
   guessButtons,
 } from "./GuessTalk";
@@ -141,6 +142,8 @@ export function TalkScreen({
   // Word of the day: the playback that is Ella saying the word on its card,
   // so its disc shows her wave while she does.
   const [wordPlayback, setWordPlayback] = useState<number | null>(null);
+  /** The starter Ella is saying, by its place, and the playback saying it. */
+  const [starterPlayback, setStarterPlayback] = useState<{ index: number; generation: number } | null>(null);
   // What Ella says when a recording had no words in it. Shown in place of the
   // last real reply while it is on screen, but never written into
   // `session.messages` - there is nothing to persist or replay, and the
@@ -482,6 +485,26 @@ export function TalkScreen({
     playElla(word.text, line?.audio ? line : undefined);
     // `playElla` starts a playback of its own; the disc follows that one.
     setWordPlayback(playbackGeneration.current);
+  }
+
+  /**
+   * Ella says one of a beginner's starters in a Guess it game, as she says
+   * today's word: an answer being given is put down unsent, and the mic opens
+   * again once she has said it.
+   */
+  async function hearStarter(index: number) {
+    const line = session.guess?.starters?.[index];
+    if (!line) return;
+    setReaction(null);
+    setRetryPrompt(null);
+    if (state === "listening") void dropCapture();
+    stopPlayback();
+    const generation = playbackGeneration.current;
+    setStarterPlayback({ index, generation });
+    const spoken = await bridge.speakGuessStarter?.(session.id, index).catch(() => undefined);
+    if (!mounted.current || playbackGeneration.current !== generation) return;
+    playElla(line, spoken?.audio ? spoken : undefined);
+    setStarterPlayback({ index, generation: playbackGeneration.current });
   }
 
   /**
@@ -985,8 +1008,13 @@ export function TalkScreen({
   // she starts, which reads as a flicker.
   const followingWords = following && state === "speaking";
   const sayingWord = state === "speaking" && wordPlayback === playbackGeneration.current;
+  const sayingStarter =
+    state === "speaking" && starterPlayback?.generation === playbackGeneration.current
+      ? starterPlayback.index
+      : null;
   const interactionLocked = sending || micStarting || state === "thinking";
   const guessShown = session.guess ?? null;
+  const starters = guessShown?.starters ?? [];
   // Ella now starts talking while the turn is still committing, so for a moment
   // she is speaking and the microphone is not yet available. Promising an
   // interrupt the button will not accept reads as a broken control.
@@ -1059,9 +1087,18 @@ export function TalkScreen({
       </header>
 
       <div className="talk-stage">
-        {/* At a game's end the card is tall: the stage closes up round it, so
-            "Hear it again" stays clear of Ella's ears. */}
-        <div className={`talk-copy${guessShown?.phase === "end" ? " is-guess-end" : ""}`}>
+        {/* A game puts a card above Ella's line: while someone asks or
+            guesses, and more so at its end, where the card is tall, the stage
+            closes up round it, so "Hear it again" stays clear of Ella's ears. */}
+        <div
+          className={`talk-copy${
+            guessShown?.phase === "end"
+              ? " is-guess-end"
+              : guessShown?.phase === "ask" || guessShown?.phase === "guess"
+                ? " is-guess-play"
+                : ""
+          }`}
+        >
           {session.word && (
             <WordCard
               word={session.word}
@@ -1130,31 +1167,45 @@ export function TalkScreen({
             </div>
           )}
 
-          {latestElla && (
-            <button
-              type="button"
-              className="btn btn--replay"
-              disabled={interactionLocked}
-              onClick={() => {
-                setReaction(null);
-                // The audio here has always been the real last question - only
-                // the screen could still be showing a retry prompt on top of
-                // it, from before this button was pressed.
-                setRetryPrompt(null);
-                // The mic opens by itself after every line, so it is usually
-                // open here. Hearing the line again puts the answer down
-                // unsent, and the mic opens again once Ella has said it.
-                if (state === "listening") void dropCapture();
-                playElla(latestElla.content, movedLine ?? lastTurn ?? openingLine ?? undefined);
-              }}
-            >
-              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-                <path d="M3 12a9 9 0 109-9" />
-                <path d="M3 4v5h5" />
-              </svg>
-              Hear it again
-            </button>
-          )}
+          {/* A beginner's starters sit beside "Hear it again", as Mobile's
+              hints do, so the stage is no taller for them and stays clear of
+              Ella's ears. Without them the row is no box at all. */}
+          <div className={`talk-hints${starters.length > 0 ? " has-starters" : ""}`}>
+            {latestElla && (
+              <button
+                type="button"
+                className="btn btn--replay"
+                disabled={interactionLocked}
+                onClick={() => {
+                  setReaction(null);
+                  // The audio here has always been the real last question - only
+                  // the screen could still be showing a retry prompt on top of
+                  // it, from before this button was pressed.
+                  setRetryPrompt(null);
+                  // The mic opens by itself after every line, so it is usually
+                  // open here. Hearing the line again puts the answer down
+                  // unsent, and the mic opens again once Ella has said it.
+                  if (state === "listening") void dropCapture();
+                  playElla(latestElla.content, movedLine ?? lastTurn ?? openingLine ?? undefined);
+                }}
+              >
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                  <path d="M3 12a9 9 0 109-9" />
+                  <path d="M3 4v5h5" />
+                </svg>
+                Hear it again
+              </button>
+            )}
+
+            {starters.length > 0 && (
+              <GuessStarters
+                starters={starters}
+                saying={sayingStarter}
+                disabled={interactionLocked}
+                onHear={(index) => void hearStarter(index)}
+              />
+            )}
+          </div>
 
           {error && (
             <p className="inline-error talk-error" role="alert">

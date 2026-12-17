@@ -450,10 +450,34 @@ pub struct GuessShown {
     pub score: Score,
     /// At a game's end, whose game comes next.
     pub next: Option<Game>,
+    /// The words a beginner may start with, each a tap from being heard
+    /// ([`starters`]); none for anyone else, nor while nobody is asking.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub starters: Vec<String>,
 }
 
-/// What the window is shown of `talk`.
-pub fn guess_view(talk: &GuessTalk) -> GuessShown {
+/// The levels that get [`starters`].
+const BEGINNERS: [&str; 3] = ["A0", "A1", "A2"];
+/// To answer Ella's question in her game.
+pub const ANSWER_STARTERS: [&str; 2] = ["Yes, it is.", "No, it isn't."];
+/// To ask her one in theirs.
+pub const QUESTION_STARTERS: [&str; 2] = ["Is it…?", "Can you…?"];
+
+/// The words a beginner may start with (Mobile's `GuessView.starters`): an
+/// answer to Ella's question in her game, a question in theirs. None for a
+/// learner past A2, nor while she is not asking.
+pub fn starters(talk: &GuessTalk, level: &str) -> &'static [&'static str] {
+    if talk.phase != Phase::Ask || !BEGINNERS.contains(&level) {
+        return &[];
+    }
+    match talk.game {
+        Game::Ella => &ANSWER_STARTERS,
+        Game::You => &QUESTION_STARTERS,
+    }
+}
+
+/// What the window is shown of `talk`, for a learner at `level`.
+pub fn guess_view(talk: &GuessTalk, level: &str) -> GuessShown {
     let end = talk.phase == Phase::End;
     GuessShown {
         game: talk.game,
@@ -470,6 +494,7 @@ pub fn guess_view(talk: &GuessTalk) -> GuessShown {
         note: if end { talk.note.clone() } else { String::new() },
         score: talk.score,
         next: end.then_some(if talk.game == Game::Ella { Game::You } else { Game::Ella }),
+        starters: starters(talk, level).iter().map(|&line| line.to_owned()).collect(),
     }
 }
 
@@ -935,13 +960,13 @@ mod tests {
         let guess = Asked { step: Move::Guess, say: "Is it an umbrella?".into(), guess: "umbrella".into() };
         let talk = after_answer(&talk, &guess, "Yes");
         assert_eq!((talk.phase, talk.guess.as_deref()), (Phase::Guess, Some("umbrella")));
-        assert_eq!(guess_view(&talk).guess.as_deref(), Some("umbrella"));
+        assert_eq!(guess_view(&talk, "B1").guess.as_deref(), Some("umbrella"));
         assert!(says_yes(YES) && says_yes("yeah it is") && !says_yes(NO));
         let won = got_it(&talk);
         assert_eq!((won.phase, won.result, won.score), (Phase::End, Some(Ending::Got), Score { you: 0, ella: 1 }));
         assert_eq!(won.line, "Yes! An umbrella! I knew it.");
         assert_eq!(won.games, [Played { game: Game::Ella, result: Ending::Got, word: Some("umbrella".into()), asked: 3 }]);
-        assert_eq!(guess_view(&won).next, Some(Game::You));
+        assert_eq!(guess_view(&won, "B1").next, Some(Game::You));
     }
 
     #[test]
@@ -993,7 +1018,7 @@ mod tests {
         let thing = talk.thing.clone().unwrap();
         // A beginner gets one of the first ten.
         assert!(scene_of("bag").things[..10].contains(&thing.as_str()));
-        let shown = serde_json::to_string(&guess_view(&talk)).unwrap();
+        let shown = serde_json::to_string(&guess_view(&talk, "B1")).unwrap();
         assert!(!shown.contains(&format!("\"{thing}\"")), "{shown}");
         assert!(names("is it an umbrella?", "umbrella") && names("Umbrellas!", "umbrella") && !names("is it umbrellaish", "umbrella"));
 
@@ -1005,7 +1030,7 @@ mod tests {
         let found = after_question(&chat, &Answered { found: true, question: true, say: String::new() }, "Is it a phone?");
         assert_eq!((found.result, found.score), (Some(Ending::Found), Score { you: 1, ella: 1 }));
         assert_eq!(found.line, format!("Yes, my {thing}! Well done."));
-        assert_eq!(guess_view(&found).word.as_deref(), Some(thing.as_str()));
+        assert_eq!(guess_view(&found, "B1").word.as_deref(), Some(thing.as_str()));
 
         // Then Ella's game again.
         let (again, line) = move_on(&found, "A1").unwrap();
@@ -1062,5 +1087,30 @@ mod tests {
         assert_eq!(named("glass").lower, "a glass");
         assert_eq!(named("rice").lower, "rice");
         assert_eq!(bare("  the water bottle!"), "water bottle");
+    }
+
+    #[test]
+    fn a_beginner_is_offered_starters_only_while_someone_asks() {
+        let talk = plan_guess("animal", false, 0);
+        // Writing their thing: nobody asks yet.
+        assert!(starters(&talk, "A1").is_empty());
+        let (asking, _) = move_on(&talk, "A1").unwrap();
+        assert_eq!(asking.phase, Phase::Ask);
+        assert_eq!(starters(&asking, "A1"), ["Yes, it is.", "No, it isn't."]);
+        assert_eq!(starters(&asking, "A0").len(), 2);
+        assert_eq!(starters(&asking, "A2").len(), 2);
+        // Past A2, none.
+        assert!(starters(&asking, "B1").is_empty());
+        assert!(starters(&asking, "C1").is_empty());
+        // In the learner's game, questions to ask her.
+        let theirs = GuessTalk { game: Game::You, ..asking.clone() };
+        assert_eq!(starters(&theirs, "A2"), ["Is it…?", "Can you…?"]);
+        // Her guess has its buttons, and a game's end its own.
+        assert!(starters(&GuessTalk { phase: Phase::Guess, ..asking.clone() }, "A1").is_empty());
+        assert!(starters(&GuessTalk { phase: Phase::End, ..asking.clone() }, "A1").is_empty());
+        // The window is sent them, and nothing for anyone else.
+        assert_eq!(guess_view(&asking, "A1").starters, ["Yes, it is.", "No, it isn't."]);
+        let sent = serde_json::to_value(guess_view(&asking, "B1")).unwrap();
+        assert!(sent.get("starters").is_none(), "{sent}");
     }
 }
