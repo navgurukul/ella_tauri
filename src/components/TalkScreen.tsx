@@ -8,6 +8,17 @@ import {
 } from "./EllaMascot";
 import { PartnerFigure } from "./CastScreen";
 import { MicGlyph } from "./HomeScreen";
+import {
+  GUESS_FORGOT,
+  GUESS_NO,
+  GUESS_YES,
+  GuessControls,
+  GuessEnd,
+  GuessProgress,
+  GuessRole,
+  GuessWrite,
+  guessButtons,
+} from "./GuessTalk";
 import { NewsCard } from "./NewsTalk";
 import { wordFormsAt, WordCard } from "./WordOfTheDay";
 import { bridge } from "../lib/bridge";
@@ -121,6 +132,12 @@ export function TalkScreen({
   // Ella's opening, kept so "Hear it again" can replay it with its timings
   // instead of dropping to the system voice.
   const [openingLine, setOpeningLine] = useState<SpokenLine | null>(null);
+  // Guess it: what the learner wrote in Ella's game, which stays in the
+  // window till she gives up; whether it has been sent since; and her line
+  // as a button last moved the game, for "Hear it again".
+  const [written, setWritten] = useState("");
+  const [revealSent, setRevealSent] = useState(false);
+  const [movedLine, setMovedLine] = useState<SpokenLine | null>(null);
   // Word of the day: the playback that is Ella saying the word on its card,
   // so its disc shows her wave while she does.
   const [wordPlayback, setWordPlayback] = useState<number | null>(null);
@@ -504,6 +521,12 @@ export function TalkScreen({
     if (!answerDue || sending || micStarting || state !== "resting") return;
     setAnswerDue(false);
     if (typing || pendingSummary || hidden.current || !voice.current.supported) return;
+    // In Guess it, writing, Ella's guess and a game's end are buttons, not
+    // answers; once she has given up, what the learner wrote goes by itself.
+    if (guessButtons(session.guess)) {
+      if (session.guess?.phase === "reveal" && !revealSent) void showThing();
+      return;
+    }
     llog("mic:auto-open", `${speaker} finished speaking; opening the mic for the answer`);
     void beginListening(true);
     // beginListening is redeclared every render; the state it reads is fresh.
@@ -769,15 +792,22 @@ export function TalkScreen({
   async function submitText(event: FormEvent) {
     event.preventDefault();
     if (!input.trim() || sending) return;
+    if (await sendTyped(input)) setInput("");
+  }
+
+  /** Sends `text` as a typed turn: what the learner typed, or one of Guess
+   * it's buttons and the thing they wrote. Whether it got through. */
+  async function sendTyped(text: string): Promise<boolean> {
+    if (!text.trim() || sending) return false;
     markTurnStart("TEXT TURN");
-    llog("ipc:send_text_turn", `invoking Rust with ${input.trim().length} chars`);
+    llog("ipc:send_text_turn", `invoking Rust with ${text.trim().length} chars`);
     setSending(true);
     setState("thinking");
     setError(null);
     armReplyQueue();
     try {
       const ipcStarted = performance.now();
-      const result = await bridge.sendTextTurn(session.id, input);
+      const result = await bridge.sendTextTurn(session.id, text);
       llog(
         "ipc:result",
         `Rust round-trip took ${(performance.now() - ipcStarted).toFixed(1)}ms ` +
@@ -785,21 +815,55 @@ export function TalkScreen({
       );
       llog("ella-reply", `"${result.ella_message.content}"`);
       logServerTimings(result.timings);
-      setInput("");
       applyResult(result);
       llog(
         "turn:playback-ready",
         `END-TO-END submit -> playback started: ${turnElapsed().toFixed(1)}ms`,
       );
+      return true;
     } catch (reason) {
       llog("turn:error", `text turn failed after ${turnElapsed().toFixed(1)}ms: ${errorMessage(reason)}`);
       stopPlayback();
       setState("resting");
       flashReaction("error", 1800);
       setError(errorMessage(reason));
+      return false;
     } finally {
       setSending(false);
     }
+  }
+
+  /** Guess it moved on by a button: "I've got one", "Now you guess" or "Play
+   * again". Ella's line joins the talk and she says it. */
+  async function moveGuess() {
+    const shown = session.guess;
+    if (!shown || sending || !bridge.guessNext) return;
+    setSending(true);
+    setError(null);
+    setReaction(null);
+    try {
+      const moved = await bridge.guessNext(session.id, shown.step);
+      if (!mounted.current) return;
+      onSessionChange({ ...session, messages: [...session.messages, moved.ella_message], guess: moved.guess });
+      setLastTurn(null);
+      setMovedLine(moved.spoken);
+      // A new game of Ella's has a new card to write on, empty.
+      if (moved.guess.phase === "write") setWritten("");
+      setRevealSent(false);
+      playElla(moved.ella_message.content, moved.spoken);
+    } catch (reason) {
+      flashReaction("error", 1800);
+      setError(errorMessage(reason));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  /** Once Ella has given up, what the learner wrote goes by itself, or that
+   * they forgot should nothing be written. */
+  async function showThing() {
+    setRevealSent(true);
+    await sendTyped(written.trim() || GUESS_FORGOT);
   }
 
   function applyResult(result: TurnResult) {
@@ -808,8 +872,10 @@ export function TalkScreen({
       messages: [...session.messages, result.learner_message, result.ella_message],
       // A word talk's card moves on with it: to the next word revised.
       ...(result.word ? { word: result.word } : {}),
+      ...(result.guess ? { guess: result.guess } : {}),
     });
     setRetryPrompt(null);
+    setMovedLine(null);
     setLastTurn(result);
     flashReaction("success");
     // The backend has already closed the session, but Ella's last line has not
@@ -920,6 +986,7 @@ export function TalkScreen({
   const followingWords = following && state === "speaking";
   const sayingWord = state === "speaking" && wordPlayback === playbackGeneration.current;
   const interactionLocked = sending || micStarting || state === "thinking";
+  const guessShown = session.guess ?? null;
   // Ella now starts talking while the turn is still committing, so for a moment
   // she is speaking and the microphone is not yet available. Promising an
   // interrupt the button will not accept reads as a broken control.
@@ -977,6 +1044,7 @@ export function TalkScreen({
         <span className="pill pill--white">
           {session.topic_label}
           {variant === "placement" && <span className="talk-head__tag">Your level</span>}
+          {session.guess && <GuessRole shown={session.guess} />}
         </span>
         {/* Once the talk has closed itself there is nothing left to end: it
             only waits for Ella to finish her last line. */}
@@ -991,7 +1059,9 @@ export function TalkScreen({
       </header>
 
       <div className="talk-stage">
-        <div className="talk-copy">
+        {/* At a game's end the card is tall: the stage closes up round it, so
+            "Hear it again" stays clear of Ella's ears. */}
+        <div className={`talk-copy${guessShown?.phase === "end" ? " is-guess-end" : ""}`}>
           {session.word && (
             <WordCard
               word={session.word}
@@ -1001,6 +1071,10 @@ export function TalkScreen({
             />
           )}
           {session.news && <NewsCard news={session.news} />}
+          {guessShown && guessShown.phase !== "write" && guessShown.phase !== "end" && (
+            <GuessProgress shown={guessShown} written={written} />
+          )}
+          {guessShown?.phase === "end" && <GuessEnd shown={guessShown} line={latestElla?.content ?? ""} />}
 
           <div className="talk-cue" aria-hidden="true">
             {micStarting ? (
@@ -1015,7 +1089,11 @@ export function TalkScreen({
           {/* While she says what she said before her reply was settled, the
               line is empty but keeps its room, so the stage does not move
               until the reply comes, whole. */}
-          <p className={`talk-prompt${incomingReply === "" ? " is-awaiting" : ""}`}>
+          {/* At a game's end, her line is on its card. */}
+          <p
+            className={`talk-prompt${incomingReply === "" ? " is-awaiting" : ""}`}
+            hidden={guessShown?.phase === "end"}
+          >
             {promptWords.map((word, index) => (
               <Fragment key={`${index}-${word}`}>
                 <span
@@ -1029,6 +1107,16 @@ export function TalkScreen({
               </Fragment>
             ))}
           </p>
+
+          {guessShown?.phase === "write" && (
+            <GuessWrite
+              key={`guess-write-${guessShown.step}`}
+              value={written}
+              disabled={sending}
+              onChange={setWritten}
+              onReady={() => void moveGuess()}
+            />
+          )}
 
           {/* Only Ella's side of the talk is on screen: the learner's own words
               are never echoed back, so a misheard transcript cannot become the
@@ -1057,7 +1145,7 @@ export function TalkScreen({
                 // open here. Hearing the line again puts the answer down
                 // unsent, and the mic opens again once Ella has said it.
                 if (state === "listening") void dropCapture();
-                playElla(latestElla.content, lastTurn ?? openingLine ?? undefined);
+                playElla(latestElla.content, movedLine ?? lastTurn ?? openingLine ?? undefined);
               }}
             >
               <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
@@ -1081,7 +1169,19 @@ export function TalkScreen({
       </div>
 
       <div className="talk-controls">
-        {typing ? (
+        {guessShown && guessButtons(guessShown) ? (
+          <GuessControls
+            shown={guessShown}
+            written={written}
+            busy={interactionLocked}
+            showAgain={!sending && state !== "speaking" && (revealSent || error !== null)}
+            onReady={() => void moveGuess()}
+            onAnswer={(yes) => void sendTyped(yes ? GUESS_YES : GUESS_NO)}
+            onShow={() => void showThing()}
+            onNext={() => void moveGuess()}
+            onDone={() => void endConversation()}
+          />
+        ) : typing ? (
           <form className="composer" onSubmit={submitText}>
             <label className="sr-only" htmlFor="talk-text-input">
               Your answer

@@ -564,6 +564,7 @@ impl AppService {
             eprintln!("[profiles] could not list the learners: {error}");
             Vec::new()
         });
+        let guess = learner.is_some() && self.guess_open();
         Ok(AppSnapshot {
             topics,
             tomorrow_topic,
@@ -580,6 +581,7 @@ impl AppService {
             word_builder,
             words,
             placement_recheck_due,
+            guess,
             path,
             engine_status: self.engine.status(),
         })
@@ -805,11 +807,25 @@ impl AppService {
         Ok(meta.guess_talk.as_deref().and_then(guess::read_guess_talk))
     }
 
+    /// Whether Home offers Guess it: once Sri Lanka, the island whose game it
+    /// is, is crossed, with the map on, as Mobile's Practice does.
+    fn guess_open(&self) -> bool {
+        self.island_map
+            && self
+                .database
+                .islands()
+                .map(|rows| rows.iter().any(|row| row.island == islands::ISLANDS[0].id && row.crossed))
+                .unwrap_or_else(|error| {
+                    eprintln!("[guess] could not tell whether Sri Lanka is crossed: {error}");
+                    false
+                })
+    }
+
     /// Whether a Guess it talk plays the island's scene: the map is on, and
     /// the learner is on its first island, Sri Lanka, whose game Guess it is,
     /// not yet crossed. One not yet shown the map is on the first island.
     fn on_guess_island(&self) -> EllaResult<bool> {
-        if !islands::enabled() {
+        if !self.island_map {
             return Ok(false);
         }
         let rows = self.database.islands()?;

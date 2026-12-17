@@ -274,6 +274,10 @@ pub struct AppSnapshot {
     /// today, below A2, and when signed out.
     #[serde(default)]
     pub news: Option<NewsShown>,
+    /// Whether Home offers Guess it: once Sri Lanka, the island whose game it
+    /// is, is crossed, with the map on. False when signed out.
+    #[serde(default)]
+    pub guess: bool,
     /// How far the learner is through their level's words, for Home's Word
     /// builder card and My words (`crate::word_cards`). `None` when signed out.
     #[serde(default)]

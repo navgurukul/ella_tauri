@@ -3,6 +3,7 @@ import { EllaMascot } from "./EllaMascot";
 import { LevelCard } from "./LevelCard";
 import { FlameGlyph } from "./Sidebar";
 import { DailyNewsCard } from "./NewsTalk";
+import { DailyGuessCard } from "./GuessTalk";
 import { DailyWordCard } from "./WordOfTheDay";
 import { IslandStrip } from "./IslandMap";
 import {
@@ -38,6 +39,7 @@ export function HomeScreen({
   onLesson,
   onWord,
   onNews = () => {},
+  onGuess = () => {},
   onResume,
   onLevels,
   onAllTopics,
@@ -58,6 +60,8 @@ export function HomeScreen({
   onWord: () => void;
   /** News talk, from its card beside Today's word. */
   onNews?: () => void;
+  /** Guess it, from its card once Sri Lanka is crossed. */
+  onGuess?: () => void;
   onResume: (sessionId: string) => void;
   onLevels: () => void;
   /** "View all": every topic at the learner's level, on a page of its own. */
@@ -142,12 +146,13 @@ export function HomeScreen({
           {/* Today's word, and the day's news beside it, under Today's talk
               as on Ella Mobile, each until it has been played today. The news
               card needs a story from the proxy: offline, there is none. */}
-          {(snapshot.word || snapshot.news) && (
+          {(snapshot.word || snapshot.news || snapshot.guess) && (
             <div className="daily-row">
               {snapshot.word && (
                 <DailyWordCard word={snapshot.word} builder={snapshot.word_builder} disabled={busy} onStart={onWord} />
               )}
               {snapshot.news && <DailyNewsCard news={snapshot.news} disabled={busy} onStart={onNews} />}
+              {snapshot.guess && <DailyGuessCard disabled={busy} onStart={onGuess} />}
             </div>
           )}
 
