@@ -132,6 +132,22 @@ describe("the island map on screen", () => {
     expect(onLesson).toHaveBeenCalled();
   });
 
+  it("has a stop waiting on the goals start Ella's lesson when one is ready, and say so", () => {
+    const onLesson = vi.fn();
+    const onTalk = vi.fn();
+    const props = { busy: false, onLesson, onTalk, onWord: vi.fn(), wordToday: true, onNews: vi.fn(), newsToday: false };
+    // Walked to the last stop, a goal still owed, and a lesson ready.
+    const owed = path({ walked: 4, part: 0, ready: true, talks_left: undefined, done: false });
+    const { container } = render(<IslandMapScreen path={owed} {...props} />);
+    const stop = container.querySelector(".island-drawing .island-stop .island-go")!;
+    expect(stop.getAttribute("aria-label")).toBe("Start the lesson");
+    expect(screen.getByText("Start the lesson", { selector: ".island-tag__pill" })).toBeTruthy();
+    expect(screen.queryByText("Start talking")).toBeNull();
+    fireEvent.click(stop);
+    expect(onLesson).toHaveBeenCalledTimes(1);
+    expect(onTalk).not.toHaveBeenCalled();
+  });
+
   it("says one Word builder talk a day only once today's is played and the goal still open, as Mobile", () => {
     const props = { busy: false, onLesson: vi.fn(), onTalk: vi.fn(), onWord: vi.fn(), onNews: vi.fn(), newsToday: false };
     const ONE_A_DAY = "One a day. A new one comes tomorrow.";

@@ -111,6 +111,8 @@ describe("the learner's stop on the island map, as Mobile's", () => {
     expect(goLabel("current", undefined).tag).toBeNull();
     expect(goLabel("ready", undefined)).toEqual({ tag: "Start the lesson", label: "Start the lesson with Ella" });
     expect(goLabel("waiting", 2)).toEqual({ tag: "Start talking", label: "Start talking" });
+    // Waiting on the goals with a lesson ready, the stop starts that.
+    expect(goLabel("waiting", undefined, true)).toEqual({ tag: "Start the lesson", label: "Start the lesson" });
   });
 
   it("keeps every island's tag clear of its stop's button and on the map, on every stop", () => {
@@ -120,9 +122,11 @@ describe("the learner's stop on the island map, as Mobile's", () => {
       const points = trail.seats(look, count).map((seat) => trail.at(seat));
       expect(look.tagOffsets, look.name).toHaveLength(count);
       points.forEach(([x], k) => {
-        for (const state of ["current", "ready", "waiting"] as StopState[]) {
-          const [dx, dy] = tagOffset(look, points, k, state);
-          const [w, h] = StopButton.tagSize(state);
+        for (const [state, ready] of [["current", false], ["ready", true], ["waiting", false], ["waiting", true]] as Array<[StopState, boolean]>) {
+          const [dx, dy] = tagOffset(look, points, k, state, ready);
+          // A waiting stop's tag saying "Start the lesson" is as wide as Ella's.
+          const w = StopButton.tagSize(ready ? "ready" : state)[0];
+          const h = StopButton.tagSize(state)[1];
           const box: [number, number, number, number] = [dx - w / 2, dy - h / 2, dx + w / 2, dy + h / 2];
           expect(StopButton.hits(state, [0, 0], box, 4), `${look.name} stop ${k} ${state}`).toBe(false);
           // Its room, 124 wide, stays inside the map.

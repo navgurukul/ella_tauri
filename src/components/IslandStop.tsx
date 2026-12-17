@@ -42,10 +42,16 @@ const HOP = 1500;
 
 export type MyStopState = Extract<StopState, "current" | "ready" | "waiting">;
 
-/** What the tag on the learner's stop says, and what the stop does. */
-export function goLabel(state: MyStopState, talksLeft: number | undefined): { tag: string | null; label: string } {
+/** What the tag on the learner's stop says, and what the stop does. A
+ * stop waiting on the island's goals starts Ella's lesson when one is
+ * `ready`, as the map's own button does, and says so. */
+export function goLabel(
+  state: MyStopState,
+  talksLeft: number | undefined,
+  ready = false,
+): { tag: string | null; label: string } {
   if (state === "ready") return { tag: "Start the lesson", label: "Start the lesson with Ella" };
-  if (state === "waiting") return { tag: "Start talking", label: "Start talking" };
+  if (state === "waiting") return ready ? { tag: "Start the lesson", label: "Start the lesson" } : { tag: "Start talking", label: "Start talking" };
   // With no count sent there is nothing to count down: `part` 0 alone would
   // read as two talks to go.
   const tag = talksLeft === undefined ? null : `${talksLeft} more ${talksLeft === 1 ? "talk" : "talks"}`;
@@ -55,15 +61,23 @@ export function goLabel(state: MyStopState, talksLeft: number | undefined): { ta
 /** Where the tag on stop `k` goes, from the stop at `x`: where the island
  * puts it, moved out till it clears the button, and kept on the map
  * (`IslandMapLayout.tagOffset`). Without the island's own, above the stop
- * where the next stop is just below it, else below. */
-export function tagOffset(look: IslandLook, stops: Array<[number, number]>, k: number, state: StopState): [number, number] {
+ * where the next stop is just below it, else below. A waiting stop's tag
+ * with a lesson `ready` says what Ella's does, so it is as wide. */
+export function tagOffset(
+  look: IslandLook,
+  stops: Array<[number, number]>,
+  k: number,
+  state: StopState,
+  ready = false,
+): [number, number] {
   const [x, y] = stops[k];
+  const wide = state === "ready" || (state === "waiting" && ready);
   let offset: [number, number];
   if (look.tagOffsets.length === stops.length) {
     offset = look.tagOffsets[k];
   } else {
     const next = stops[k + 1];
-    const width = state === "ready" ? 124 : 96;
+    const width = wide ? 124 : 96;
     const above =
       next === undefined ||
       (Math.abs(next[0] - x) < width / 2 + 32 && next[1] > y + 8 && next[1] < y + 96);
@@ -72,7 +86,7 @@ export function tagOffset(look: IslandLook, stops: Array<[number, number]>, k: n
   return StopButton.clearTag(
     offset,
     state,
-    StopButton.tagSize(state),
+    wide ? [StopButton.tagSize("ready")[0], StopButton.tagSize(state)[1]] : StopButton.tagSize(state),
     TAG_EDGE + TAG_SPACE / 2 - x,
     MAP.width - TAG_EDGE - TAG_SPACE / 2 - x,
   );

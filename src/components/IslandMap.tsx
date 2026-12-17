@@ -82,6 +82,25 @@ function islandHere(path: PathView): { name: string; stops: number; look: Island
   return { name, stops: here?.stops ?? 0, look: lookOf(path.island, name) };
 }
 
+/** What the map does with a crossing it has not shown yet: `play` it, from
+ * the island just behind the path to the one it is on; `wait` while the path
+ * still stands on the island crossed, till the learner's new path comes; or
+ * `skip` it, for good, where it has nowhere to slide on to (a lap of
+ * Andaman, the last island, an island not just behind) or the learner asks
+ * for less motion. */
+export function arrivalMove(
+  arrival: IslandCrossing | null | undefined,
+  path: PathView,
+  still: boolean,
+): "play" | "wait" | "skip" | null {
+  if (!arrival) return null;
+  if (still) return "skip";
+  if (arrival.island === path.island - 1 && !path.done) return "play";
+  const movesOn = arrival.lap === undefined && arrival.island < path.islands.length - 1;
+  if (arrival.island === path.island && movesOn) return "wait";
+  return "skip";
+}
+
 /* ------------------------------------------------------------ Home strip --- */
 
 /** Home's island card: where the learner is, and the way to the map. */
@@ -147,17 +166,21 @@ export function IslandMapScreen({
   onArrived?: () => void;
 }) {
   const { name, stops, look } = islandHere(path);
-  // The crossing plays from the island just before this one; a lap of
-  // Andaman, or the last island crossed, has nowhere to slide on to.
-  const [playing] = useState(() =>
-    arrival && arrival.island === path.island - 1 && !path.done && !stillMotion() ? arrival : null,
-  );
-  const [stage, setStage] = useState<"leaving" | "arriving" | null>(playing ? "leaving" : null);
+  const move = arrivalMove(arrival, path, stillMotion());
+  const [playing, setPlaying] = useState<IslandCrossing | null>(null);
+  const [stage, setStage] = useState<"leaving" | "arriving" | null>(null);
+  // Started as it renders, whether the crossing came as the map opened or
+  // while it was open, so the new island never shows before it plays.
+  if (move === "play" && arrival && playing !== arrival) {
+    setPlaying(arrival);
+    setStage("leaving");
+  }
+  // Taken up once it plays, or once it is clear it never will; not while the
+  // path still stands on the island crossed.
   useEffect(() => {
-    if (arrival) onArrived?.();
-    // Taken up once, as the map opens.
+    if (move === "play" || move === "skip") onArrived?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [move, arrival]);
   useEffect(() => {
     if (!playing) return undefined;
     const header = window.setTimeout(() => setStage("arriving"), Math.round(ARRIVAL.header * 1000));
@@ -313,7 +336,7 @@ function IslandDrawing({
         {points.map((at, k) => {
           const state = states[k];
           if (state === "ahead" || state === "cleared") return null;
-          const { tag, label } = goLabel(state as MyStopState, path.talks_left);
+          const { tag, label } = goLabel(state as MyStopState, path.talks_left, path.ready);
           return (
             <IslandGoStop
               key={k}
@@ -323,7 +346,7 @@ function IslandDrawing({
               look={look}
               avatar={avatar}
               tag={tag}
-              tagAt={tagOffset(look, points, k, state)}
+              tagAt={tagOffset(look, points, k, state, path.ready)}
               label={label}
               busy={busy}
               onGo={onGo}

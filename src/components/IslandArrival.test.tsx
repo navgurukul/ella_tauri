@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ARRIVAL, IslandClouds } from "./IslandArrival";
 import { IslandMapScreen } from "./IslandMap";
@@ -71,6 +71,34 @@ describe("the map playing a crossing", () => {
     expect(container.querySelector(".island-stop")).not.toBeNull();
   });
 
+  it("waits while the path still stands on the island crossed, and plays once the new path comes", () => {
+    vi.useFakeTimers();
+    const onArrived = vi.fn();
+    // "See the map" before the learner's new path has come: still the Maldives.
+    const { rerender } = render(<IslandMapScreen path={onMauritius({ island: 1, walked: 4 })} {...props} arrival={maldives} onArrived={onArrived} />);
+    expect(screen.queryByTestId("island-crossing")).toBeNull();
+    expect(onArrived).not.toHaveBeenCalled();
+    rerender(<IslandMapScreen path={onMauritius()} {...props} arrival={maldives} onArrived={onArrived} />);
+    expect(screen.getByTestId("island-crossing")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Maldives");
+    expect(onArrived).toHaveBeenCalledTimes(1);
+    // Taken up, the crossing goes on playing to its end.
+    rerender(<IslandMapScreen path={onMauritius()} {...props} arrival={null} onArrived={onArrived} />);
+    expect(screen.getByTestId("island-crossing")).toBeTruthy();
+    act(() => vi.advanceTimersByTime(ARRIVAL.end * 1000 + 50));
+    expect(screen.queryByTestId("island-crossing")).toBeNull();
+    expect(onArrived).toHaveBeenCalledTimes(1);
+  });
+
+  it("plays a crossing that comes while the map is open", () => {
+    const onArrived = vi.fn();
+    const { rerender } = render(<IslandMapScreen path={onMauritius()} {...props} onArrived={onArrived} />);
+    expect(screen.queryByTestId("island-crossing")).toBeNull();
+    rerender(<IslandMapScreen path={onMauritius()} {...props} arrival={maldives} onArrived={onArrived} />);
+    expect(screen.getByTestId("island-crossing")).toBeTruthy();
+    expect(onArrived).toHaveBeenCalledTimes(1);
+  });
+
   it("plays nothing for a lap of Andaman, an island not just behind, or a learner who asks for less motion", () => {
     const onArrived = vi.fn();
     const { unmount } = render(
@@ -81,14 +109,26 @@ describe("the map playing a crossing", () => {
     expect(onArrived).toHaveBeenCalledTimes(1);
     unmount();
 
+    // A lap of Andaman, or the last island, has nowhere to go on to: taken up at once.
     const andaman = onMauritius({ island: 2, lap: 2 });
-    const lap = render(<IslandMapScreen path={andaman} {...props} arrival={{ ...maldives, island: 2, name: "Mauritius", lap: 2 }} />);
+    const laps = vi.fn();
+    const lap = render(<IslandMapScreen path={andaman} {...props} arrival={{ ...maldives, island: 2, name: "Mauritius", lap: 2 }} onArrived={laps} />);
     expect(screen.queryByTestId("island-crossing")).toBeNull();
+    expect(laps).toHaveBeenCalledTimes(1);
     lap.unmount();
+    const last = vi.fn();
+    const end = render(<IslandMapScreen path={onMauritius({ done: true })} {...props} arrival={{ ...maldives, island: 2, name: "Mauritius" }} onArrived={last} />);
+    expect(last).toHaveBeenCalledTimes(1);
+    end.unmount();
 
     const matchMedia = window.matchMedia;
     window.matchMedia = ((query: string) => ({ matches: query.includes("reduce"), media: query })) as unknown as typeof window.matchMedia;
     try {
+      const still = vi.fn();
+      // Even before the new path comes, it never plays, so it is taken up at once.
+      render(<IslandMapScreen path={onMauritius({ island: 1 })} {...props} arrival={maldives} onArrived={still} />);
+      expect(still).toHaveBeenCalledTimes(1);
+      cleanup();
       render(<IslandMapScreen path={onMauritius()} {...props} arrival={maldives} />);
       expect(screen.queryByTestId("island-crossing")).toBeNull();
       expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Mauritius");
