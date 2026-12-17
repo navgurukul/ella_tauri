@@ -7,7 +7,7 @@
 
 import { ApiError } from "./errors.ts";
 
-export const KINDS = ["talk", "lesson", "chore", "word", "placement", "news"] as const;
+export const KINDS = ["talk", "lesson", "chore", "word", "placement", "news", "guess"] as const;
 const MAX_LINES = 120;
 const MAX_LINE_CHARS = 4_000;
 const MAX_SKILLS = 10;

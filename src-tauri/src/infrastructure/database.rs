@@ -45,6 +45,8 @@ pub struct SessionCurriculum {
     pub word_talk: Option<String>,
     /// On a News talk, where it is (`news::NewsTalk`), as JSON.
     pub news_talk: Option<String>,
+    /// On a Guess it talk, where it is (`guess::GuessTalk`), as JSON.
+    pub guess_talk: Option<String>,
 }
 
 /// The learner's curriculum as an assessment's transaction sees it.
@@ -275,6 +277,7 @@ fn migrate_connection(connection: &Connection) -> EllaResult<()> {
     add_lessons(connection)?;
     add_words(connection)?;
     add_news(connection)?;
+    add_guess(connection)?;
     add_talk_reviews(connection)?;
     add_learner_pin(connection)?;
     add_islands(connection)?;
@@ -547,7 +550,8 @@ impl Database {
     pub fn session_curriculum(&self, session_id: &str) -> EllaResult<SessionCurriculum> {
         self.connection()?
             .query_row(
-                "SELECT kind, target_skill, assessment, level_code, lesson_strengths, word_talk, news_talk
+                "SELECT kind, target_skill, assessment, level_code, lesson_strengths, word_talk, news_talk,
+                        guess_talk
                  FROM sessions WHERE id = ?1",
                 [session_id],
                 |row| {
@@ -560,6 +564,7 @@ impl Database {
                         lesson_strengths: strengths.as_deref().map(labels),
                         word_talk: row.get(5)?,
                         news_talk: row.get(6)?,
+                        guess_talk: row.get(7)?,
                     })
                 },
             )
@@ -690,6 +695,7 @@ impl Database {
                         messages: Vec::new(),
                         word: None,
                         news: None,
+                        guess: None,
                     })
                 },
             )
@@ -1337,6 +1343,65 @@ impl Database {
             .map(|talk| talk.day)
             .filter(|day| !day.is_empty())
             .collect())
+    }
+
+    /// A Guess it talk, its opening line and where it is (`guess_talk`), at
+    /// `level_code`. Like a word talk, it aims at no skill.
+    pub fn create_guess_session(
+        &self,
+        session: &Session,
+        opening: &Message,
+        level_code: &str,
+        guess_talk: &str,
+    ) -> EllaResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        transaction.execute(
+            "INSERT INTO sessions(id, topic_id, topic_label, status, started_at, kind, level_code, guess_talk)
+             VALUES(?1, ?2, ?3, 'active', ?4, 'guess', ?5, ?6)",
+            params![session.id, session.topic_id, session.topic_label, session.started_at, level_code, guess_talk],
+        )?;
+        insert_message(&transaction, &session.id, opening)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// One exchange of a Guess it talk, and where the talk is after it,
+    /// together; a button's move has Ella's line alone (`learner` `None`).
+    pub fn persist_guess_turn(
+        &self,
+        session_id: &str,
+        learner: Option<&Message>,
+        ella: &Message,
+        spoken_ms: Option<u64>,
+        guess_talk: &str,
+    ) -> EllaResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        if let Some(learner) = learner {
+            insert_message(&transaction, session_id, learner)?;
+            if let Some(spoken_ms) = spoken_ms {
+                transaction.execute(
+                    "UPDATE messages SET spoken_ms = ?2 WHERE id = ?1",
+                    params![learner.id, spoken_ms as i64],
+                )?;
+            }
+        }
+        insert_message(&transaction, session_id, ella)?;
+        transaction.execute(
+            "UPDATE sessions SET guess_talk = ?2 WHERE id = ?1",
+            params![session_id, guess_talk],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// How many Guess it talks the learner has had, which picks the general
+    /// scene a new one plays.
+    pub fn guess_talks(&self) -> EllaResult<u32> {
+        Ok(self
+            .connection()?
+            .query_row("SELECT COUNT(*) FROM sessions WHERE kind = 'guess'", [], |row| row.get(0))?)
     }
 
     /// Whether the learner has talked about the news on `today`: a news talk
@@ -2024,6 +2089,15 @@ fn add_words(connection: &Connection) -> EllaResult<()> {
 fn add_news(connection: &Connection) -> EllaResult<()> {
     if !has_column(connection, "sessions", "news_talk")? {
         connection.execute("ALTER TABLE sessions ADD COLUMN news_talk TEXT", [])?;
+    }
+    Ok(())
+}
+
+/// Where each Guess it talk is (`guess::GuessTalk`, as JSON). Added the way
+/// `news_talk` was. Only a Guess it talk (`kind = 'guess'`) has one.
+fn add_guess(connection: &Connection) -> EllaResult<()> {
+    if !has_column(connection, "sessions", "guess_talk")? {
+        connection.execute("ALTER TABLE sessions ADD COLUMN guess_talk TEXT", [])?;
     }
     Ok(())
 }
@@ -3231,6 +3305,7 @@ mod tests {
             messages: Vec::new(),
             word: None,
             news: None,
+            guess: None,
         };
         database
             .create_session(&session, &message(Speaker::Ella, 0, at), None, None, None, &LessonMark::default())
@@ -4245,6 +4320,7 @@ mod tests {
             messages: Vec::new(),
             word: None,
             news: None,
+            guess: None,
         };
         let praised = LessonMark {
             ready: true,

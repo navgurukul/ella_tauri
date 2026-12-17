@@ -239,6 +239,8 @@ pub fn run() {
             ipc::start_lesson,
             ipc::start_word,
             ipc::start_news,
+            ipc::start_guess,
+            ipc::guess_next,
             ipc::start_placement,
             ipc::start_chore,
             ipc::speak_opening,

@@ -148,6 +148,9 @@ pub struct Session {
     /// On a News talk, the story its card shows; left out of every other talk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub news: Option<NewsShown>,
+    /// On a Guess it talk, where its game stands; left out of every other talk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guess: Option<crate::guess::GuessShown>,
 }
 
 /// A day's story, as Home's news card and a News talk's card show it
@@ -651,6 +654,20 @@ pub struct TurnResult {
     /// the row of today's words as it now stands. Left out of every other talk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub word: Option<WordShown>,
+    /// On a Guess it talk, where its game stands after this turn. Left out of
+    /// every other talk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guess: Option<crate::guess::GuessShown>,
+}
+
+/// A Guess it talk moved on by a button ("I've got one", "Now you guess",
+/// "Play again"): Ella's line as it moves, where the game stands, and her
+/// line said.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct GuessMoved {
+    pub ella_message: Message,
+    pub guess: crate::guess::GuessShown,
+    pub spoken: SpokenLine,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

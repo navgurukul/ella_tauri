@@ -19,7 +19,7 @@ use crate::{
         ChoreContext, ChoreRecap, Fix, LedgerTurn, AudioPayload, LedgerView, Learner, LearnerProfile,
         LearnerProgress, LessonTurn, LevelSkillView, LevelState, LevelView, MentorLesson, Message, PhonemeSpan,
         Pitch, PlacementBrief, PlacementReading, PlacementRecheck, Readiness, Session, SessionSummary, SkillAim,
-        SpeechStreamEvent, SpokenLine, Standing, StepView, TalkNotes, TurnSignal, WinCondition,
+        SpeechStreamEvent, SpokenLine, GuessMoved, Standing, StepView, TalkNotes, TurnSignal, WinCondition,
         Speaker, Topic, TurnResult, TutorRequest, WordShown, WordSpan,
     },
     error::{EllaError, EllaResult},
@@ -34,6 +34,7 @@ use crate::{
         },
         lesson_prompt::{self, LessonAsk},
         safety,
+        guess_prompt,
         news_prompt::{self, NewsReaction, WordMeaning},
         word_prompt::{self, Knowing, Reaction},
     },
@@ -44,6 +45,7 @@ use crate::{
     notes,
     progress::{self, ProgressMap, SkillProgress},
     telemetry::{AssessmentTrace, LatencyTrace, SttPiece},
+    guess::{self, Game, GuessTalk, Phase},
     news::{self, NewsAnswer, NewsMove, NewsTalk},
     word_cards,
     words::{self, Knew, Meaning, WordAnswer, WordTalk},
@@ -60,6 +62,8 @@ const TALKS_SENT_AT_ONCE: u32 = 10;
 const WORD_KIND: &str = "word";
 /// So is News talk (`crate::news`).
 const NEWS_KIND: &str = "news";
+/// So is Guess it (`crate::guess`).
+const GUESS_KIND: &str = "guess";
 
 /// Saves one turn of Ella's own talks, the learner's answer and her line,
 /// with where the talk is after it (`AppService::finish_mode_turn`).
@@ -792,6 +796,29 @@ impl AppService {
         Ok(meta.news_talk.as_deref().and_then(news::read_news_talk))
     }
 
+    /// Where a Guess it talk is; `None` for any other talk.
+    fn guess_talk_of(&self, session_id: &str) -> EllaResult<Option<GuessTalk>> {
+        let meta = self.database.session_curriculum(session_id)?;
+        if meta.kind.as_deref() != Some(GUESS_KIND) {
+            return Ok(None);
+        }
+        Ok(meta.guess_talk.as_deref().and_then(guess::read_guess_talk))
+    }
+
+    /// Whether a Guess it talk plays the island's scene: the map is on, and
+    /// the learner is on its first island, Sri Lanka, whose game Guess it is,
+    /// not yet crossed. One not yet shown the map is on the first island.
+    fn on_guess_island(&self) -> EllaResult<bool> {
+        if !islands::enabled() {
+            return Ok(false);
+        }
+        let rows = self.database.islands()?;
+        Ok(match islands::here(&rows) {
+            None => true,
+            Some((index, row)) => index == 0 && !row.crossed,
+        })
+    }
+
     /// The lesson Ella has ready for the learner where they stand, and what
     /// it is asked with, in `today`: Home's Today's talk, which the lesson
     /// opens in, as on the phone. `None` when she has none, or there is no
@@ -1317,6 +1344,7 @@ impl AppService {
             messages: vec![opening.clone()],
             word: None,
             news: None,
+            guess: None,
         };
         self.database.create_session(
             &session,
@@ -1371,6 +1399,7 @@ impl AppService {
             messages: vec![opening.clone()],
             word: None,
             news: None,
+            guess: None,
         };
         self.database.create_session(
             &session,
@@ -1417,10 +1446,114 @@ impl AppService {
             messages: vec![opening.clone()],
             word: Some(talk.shown()),
             news: None,
+            guess: None,
         };
         self.database
             .create_word_session(&session, &opening, &position.level, &words::keep(&talk))?;
         Ok(session)
+    }
+
+    /// Guess it: a guessing game with Ella (`crate::guess`), Ella's game
+    /// first. On Sri Lanka, not yet crossed, it plays the island's scene;
+    /// anywhere else the general scene whose turn it is. Its opening is the
+    /// scene's own line, so it opens at once. Like Word builder, it aims at
+    /// no skill and goes past no lesson.
+    pub fn start_guess(&self) -> EllaResult<Session> {
+        self.database.signed_in_learner()?.ok_or_else(|| {
+            EllaError::Conflict("Tell Ella your name before starting a conversation.".into())
+        })?;
+        self.check_first()?;
+        let (position, _) = self.placement()?;
+        let island = self.on_guess_island()?;
+        let scene = if island { guess::ISLAND_SCENE } else { guess::general_scene(self.database.guess_talks()?) };
+        // A number for the talk, which picks Ella's first question and her things.
+        let pick = (Uuid::new_v4().as_u128() % 1000) as u32;
+        let talk = guess::plan_guess(scene, island, pick);
+        let started_at = now();
+        let opening = Message {
+            id: Uuid::new_v4().to_string(),
+            speaker: Speaker::Ella,
+            content: guess::opening_line(&talk),
+            turn: 0,
+            created_at: started_at.clone(),
+        };
+        let topic = guess::topic();
+        let session = Session {
+            id: Uuid::new_v4().to_string(),
+            topic_id: topic.id,
+            topic_label: topic.label,
+            status: "active".into(),
+            started_at,
+            completed_at: None,
+            messages: vec![opening.clone()],
+            word: None,
+            news: None,
+            guess: Some(guess::guess_view(&talk)),
+        };
+        self.database
+            .create_guess_session(&session, &opening, &position.level, &guess::keep(&talk))?;
+        Ok(session)
+    }
+
+    /// A Guess it talk moved on by a button: "I've got one" starts Ella's
+    /// questions; at a game's end, the next game. `after` is the step the
+    /// window last had: a repeat of a request that already moved the talk
+    /// gets the same answer, and one from a step long gone is refused.
+    pub fn guess_next(&self, session_id: &str, after: u32) -> EllaResult<GuessMoved> {
+        let session = self.database.session(session_id)?;
+        if session.status != "active" {
+            return Err(EllaError::Conflict("This game has already ended.".into()));
+        }
+        let meta = self.database.session_curriculum(session_id)?;
+        if meta.kind.as_deref() != Some(GUESS_KIND) {
+            return Err(EllaError::NotFound("This talk is not a game of Guess it.".into()));
+        }
+        let talk = meta.guess_talk.as_deref().and_then(guess::read_guess_talk).ok_or_else(|| {
+            EllaError::Conflict("This game can't go on. Start Guess it again.".into())
+        })?;
+        let (moved, message) = if talk.step == after + 1 {
+            let said = session
+                .messages
+                .iter()
+                .rev()
+                .find(|message| message.speaker == Speaker::Ella)
+                .cloned()
+                .ok_or_else(|| EllaError::Conflict("This game has no line to say.".into()))?;
+            (talk, said)
+        } else if talk.step != after {
+            return Err(EllaError::Conflict("This game has moved on. Open it again.".into()));
+        } else {
+            let level = match meta.level_code {
+                Some(level) => level,
+                None => self.placement()?.0.level,
+            };
+            let (moved, line) = guess::move_on(&talk, &level)
+                .ok_or_else(|| EllaError::Conflict("The game can't move on from here.".into()))?;
+            let message = Message {
+                id: Uuid::new_v4().to_string(),
+                speaker: Speaker::Ella,
+                content: line,
+                turn: session.messages.iter().filter(|message| message.speaker == Speaker::Learner).count() as u32,
+                created_at: now(),
+            };
+            self.database
+                .persist_guess_turn(session_id, None, &message, None, &guess::keep(&moved))?;
+            (moved, message)
+        };
+        // Her line is said whole; without a voice, the game goes on unsaid.
+        let spoken = match self.engine.speak(&message.content, None) {
+            Ok(synthesized) => SpokenLine {
+                streamed_segments: synthesized.segments,
+                audio: synthesized.audio,
+                speech_words: synthesized.words,
+                speech_phonemes: synthesized.phonemes,
+            },
+            Err(error) => {
+                eprintln!("[guess] her line could not be said: {error}");
+                SpokenLine { audio: None, speech_words: Vec::new(), speech_phonemes: Vec::new(), streamed_segments: 0 }
+            }
+        };
+        Ok(GuessMoved { ella_message: message, guess: guess::guess_view(&moved), spoken })
     }
 
     /// News talk: Ella reads the day's story, told for the learner's level,
@@ -1460,6 +1593,7 @@ impl AppService {
             messages: vec![opening.clone()],
             word: None,
             news: Some(talk.shown()),
+            guess: None,
         };
         self.database
             .create_news_session(&session, &opening, &position.level, &news::keep(&talk))?;
@@ -1495,6 +1629,7 @@ impl AppService {
             messages: vec![opening.clone()],
             word: None,
             news: None,
+            guess: None,
         };
         self.database.create_session(
             &session,
@@ -1577,6 +1712,7 @@ impl AppService {
             messages: vec![opening.clone()],
             word: None,
             news: None,
+            guess: None,
         };
         let waiting = self.lesson_waiting(&position)?;
         self.database.create_chore_session(
@@ -1632,6 +1768,7 @@ impl AppService {
         let mut session = self.database.session(id)?;
         session.word = self.word_talk_of(id)?.map(|talk| talk.shown());
         session.news = self.news_talk_of(id)?.map(|talk| talk.shown());
+        session.guess = self.guess_talk_of(id)?.map(|talk| guess::guess_view(&talk));
         Ok(session)
     }
 
@@ -2098,6 +2235,11 @@ impl AppService {
             let kept = curriculum_meta.news_talk.as_deref();
             return self.run_news_turn(&session, &learner, turn, &level, kept, clean, trace);
         }
+        // And Guess it.
+        if curriculum_meta.kind.as_deref() == Some(GUESS_KIND) {
+            let kept = curriculum_meta.guess_talk.as_deref();
+            return self.run_guess_turn(&session, turn, &level, kept, clean, trace);
+        }
         // A chore session carries a character, a setting and a hidden brief; a
         // free-topic session carries none of that and behaves exactly as before.
         let chore_context = self.chore_context_for(session_id, &level)?;
@@ -2405,6 +2547,7 @@ impl AppService {
             speech_phonemes,
             streamed_segments,
             word: None,
+            guess: None,
         })
     }
 
@@ -2748,6 +2891,116 @@ impl AppService {
         })
     }
 
+    /// One turn of a Guess it talk (Ella Mobile's `guessTurn`), as the game
+    /// stands: an answer to Ella's question, a button on her guess, the
+    /// written thing once she has run out, or a question in the learner's
+    /// own game. A flagged answer or question leaves the game where it was,
+    /// and the model never hears it; a flagged written thing ends the game
+    /// with no point. Describing words said aloud are kept for the recap.
+    fn run_guess_turn(
+        &self,
+        session: &Session,
+        turn: u32,
+        level: &str,
+        kept: Option<&str>,
+        clean: &str,
+        trace: &mut LatencyTrace,
+    ) -> EllaResult<TurnResult> {
+        trace.record_talk(&session.id, GUESS_KIND, guess::GUESS_TOPIC_ID, level, turn);
+        let kept = kept.and_then(guess::read_guess_talk).ok_or_else(|| {
+            EllaError::Conflict("This game can't go on. Start Guess it again.".into())
+        })?;
+        let flagged = safety::flagged(clean);
+        // Only words said aloud: a button, or the thing written, is no word of theirs.
+        let spoken = trace.spoken_ms().is_some();
+        let talk = if spoken && !flagged {
+            GuessTalk { words: guess::with_words(&kept.words, clean), ..kept }
+        } else {
+            kept
+        };
+        let mut timed = None;
+        let mut ask_cloud = |messages: Vec<serde_json::Value>, why: &'static str| {
+            let answer = self.engine.cloud_json(&messages, why)?;
+            timed = Some((answer.ttft_ms, answer.ms));
+            Some(answer.value)
+        };
+        trace.record_llm_start();
+        if flagged {
+            trace.stage("llm:skipped", "learner turn flagged by the content filter");
+            trace.note("flagged");
+        }
+        // As in any talk: the model never hears it, and her line comes again.
+        let screened = |talk: &GuessTalk| (talk.clone(), safety::redirect_reply(Some(&talk.line)));
+        let ellas_game = talk.game == Game::Ella;
+        let after = match talk.phase {
+            Phase::Reveal => {
+                let word = (!flagged && !guess::forgotten(clean)).then_some(clean);
+                let fit = word.map(|word| {
+                    ask_cloud(guess_prompt::fit_messages(&talk, word), "guess_fit")
+                        .and_then(|value| guess_prompt::read_fit(&value))
+                        .unwrap_or_else(|| guess::scripted_fit(word))
+                });
+                guess::revealed(&talk, word, fit.as_ref(), flagged)
+            }
+            Phase::Guess | Phase::Ask if flagged => {
+                let (talk, line) = screened(&talk);
+                return self.finish_guess_turn(session, turn, clean, flagged, talk, line, trace, timed);
+            }
+            Phase::Guess if guess::says_yes(clean) => guess::got_it(&talk),
+            Phase::Guess if talk.asked >= guess::MOST_QUESTIONS => guess::give_up(&talk),
+            Phase::Guess | Phase::Ask if ellas_game => {
+                let last = guess::is_last(&talk);
+                let asked = ask_cloud(guess_prompt::ask_messages(&talk, level, clean, last), "guess_ask")
+                    .and_then(|value| guess_prompt::read_asked(&value, last, guess::scene_of(&talk.scene)))
+                    // A line she must not say is her own fixed one instead.
+                    .filter(|asked| !safety::flagged(&asked.say))
+                    .unwrap_or_else(|| guess::scripted_ask(&talk, last));
+                guess::after_answer(&talk, &asked, clean)
+            }
+            Phase::Ask => {
+                let thing = guess_prompt::thing_of(&talk);
+                let answered = if talk.thing.is_some() && guess::names(clean, &thing) {
+                    guess::Answered { found: true, question: true, say: String::new() }
+                } else {
+                    ask_cloud(guess_prompt::answer_messages(&talk, level, clean), "guess_answer")
+                        .and_then(|value| guess_prompt::read_answered(&value, &thing))
+                        .filter(|answered| !safety::flagged(&answered.say))
+                        .unwrap_or_else(guess::scripted_answer)
+                };
+                guess::after_question(&talk, &answered, clean)
+            }
+            // Nothing was asked for: the learner spoke while writing, or at a game's end.
+            Phase::Write | Phase::End | Phase::Guess => {
+                let line = guess::waiting_line(&talk);
+                return self.finish_guess_turn(session, turn, clean, flagged, talk, line, trace, timed);
+            }
+        };
+        let line = after.line.clone();
+        self.finish_guess_turn(session, turn, clean, flagged, after, line, trace, timed)
+    }
+
+    /// The rest of a Guess it turn, as for a word talk's: the talk never
+    /// closes on a turn, only on Done. The turn carries where the game stands.
+    #[allow(clippy::too_many_arguments)]
+    fn finish_guess_turn(
+        &self,
+        session: &Session,
+        turn: u32,
+        clean: &str,
+        flagged: bool,
+        after: GuessTalk,
+        reply: String,
+        trace: &mut LatencyTrace,
+        timed: Option<(f64, f64)>,
+    ) -> EllaResult<TurnResult> {
+        let kept = guess::keep(&after);
+        let mut result = self.finish_mode_turn(session, turn, clean, flagged, false, None, reply, trace, timed, "guess_scripted", &|learner, ella, spoken_ms| {
+            self.database.persist_guess_turn(&session.id, Some(learner), ella, spoken_ms, &kept)
+        })?;
+        result.guess = Some(guess::guess_view(&after));
+        Ok(result)
+    }
+
     /// The rest of a turn in one of Ella's own talks, once her line is
     /// settled: `keep` saves the turn and where the talk is after it
     /// together, she says it, and when it is `done` the talk closes. A word
@@ -2823,6 +3076,7 @@ impl AppService {
             speech_phonemes,
             streamed_segments,
             word,
+            guess: None,
         })
     }
 
@@ -3004,6 +3258,7 @@ impl AppService {
             Some(PLACEMENT_KIND) => "placement",
             Some(LESSON_KIND) => "lesson",
             Some(NEWS_KIND) => "news",
+            Some(GUESS_KIND) => "guess",
             _ if self.database.session_chore(session_id)?.is_some() => "chore",
             _ if curriculum.word_talk.is_some() => "word",
             _ => "talk",
@@ -3061,6 +3316,7 @@ impl AppService {
         let turns = answers.len() as u32;
         let word = self.word_talk_of(session_id)?;
         let news_talk = self.news_talk_of(session_id)?;
+        let guess_talk = self.guess_talk_of(session_id)?;
         let headline = if turns >= 3 {
             "You kept that conversation going".into()
         } else {
@@ -3077,6 +3333,9 @@ impl AppService {
         } else if news_talk.is_some() {
             // Nor is a News talk.
             "News talk counts for your streak. Come back tomorrow for more news.".into()
+        } else if guess_talk.is_some() {
+            // Nor is a game of Guess it.
+            "Guess it counts for your streak. Come back and play again.".into()
         } else {
             // The same figure the profile shows: the learner's finished talks
             // over their whole history, this one included.
@@ -3098,7 +3357,7 @@ impl AppService {
         } else {
             notes::went_well(&answers, chore.as_ref())
         };
-        let unscored = word.is_some() || news_talk.is_some();
+        let unscored = word.is_some() || news_talk.is_some() || guess_talk.is_some();
         Ok(SessionSummary {
             unscored,
             session_id: session.id,
@@ -3388,12 +3647,14 @@ impl AppService {
         let placement = meta.kind.as_deref() == Some(PLACEMENT_KIND);
         let word = meta.kind.as_deref() == Some(WORD_KIND);
         let news_talk = meta.kind.as_deref() == Some(NEWS_KIND);
+        let guess_talk = meta.kind.as_deref() == Some(GUESS_KIND);
         let mut trace = AssessmentTrace::begin(
             session_id,
-            match (placement, word, news_talk) {
-                (true, _, _) => PLACEMENT_KIND,
-                (_, true, _) => WORD_KIND,
-                (_, _, true) => NEWS_KIND,
+            match (placement, word, news_talk, guess_talk) {
+                (true, _, _, _) => PLACEMENT_KIND,
+                (_, true, _, _) => WORD_KIND,
+                (_, _, true, _) => NEWS_KIND,
+                (_, _, _, true) => GUESS_KIND,
                 _ => "talk",
             },
             answers,
@@ -3407,6 +3668,10 @@ impl AppService {
         } else if news_talk {
             // Not scored, as on the phone: what went well, read off their words.
             self.assess_word(&session, None, NEWS_KIND, scored, &mut trace)
+        } else if guess_talk {
+            // Nor is Guess it; its buttons and the thing written are no
+            // English of theirs, so the notes go by their spoken turns alone.
+            self.assess_word(&guess_spoken(&session), None, GUESS_KIND, scored, &mut trace)
         } else {
             let lesson = meta.kind.as_deref() == Some(LESSON_KIND);
             self.assess_talk(&session, meta.target_skill, lesson, answers > 0, scored, &mut trace)
@@ -4053,6 +4318,23 @@ fn to_json(assessment: &Assessment) -> EllaResult<String> {
 }
 
 /// What the learner said in a talk, answer by answer.
+/// A Guess it talk as its notes read it: without the learner's Yes and No
+/// buttons, and the thing they wrote once Ella gave up, which are buttons and
+/// writing, not their English (Ella Mobile's `guessReviewAsk`).
+fn guess_spoken(session: &Session) -> Session {
+    let mut messages = Vec::with_capacity(session.messages.len());
+    let mut after_give_up = false;
+    for message in &session.messages {
+        let button = message.speaker == Speaker::Learner
+            && (after_give_up || message.content == guess::YES || message.content == guess::NO);
+        if !button {
+            messages.push(message.clone());
+        }
+        after_give_up = message.speaker == Speaker::Ella && message.content == guess::GIVE_UP;
+    }
+    Session { messages, ..session.clone() }
+}
+
 fn answers_in(session: &Session) -> Vec<&str> {
     ella_prompts::judges::learner_lines(&session.messages)
 }
@@ -6816,6 +7098,7 @@ mod curriculum_flow_tests {
             messages,
             word: None,
             news: None,
+            guess: None,
         };
         let spoken = || vec![message(Speaker::Ella, "Hello!"), message(Speaker::Learner, "I like cricket")];
         assert!(may_cross_island(&session("street-food", "Street food", spoken())));
@@ -10000,5 +10283,204 @@ mod news_talk_tests {
         // Nor is anything that is not a story.
         let (service, _) = cloud(Some(json!({"news": {"headline": "Pune"}})), Vec::new());
         assert_eq!(service.bootstrap().unwrap().news, None);
+    }
+}
+
+#[cfg(test)]
+mod guess_talk_tests {
+    use super::*;
+    use crate::{
+        domain::{Corrections, EngineStatus},
+        infrastructure::{
+            database::Database,
+            engines::{CloudJson, DemoEngine, SynthesizedAudio},
+            stt::Transcription,
+        },
+    };
+    use serde_json::{json, Value};
+    use std::collections::VecDeque;
+
+    /// What the cloud's model was asked, in order, and why.
+    type Asked = Arc<Mutex<Vec<(&'static str, Vec<Value>)>>>;
+
+    /// The cloud's model as Guess it sees it: it answers each ask with the
+    /// next of `answers` (`None`, no answer in time), and keeps what it was
+    /// asked. Anything that would need the laptop's model fails the test.
+    struct Cloud {
+        answers: Mutex<VecDeque<Option<Value>>>,
+        asked: Asked,
+    }
+
+    impl TutorEngine for Cloud {
+        fn status(&self) -> EngineStatus {
+            DemoEngine.status()
+        }
+        fn opening(&self, topic: &Topic, learner_name: &str, _: &Pitch) -> EllaResult<String> {
+            Ok(format!("Hi {learner_name}, let us talk about {}.", topic.label))
+        }
+        fn reply(&self, _: &TutorRequest) -> EllaResult<GeneratedReply> {
+            panic!("Guess it never asks for a talk's reply");
+        }
+        fn correct(&self, _: &[&str], _: &dyn Fn(&[String]) -> bool) -> EllaResult<Option<Corrections>> {
+            panic!("Guess it never asks the laptop's model for its fix");
+        }
+        fn hold_for_assessment(&self) -> Option<crate::infrastructure::model_queue::Held> {
+            panic!("Guess it's recap never keeps the laptop's model");
+        }
+        fn correct_online(&self, _: &[&str]) -> Option<Corrections> {
+            None
+        }
+        fn cloud_json(&self, messages: &[Value], why: &'static str) -> Option<CloudJson> {
+            self.asked.lock().unwrap().push((why, messages.to_vec()));
+            let value = self.answers.lock().unwrap().pop_front().expect("an answer for every ask")?;
+            Some(CloudJson { value, ttft_ms: 900.0, ms: 1_200.0 })
+        }
+        fn uses_native_stt(&self) -> bool {
+            false
+        }
+        fn transcribe(&self, _: &[i16], _: u32) -> EllaResult<Transcription> {
+            Err(EllaError::Engine("no microphone in tests".into()))
+        }
+        fn synthesize(&self, _: &str) -> EllaResult<SynthesizedAudio> {
+            DemoEngine.synthesize("")
+        }
+    }
+
+    fn cloud(answers: Vec<Option<Value>>) -> (AppService, Asked) {
+        let asked: Asked = Arc::default();
+        let engine = Cloud { answers: Mutex::new(answers.into()), asked: Arc::clone(&asked) };
+        let service = AppService::new(Database::in_memory().unwrap(), Box::new(engine));
+        service.save_learner("Asha Rao", Some(14)).unwrap();
+        (service, asked)
+    }
+
+    fn reply(service: &AppService, session_id: &str, answer: &str) -> TurnResult {
+        service.send_text_turn(session_id, answer).unwrap()
+    }
+
+    /// Where the kept talk is, as the database has it.
+    fn kept(service: &AppService, session_id: &str) -> GuessTalk {
+        service.guess_talk_of(session_id).unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_talk_opens_at_once_on_ellas_game_in_a_general_scene_a_new_one_each_talk() {
+        let (service, asked) = cloud(Vec::new());
+        let first = service.start_guess().unwrap();
+        assert_eq!(first.topic_label, "Guess it");
+        assert_eq!(first.messages.len(), 1);
+        assert_eq!(first.messages[0].content, guess::scene_of("animal").write);
+        let shown = first.guess.clone().unwrap();
+        assert_eq!((shown.game, shown.phase, shown.scene.as_str()), (Game::Ella, Phase::Write, "animal"));
+        assert_eq!(service.get_session(&first.id).unwrap().guess, Some(shown));
+        let second = service.start_guess().unwrap();
+        assert_eq!(second.guess.unwrap().scene, "kitchen");
+        assert!(asked.lock().unwrap().is_empty(), "a talk opens with no model");
+    }
+
+    #[test]
+    fn ellas_game_asks_on_the_button_guesses_and_a_yes_wins_her_the_point() {
+        let (service, asked) = cloud(vec![
+            Some(json!({"move": "ask", "say": "Oh! Is it soft?", "guess": ""})),
+            Some(json!({"move": "ask", "say": "Is it a cat?", "guess": ""})),
+        ]);
+        let session = service.start_guess().unwrap();
+        // "I've got one": her first question, said and kept.
+        let moved = service.guess_next(&session.id, 0).unwrap();
+        let first = moved.ella_message.content.clone();
+        assert!(guess::scene_of("animal").first.contains(&first.as_str()), "{first}");
+        assert_eq!((moved.guess.phase, moved.guess.asked, moved.guess.step), (Phase::Ask, 1, 1));
+        // A repeat of the same request gets the same answer, and moves nothing.
+        assert_eq!(service.guess_next(&session.id, 0).unwrap().ella_message, moved.ella_message);
+        assert_eq!(service.get_session(&session.id).unwrap().messages.len(), 2);
+        assert!(service.guess_next(&session.id, 5).is_err());
+
+        let answered = reply(&service, &session.id, "No, it doesn't.");
+        assert_eq!(answered.ella_message.content, "Oh! Is it soft?");
+        let shown = answered.guess.unwrap();
+        assert_eq!((shown.phase, shown.asked), (Phase::Ask, 2));
+        let (why, messages) = asked.lock().unwrap()[0].clone();
+        assert_eq!(why, "guess_ask");
+        assert!(messages[1]["content"].as_str().unwrap().contains(&format!("You just asked: {first}\nThey said: No, it doesn't.")));
+
+        // A question naming one of the scene's things is her guess.
+        let guessed = reply(&service, &session.id, "Yes");
+        let shown = guessed.guess.unwrap();
+        assert_eq!((shown.phase, shown.guess.as_deref()), (Phase::Guess, Some("cat")));
+        let won = reply(&service, &session.id, guess::YES);
+        assert_eq!(won.ella_message.content, "Yes! A cat! I knew it.");
+        let shown = won.guess.unwrap();
+        assert_eq!((shown.phase, shown.result, shown.score.ella, shown.next), (Phase::End, Some(guess::Ending::Got), 1, Some(Game::You)));
+        assert!(won.session_summary.is_none(), "the talk goes on till Done");
+        assert_eq!(asked.lock().unwrap().len(), 2, "the Yes button needs no model");
+    }
+
+    #[test]
+    fn the_learners_game_never_sends_ellas_thing_and_naming_it_needs_no_model() {
+        let (service, asked) = cloud(vec![Some(json!({"found": false, "question": true, "say": "No, it isn't big."}))]);
+        let session = service.start_guess().unwrap();
+        let mut talk = kept(&service, &session.id);
+        talk.phase = Phase::End;
+        talk.result = Some(guess::Ending::Got);
+        let ella = Message { id: "e1".into(), speaker: Speaker::Ella, content: "Yes! A cat! I knew it.".into(), turn: 0, created_at: now() };
+        service.database.persist_guess_turn(&session.id, None, &ella, None, &guess::keep(&talk)).unwrap();
+
+        let moved = service.guess_next(&session.id, 0).unwrap();
+        assert_eq!(moved.ella_message.content, guess::scene_of("animal").mine);
+        let thing = kept(&service, &session.id).thing.unwrap();
+        let sent = serde_json::to_string(&moved).unwrap();
+        assert!(!sent.contains(&format!("\"{thing}\"")), "{sent}");
+
+        let answer = reply(&service, &session.id, "Is it big?");
+        assert_eq!(answer.ella_message.content, "No, it isn't big.");
+        assert!(!serde_json::to_string(&answer).unwrap().contains(&format!("\"{thing}\"")));
+        let found = reply(&service, &session.id, &format!("Is it a {thing}?"));
+        assert_eq!(found.ella_message.content, format!("Yes, my {thing}! Well done."));
+        assert_eq!(found.guess.unwrap().word.as_deref(), Some(thing.as_str()));
+        assert_eq!(asked.lock().unwrap().len(), 1, "her thing named needs no model");
+    }
+
+    #[test]
+    fn out_of_questions_the_written_thing_is_judged_and_never_noted_as_their_english() {
+        let (service, asked) = cloud(vec![Some(json!({"english": "banana", "fits": false}))]);
+        let session = service.start_guess().unwrap();
+        let talk = guess::give_up(&kept(&service, &session.id));
+        let ella = Message { id: "e1".into(), speaker: Speaker::Ella, content: guess::GIVE_UP.into(), turn: 0, created_at: now() };
+        service.database.persist_guess_turn(&session.id, None, &ella, None, &guess::keep(&talk)).unwrap();
+
+        let revealed = reply(&service, &session.id, "kela");
+        assert_eq!(revealed.ella_message.content, "A kela? That surprised me!");
+        let shown = revealed.guess.unwrap();
+        assert_eq!((shown.result, shown.fit), (Some(guess::Ending::Nofit), Some(false)));
+        assert_eq!(shown.note, "A banana isn't an animal. Next time, pick an animal.");
+        assert_eq!(asked.lock().unwrap()[0].0, "guess_fit");
+
+        // Its notes read only what they said: neither the thing written nor a button.
+        let spoken = guess_spoken(&service.database.session(&session.id).unwrap());
+        assert!(answers_in(&spoken).is_empty());
+        let summary = service.complete_session(&session.id).unwrap();
+        assert!(summary.unscored);
+        assert_eq!(summary.encouragement, "Guess it counts for your streak. Come back and play again.");
+    }
+
+    #[test]
+    fn a_flagged_answer_leaves_the_game_where_it_was_unheard_by_the_model() {
+        let (service, asked) = cloud(Vec::new());
+        let session = service.start_guess().unwrap();
+        service.guess_next(&session.id, 0).unwrap();
+        let before = kept(&service, &session.id);
+        let answer = reply(&service, &session.id, "sh1t");
+        assert_eq!(answer.ella_message.content, safety::redirect_reply(Some(&before.line)));
+        assert_eq!(kept(&service, &session.id), before);
+        assert!(asked.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn without_the_cloud_ella_asks_her_fixed_questions() {
+        let (service, _) = cloud(vec![None]);
+        let session = service.start_guess().unwrap();
+        service.guess_next(&session.id, 0).unwrap();
+        let answer = reply(&service, &session.id, "No");
+        assert_eq!(answer.ella_message.content, guess::scene_of("animal").more[0]);
     }
 }

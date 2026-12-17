@@ -433,7 +433,7 @@ fn parse<T: serde::de::DeserializeOwned>(value: Option<&Value>) -> Option<T> {
 }
 
 /// The talk as the window is sent it: never Ella's thing before her game ends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuessShown {
     pub game: Game,
     pub phase: Phase,
