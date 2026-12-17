@@ -804,7 +804,7 @@ pub fn with_words(kept: &[String], said: &str) -> Vec<String> {
 }
 
 /// The talk's recap card: its last game, and the describing words the learner said aloud.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuessCard {
     pub headline: String,
     pub games: Vec<Played>,
@@ -813,7 +813,11 @@ pub struct GuessCard {
 
 /// The recap's card for a kept talk; None when no game ended.
 pub fn guess_recap(kept: &str) -> Option<GuessCard> {
-    let talk = read_guess_talk(kept)?;
+    recap_of(&read_guess_talk(kept)?)
+}
+
+/// The recap's card for `talk`; None when no game ended.
+pub fn recap_of(talk: &GuessTalk) -> Option<GuessCard> {
     let last = talk.games.last()?;
     Some(GuessCard { headline: headline(last), games: talk.games.clone(), words: talk.words.clone() })
 }

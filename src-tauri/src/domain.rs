@@ -706,6 +706,11 @@ pub struct SessionSummary {
     /// three talks, and when it made nothing new.
     #[serde(default)]
     pub new_words: Option<crate::vocab::TalkWords>,
+    /// On a Guess it talk, its card: the last game in a line, and the
+    /// describing words the learner said aloud (`guess::recap_of`); left out
+    /// of every other talk, and of one in which no game ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guess: Option<crate::guess::GuessCard>,
     /// One of Ella's own talks, Word builder or News talk: never scored, so
     /// the recap keeps no place for skills grown while its notes come.
     #[serde(default)]

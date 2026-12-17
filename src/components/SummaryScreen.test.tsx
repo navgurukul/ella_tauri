@@ -423,6 +423,58 @@ describe("News talk's recap", () => {
   });
 });
 
+describe("Guess it's recap", () => {
+  const CARD = {
+    headline: "Ella got your raincoat in 8 questions.",
+    games: [{ game: "ella" as const, result: "got" as const, word: "raincoat", asked: 8 }],
+    words: ["soft", "long"],
+  };
+  const SRI_LANKA = { island: 0, name: "Sri Lanka", talks: 18, lessons: 5, words: 1837, minutes: 60 };
+
+  it("leads with the game in a line and the words the learner used, and holds no place for skills", () => {
+    renderRecap({ summary: summaryOf({ topic_label: "Guess it", unscored: true, went_well: ["Full sentences"], guess: CARD }) });
+    const tile = screen.getByRole("region", { name: "Guess it" });
+    expect(tile).toHaveClass("recap-tile--guess");
+    expect(tile).toHaveTextContent("Ella got your raincoat in 8 questions.");
+    expect(within(tile).getByTestId("recap-guess-words")).toHaveTextContent("Words you used");
+    expect(within(tile).getAllByRole("listitem").map((chip) => chip.textContent)).toEqual(["soft", "long"]);
+    expect(document.querySelector(".recap__tiles > .recap-tile")).toBe(tile);
+    expect(screen.getByRole("region", { name: "Went well" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Skills grew" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "New on Home" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the words' panel out when none were said", () => {
+    renderRecap({ summary: summaryOf({ unscored: true, guess: { ...CARD, words: [] } }) });
+    expect(screen.getByRole("region", { name: "Guess it" })).toHaveTextContent("Ella got your raincoat");
+    expect(screen.queryByTestId("recap-guess-words")).not.toBeInTheDocument();
+  });
+
+  it("says Guess it is on Home now after the game that crossed Sri Lanka, and only then", () => {
+    const summary = summaryOf({ unscored: true, guess: CARD });
+    const { unmount } = renderRecap({ summary, crossing: { ...SRI_LANKA, unlocks: "guess" }, onIslands: vi.fn() });
+    const unlocked = screen.getByRole("region", { name: "New on Home" });
+    expect(unlocked).toHaveTextContent("Guess it");
+    expect(unlocked).toHaveTextContent("Play it any time now.");
+    expect(unlocked.querySelector('.goal-tile[data-kind="guess"]')).not.toBeNull();
+    expect(unlocked.parentElement).toHaveClass("recap-extras");
+    // Alone in its column it is a tile as tall as the others; above new words, a card.
+    expect(unlocked).toHaveClass("is-alone");
+    expect(unlocked.querySelector(".goal-tile")?.getAttribute("style")).toContain("--goal-tile: 96px");
+    expect(screen.getByTestId("island-crossed")).toHaveTextContent("Sri Lanka");
+    // An island crossed with no game to put on Home says nothing of one.
+    unmount();
+    const words = { yours_now: ["lump"], almost_now: [] };
+    const beside = renderRecap({ summary: { ...summary, new_words: words }, crossing: { ...SRI_LANKA, unlocks: "guess" }, onIslands: vi.fn() });
+    expect(screen.getByRole("region", { name: "New on Home" })).not.toHaveClass("is-alone");
+    expect(screen.getByRole("region", { name: "New words" })).toBeInTheDocument();
+    beside.unmount();
+    renderRecap({ summary, crossing: { ...SRI_LANKA, island: 1, name: "Maldives" }, onIslands: vi.fn() });
+    expect(screen.getByTestId("island-crossed")).toHaveTextContent("Maldives");
+    expect(screen.queryByRole("region", { name: "New on Home" })).not.toBeInTheDocument();
+  });
+});
+
 describe("Word of the day's recap", () => {
   const BRAVE = {
     text: "brave",

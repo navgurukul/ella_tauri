@@ -5252,3 +5252,49 @@ button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, 
 .daily-guess__title { overflow: hidden; font-size: 20px; line-height: 1.1; white-space: nowrap; text-overflow: ellipsis; }
 .daily-guess__mark { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--white); font-size: 26px; }
 .talk-copy.is-guess-end { gap: 10px; }
+
+/* Guess it's tile on the recap (Mobile's `GuessRecapCard`): its indigo
+   wash, the game in a line, and the words the learner used on white. */
+.recap-tile--guess { align-items: flex-start; justify-content: flex-start; padding-top: 34px; background: #e8e7fd; text-align: left; }
+.recap-guess__headline { margin: 8px 0 0; font-size: 30px; line-height: 1.15; text-wrap: balance; }
+.recap-guess__panel { align-self: stretch; margin-top: 22px; padding: 16px 18px 18px; border-radius: 22px; background: var(--white); }
+.recap-guess__words { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.recap-guess__words li {
+  padding: 5px 14px;
+  border: 1.5px solid rgba(81, 70, 217, 0.18);
+  border-radius: 18px;
+  background: #f1f0fe;
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 700;
+}
+.recap-guess__line { margin: 10px 0 0; color: rgba(38, 38, 38, 0.72); font-size: 13.5px; font-weight: 500; line-height: 1.4; }
+
+/* The game crossing the island put on Home (Mobile's "New in Practice"):
+   its tile beside its name, on white ringed in violet. */
+.recap-tile--unlocked {
+  flex: none !important;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 2.5px solid var(--violet);
+  border-radius: 22px;
+  background: var(--white);
+  box-shadow: 0 6px 0 rgba(126, 60, 190, 0.18);
+  text-align: left;
+  animation: recap-unlocked 0.5s ease both;
+}
+.recap-unlocked__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* Alone in its column: as tall as the other tiles, centred. */
+.recap-tile--unlocked.is-alone { flex: 1 !important; flex-direction: column; justify-content: center; gap: 16px; padding: 24px 22px; text-align: center; }
+.recap-tile--unlocked.is-alone .recap-unlocked__text { align-items: center; gap: 4px; }
+.recap-tile--unlocked.is-alone .recap-badge__name { font-size: 26px; }
+.recap-tile--unlocked .recap-badge__name { margin: 0; }
+@keyframes recap-unlocked {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recap-tile--unlocked { animation: none; }
+}

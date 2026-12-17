@@ -185,6 +185,10 @@ pub struct Crossing {
     /// On Andaman, the lap just finished, from 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lap: Option<u32>,
+    /// The game crossing it put on Home, by its kind: Guess it, after Sri
+    /// Lanka (Mobile's `unlocks`). Absent for an island with none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlocks: Option<String>,
 }
 
 /// An island as the map shows it.
@@ -368,6 +372,7 @@ pub fn crossing(rows: &[IslandRow], yours: u32, talks: &[KindTalks], offered: Of
             name: island.name.to_owned(),
             stats: stats_of(talks, yours.saturating_sub(here.entered_words)),
             lap: andaman.then_some(here.laps + 1),
+            unlocks: island.game.map(str::to_owned),
         },
         island: here.island,
         laps: here.laps,
@@ -621,6 +626,7 @@ mod tests {
                 name: "Maldives".into(),
                 stats: IslandStats { talks: 4, lessons: 4, words: 25, minutes: 3 },
                 lap: None,
+                unlocks: None,
             }
         );
         assert_eq!((crossed.island, crossed.next, crossed.andaman, crossed.yours), (1, Some(2), false, 25));
@@ -647,6 +653,7 @@ mod tests {
 
         let crossed = crossing(&rows, 10, &had, Offered::default(), "guess").unwrap();
         assert_eq!((crossed.crossing.name.as_str(), crossed.next), ("Sri Lanka", Some(1)));
+        assert_eq!(crossed.crossing.unlocks.as_deref(), Some("guess"), "Guess it joins Home");
         assert_eq!(crossed.crossing.stats.talks, 3, "the games count among its talks");
         // The Maldives has no game here: Word chain is not on the laptop yet.
         assert_eq!(ISLANDS[1].game, None);

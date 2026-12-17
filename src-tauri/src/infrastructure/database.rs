@@ -4058,6 +4058,7 @@ mod tests {
                 name: "Sri Lanka".into(),
                 stats: IslandStats { talks: 2, lessons: 4, words: 10, minutes: 1 },
                 lap: None,
+                unlocks: Some("guess".into()),
             },
             island: 0,
             laps: 0,

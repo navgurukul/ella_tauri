@@ -403,6 +403,8 @@ export interface IslandCrossing extends IslandStats {
   name: string;
   /** On Andaman, the lap just finished. */
   lap?: number;
+  /** The game crossing it put on Home, by its kind: `guess` after Sri Lanka. */
+  unlocks?: string;
 }
 
 /** A learner's words, as My words and Profile's card show them (`vocab.rs`). */
@@ -755,6 +757,24 @@ export interface SessionSummary {
    * the recap's "New words" tile. Null before three talks, and when it made
    * nothing new. */
   new_words?: TalkWords | null;
+  /** On a Guess it talk in which a game ended, its card (`guess::GuessCard`). */
+  guess?: GuessCard | null;
+}
+
+/** A finished game of Guess it, kept for the recap (`guess::Played`). */
+export interface GuessPlayed {
+  game: GuessGame;
+  result: GuessEnding;
+  word: string | null;
+  asked: number;
+}
+
+/** Guess it's recap card: the talk's last game in a line, and the
+ * describing words the learner said aloud in it. */
+export interface GuessCard {
+  headline: string;
+  games: GuessPlayed[];
+  words: string[];
 }
 
 /** How a ledger chore ended, for the recap's role-play band. */

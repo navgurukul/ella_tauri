@@ -693,6 +693,7 @@ impl AppService {
             name: islands::ISLANDS[index].name.to_owned(),
             stats: islands::kept_stats(Some(&stats)),
             lap,
+            unlocks: islands::ISLANDS[index].game.map(str::to_owned),
         }))
     }
 
@@ -3394,6 +3395,7 @@ impl AppService {
             },
             // Today's word, not the last one revised after it.
             word: word.map(|talk| talk.shown_today()),
+            guess: guess_talk.as_ref().and_then(guess::recap_of),
             // As on Ella Mobile, a placement chat has no words card.
             new_words: if placement {
                 None
@@ -6888,17 +6890,16 @@ mod curriculum_flow_tests {
         assert_eq!(path().goals[1], islands::GoalView { kind: "word".into(), have: 1, need: 1 });
 
         let stops = islands::ISLANDS[0].stops;
-        let mut last = String::new();
         for stop in 0..stops {
             counted_talk(&service, "street-food");
             assert_eq!((path().walked, path().part, path().ready), (stop, 1, false), "a part of the way");
             counted_talk(&service, "a2-cricket");
             assert_eq!((path().walked, path().part, path().ready), (stop, 2, true), "on the stop");
-            last = take_lesson(&service);
+            let lesson = take_lesson(&service);
             if stop + 1 < stops {
                 assert_eq!(path().walked, stop + 1, "the lesson clears the stop");
             }
-            assert!(service.island_crossing(&last).unwrap().is_none());
+            assert!(service.island_crossing(&lesson).unwrap().is_none());
         }
         // Every goal met but its game, which is open now and crosses it.
         assert_eq!(path().goals[2], islands::GoalView { kind: "guess".into(), have: 0, need: 1 });
@@ -6907,6 +6908,7 @@ mod curriculum_flow_tests {
 
         let crossed = service.island_crossing(&last).unwrap().expect("Guess it crosses Sri Lanka");
         assert_eq!((crossed.island, crossed.name.as_str(), crossed.lap), (0, "Sri Lanka", None));
+        assert_eq!(crossed.unlocks.as_deref(), Some("guess"), "and puts the game on Home");
         assert_eq!(crossed.stats.lessons, stops);
         assert_eq!(crossed.stats.words, yours, "every word counts on the first island");
         assert!(crossed.stats.talks > 2 * stops, "{:?}", crossed.stats);
@@ -6915,6 +6917,7 @@ mod curriculum_flow_tests {
         assert_eq!(service.island_crossing(&last).unwrap(), Some(crossed.clone()));
         let next = path();
         assert_eq!((next.island, next.walked, next.part, next.ready), (1, 0, 0, false));
+        assert!(next.goals.iter().all(|goal| goal.kind != "guess"), "no game on the Maldives here");
         assert_eq!(next.islands[0].crossed.as_ref(), Some(&crossed.stats));
         assert_eq!(next.goals[1], islands::GoalView { kind: "word".into(), have: 0, need: 2 }, "talks count afresh");
         assert_eq!(next.goals[0].have, yours, "words still count from every talk");
@@ -10507,6 +10510,22 @@ mod guess_talk_tests {
         let summary = service.complete_session(&session.id).unwrap();
         assert!(summary.unscored);
         assert_eq!(summary.encouragement, "Guess it counts for your streak. Come back and play again.");
+        // Its recap card: the game in a line.
+        let card = summary.guess.expect("Guess it's card");
+        assert_eq!(card.headline, "Ella couldn't guess your kela.");
+        assert_eq!(card.games.len(), 1);
+    }
+
+    #[test]
+    fn a_talk_in_which_no_game_ended_has_no_card_and_no_other_talk_has_one() {
+        let (service, _) = cloud(vec![None]);
+        let session = service.start_guess().unwrap();
+        service.guess_next(&session.id, 0).unwrap();
+        reply(&service, &session.id, "No");
+        assert!(service.complete_session(&session.id).unwrap().guess.is_none());
+        let talk = service.start_session("street-food").unwrap();
+        let sent = serde_json::to_value(service.complete_session(&talk.id).unwrap()).unwrap();
+        assert!(sent.get("guess").is_none(), "{sent}");
     }
 
     #[test]
