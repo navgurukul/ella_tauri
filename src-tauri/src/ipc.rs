@@ -353,8 +353,14 @@ pub async fn send_text_turn(
     state: State<'_, AppState>,
     session_id: String,
     text: String,
+    button: Option<bool>,
 ) -> Result<TurnResult, String> {
     let service = state.0.clone();
+    // A button's turn (Guess it's Yes and No, and the thing written) is
+    // marked so: it is no English of the learner's.
+    if button == Some(true) {
+        return off_main_thread(move || service.send_button_turn(&session_id, &text)).await;
+    }
     off_main_thread(move || service.send_text_turn(&session_id, &text)).await
 }
 

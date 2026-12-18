@@ -822,7 +822,8 @@ export function TalkScreen({
 
   /** Sends `text` as a typed turn: what the learner typed, or one of Guess
    * it's buttons and the thing they wrote. Whether it got through. */
-  async function sendTyped(text: string): Promise<boolean> {
+  /** `button`: the text is a button's, not the learner's words (Guess it). */
+  async function sendTyped(text: string, button = false): Promise<boolean> {
     if (!text.trim() || sending) return false;
     markTurnStart("TEXT TURN");
     llog("ipc:send_text_turn", `invoking Rust with ${text.trim().length} chars`);
@@ -832,7 +833,7 @@ export function TalkScreen({
     armReplyQueue();
     try {
       const ipcStarted = performance.now();
-      const result = await bridge.sendTextTurn(session.id, text);
+      const result = await bridge.sendTextTurn(session.id, text, button);
       llog(
         "ipc:result",
         `Rust round-trip took ${(performance.now() - ipcStarted).toFixed(1)}ms ` +
@@ -888,7 +889,7 @@ export function TalkScreen({
    * they forgot should nothing be written. */
   async function showThing() {
     setRevealSent(true);
-    await sendTyped(written.trim() || GUESS_FORGOT);
+    await sendTyped(written.trim() || GUESS_FORGOT, true);
   }
 
   function applyResult(result: TurnResult) {
@@ -1233,7 +1234,7 @@ export function TalkScreen({
             busy={interactionLocked}
             showAgain={!sending && state !== "speaking" && (revealSent || error !== null)}
             onReady={() => void moveGuess()}
-            onAnswer={(yes) => void sendTyped(yes ? GUESS_YES : GUESS_NO)}
+            onAnswer={(yes) => void sendTyped(yes ? GUESS_YES : GUESS_NO, true)}
             onShow={() => void showThing()}
             onNext={() => void moveGuess()}
             onDone={() => void endConversation()}

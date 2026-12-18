@@ -1396,6 +1396,20 @@ impl Database {
         Ok(())
     }
 
+    /// Marks the learner turn `message_id` as a button's, not their words.
+    pub fn mark_button_turn(&self, message_id: &str) -> EllaResult<()> {
+        self.connection()?.execute("UPDATE messages SET button = 1 WHERE id = ?1", params![message_id])?;
+        Ok(())
+    }
+
+    /// The learner turns in `session_id` that were buttons' (`mark_button_turn`).
+    pub fn button_turns(&self, session_id: &str) -> EllaResult<std::collections::HashSet<String>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare("SELECT id FROM messages WHERE session_id = ?1 AND button = 1")?;
+        let ids = statement.query_map(params![session_id], |row| row.get::<_, String>(0))?;
+        Ok(ids.collect::<Result<_, _>>()?)
+    }
+
     /// How many Guess it talks the learner has had, which picks the general
     /// scene a new one plays.
     pub fn guess_talks(&self) -> EllaResult<u32> {
@@ -2098,6 +2112,11 @@ fn add_news(connection: &Connection) -> EllaResult<()> {
 fn add_guess(connection: &Connection) -> EllaResult<()> {
     if !has_column(connection, "sessions", "guess_talk")? {
         connection.execute("ALTER TABLE sessions ADD COLUMN guess_talk TEXT", [])?;
+    }
+    // A learner turn the window sent for a button (Guess it's Yes and No, and
+    // the thing written), which is no English of theirs.
+    if !has_column(connection, "messages", "button")? {
+        connection.execute("ALTER TABLE messages ADD COLUMN button INTEGER NOT NULL DEFAULT 0", [])?;
     }
     Ok(())
 }

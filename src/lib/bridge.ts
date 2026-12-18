@@ -197,8 +197,8 @@ class TauriBridge implements EllaBridge {
   speakWord = (sessionId: string) => invoke<SpokenLine>("speak_word", { sessionId });
   speakGuessStarter = (sessionId: string, index: number) =>
     invoke<SpokenLine>("speak_guess_starter", { sessionId, index });
-  sendTextTurn = (sessionId: string, text: string) =>
-    invoke<TurnResult>("send_text_turn", { sessionId, text });
+  sendTextTurn = (sessionId: string, text: string, button = false) =>
+    invoke<TurnResult>("send_text_turn", { sessionId, text, button });
   sendVoiceTurn = ({ sessionId, samples, sampleRate, browserTranscript }: VoiceTurnInput) =>
     invoke<TurnResult>("send_voice_turn", {
       sessionId,

@@ -503,7 +503,7 @@ describe("Guess it on the talk screen", () => {
     finish(said[0]);
     expect(mic.start).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Yes, that's it!" }));
-    await waitFor(() => expect(send).toHaveBeenCalledWith(session.id, "Yes, that's it!"));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(session.id, "Yes, that's it!", true));
     // The game's end: her line on its card, and the score.
     const end = await screen.findByTestId("guess-end");
     expect(end).toHaveTextContent("Ella got it in 4");
@@ -551,13 +551,13 @@ describe("Guess it on the talk screen", () => {
         }),
       );
     fireEvent.click(screen.getByRole("button", { name: "No" }));
-    await waitFor(() => expect(send).toHaveBeenCalledWith(session.id, "No, it isn't."));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(session.id, "No, it isn't.", true));
     // "I give up! What was it?", said; once she has said it, the thing goes.
     await waitFor(() => expect(said).toHaveLength(3));
     expect(said[2].text).toBe("I give up! What was it?");
     expect(send).toHaveBeenCalledTimes(1);
     finish(said[2]);
-    await waitFor(() => expect(send).toHaveBeenLastCalledWith(session.id, "tiger"));
+    await waitFor(() => expect(send).toHaveBeenLastCalledWith(session.id, "tiger", true));
     const end = await screen.findByTestId("guess-end");
     expect(end).toHaveTextContent("You stumped Ella!");
     expect(end).toHaveTextContent("A tiger is an animal. Good pick!");

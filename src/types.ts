@@ -886,7 +886,9 @@ export interface EllaBridge {
   /** One of the game's starters, by its place among them, said by Ella. */
   speakGuessStarter?(sessionId: string, index: number): Promise<SpokenLine>;
   getSession(sessionId: string): Promise<Session>;
-  sendTextTurn(sessionId: string, text: string): Promise<TurnResult>;
+  /** `button`: the turn is a button's (Guess it's Yes and No, or the thing
+   * written), not the learner's own words, and its notes leave it out. */
+  sendTextTurn(sessionId: string, text: string, button?: boolean): Promise<TurnResult>;
   sendVoiceTurn(input: VoiceTurnInput): Promise<TurnResult>;
   /** Sentence audio arriving mid-turn. Resolves to an unsubscribe function.
    * Only the Tauri bridge streams; in the browser a turn speaks when it ends. */

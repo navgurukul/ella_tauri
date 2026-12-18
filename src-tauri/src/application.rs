@@ -1831,7 +1831,17 @@ impl AppService {
             "turn:received",
             &format!("text turn ({} chars)", text.trim().chars().count()),
         );
-        let outcome = self.run_turn(session_id, text, &mut trace);
+        let outcome = self.run_turn(session_id, text, false, &mut trace);
+        finish_turn(outcome, trace)
+    }
+
+    /// A turn the window sent for a button, not the learner's own words: in
+    /// Guess it, Yes or No on Ella's guess, or the thing written once she
+    /// gave up. It is marked so, and its notes leave it out.
+    pub fn send_button_turn(&self, session_id: &str, text: &str) -> EllaResult<TurnResult> {
+        let mut trace = LatencyTrace::new("text");
+        trace.stage("turn:received", &format!("button turn ({} chars)", text.trim().chars().count()));
+        let outcome = self.run_turn(session_id, text, true, &mut trace);
         finish_turn(outcome, trace)
     }
 
@@ -1951,7 +1961,7 @@ impl AppService {
                 }
             };
             let transcript = self.spoken_answer(transcript, &mut trace);
-            self.run_turn(session_id, &transcript, &mut trace)
+            self.run_turn(session_id, &transcript, false, &mut trace)
         })();
         finish_turn(outcome, trace)
     }
@@ -2206,7 +2216,7 @@ impl AppService {
                 }
             };
             let transcript = self.spoken_answer(transcript, &mut trace);
-            self.run_turn(&stream.session_id, &transcript, &mut trace)
+            self.run_turn(&stream.session_id, &transcript, false, &mut trace)
         })();
         finish_turn(outcome, trace)
     }
@@ -2235,6 +2245,7 @@ impl AppService {
         &self,
         session_id: &str,
         text: &str,
+        button: bool,
         trace: &mut LatencyTrace,
     ) -> EllaResult<TurnResult> {
         let clean = text.trim();
@@ -2291,7 +2302,12 @@ impl AppService {
         // And Guess it.
         if curriculum_meta.kind.as_deref() == Some(GUESS_KIND) {
             let kept = curriculum_meta.guess_talk.as_deref();
-            return self.run_guess_turn(&session, &learner, turn, &level, kept, clean, trace);
+            let result = self.run_guess_turn(&session, &learner, turn, &level, kept, clean, trace)?;
+            // A button's turn is marked so: its text says nothing of which it was.
+            if button {
+                self.database.mark_button_turn(&result.learner_message.id)?;
+            }
+            return Ok(result);
         }
         // A chore session carries a character, a setting and a hidden brief; a
         // free-topic session carries none of that and behaves exactly as before.
@@ -3763,7 +3779,8 @@ impl AppService {
         } else if guess_talk {
             // Nor is Guess it; its buttons and the thing written are no
             // English of theirs, so the notes go by their spoken turns alone.
-            self.assess_word(&guess_spoken(&session), None, GUESS_KIND, scored, &mut trace)
+            let buttons = self.database.button_turns(session_id)?;
+            self.assess_word(&guess_spoken(&session, &buttons), None, GUESS_KIND, scored, &mut trace)
         } else {
             let lesson = meta.kind.as_deref() == Some(LESSON_KIND);
             self.assess_talk(&session, meta.target_skill, lesson, answers > 0, scored, &mut trace)
@@ -4413,17 +4430,13 @@ fn to_json(assessment: &Assessment) -> EllaResult<String> {
 /// A Guess it talk as its notes read it: without the learner's Yes and No
 /// buttons, and the thing they wrote once Ella gave up, which are buttons and
 /// writing, not their English (Ella Mobile's `guessReviewAsk`).
-fn guess_spoken(session: &Session) -> Session {
-    let mut messages = Vec::with_capacity(session.messages.len());
-    let mut after_give_up = false;
-    for message in &session.messages {
-        let button = message.speaker == Speaker::Learner
-            && (after_give_up || message.content == guess::YES || message.content == guess::NO);
-        if !button {
-            messages.push(message.clone());
-        }
-        after_give_up = message.speaker == Speaker::Ella && message.content == guess::GIVE_UP;
-    }
+fn guess_spoken(session: &Session, buttons: &std::collections::HashSet<String>) -> Session {
+    let messages = session
+        .messages
+        .iter()
+        .filter(|message| !(message.speaker == Speaker::Learner && buttons.contains(&message.id)))
+        .cloned()
+        .collect();
     Session { messages, ..session.clone() }
 }
 
@@ -9071,7 +9084,7 @@ mod telemetry_tests {
         let long = "We went to the old market near the station on Sunday morning. ".repeat(20);
         let kept = service.spoken_answer(long, &mut trace);
         assert!(kept.chars().count() <= ANSWER_CHARS);
-        let turn = service.run_turn(&session.id, &kept, &mut trace).unwrap();
+        let turn = service.run_turn(&session.id, &kept, false, &mut trace).unwrap();
         assert_eq!(turn.learner_message.content, kept);
         trace.finish("ok", None);
         let event = last_turn();
@@ -10570,7 +10583,8 @@ mod guess_talk_tests {
         let ella = Message { id: "e1".into(), speaker: Speaker::Ella, content: guess::GIVE_UP.into(), turn: 0, created_at: now() };
         service.database.persist_guess_turn(&session.id, None, &ella, None, &guess::keep(&talk)).unwrap();
 
-        let revealed = reply(&service, &session.id, "kela");
+        // The window sends the thing written as a button's turn.
+        let revealed = service.send_button_turn(&session.id, "kela").unwrap();
         assert_eq!(revealed.ella_message.content, "A kela? That surprised me!");
         let shown = revealed.guess.unwrap();
         assert_eq!((shown.result, shown.fit), (Some(guess::Ending::Nofit), Some(false)));
@@ -10578,7 +10592,8 @@ mod guess_talk_tests {
         assert_eq!(asked.lock().unwrap()[0].0, "guess_fit");
 
         // Its notes read only what they said: neither the thing written nor a button.
-        let spoken = guess_spoken(&service.database.session(&session.id).unwrap());
+        let buttons = service.database.button_turns(&session.id).unwrap();
+        let spoken = guess_spoken(&service.database.session(&session.id).unwrap(), &buttons);
         assert!(answers_in(&spoken).is_empty());
         let summary = service.complete_session(&session.id).unwrap();
         assert!(summary.unscored);
@@ -10603,6 +10618,27 @@ mod guess_talk_tests {
         assert_eq!((shown.result, shown.word, shown.fit), (Some(guess::Ending::Nofit), None, None));
         assert_eq!((shown.note.as_str(), shown.score.you), (guess::SCREENED_NOTE, 0));
         assert!(!serde_json::to_string(&revealed.ella_message).unwrap().contains("shit"));
+    }
+
+    #[test]
+    fn only_a_buttons_turn_is_left_out_of_the_notes_not_the_same_words_said() {
+        let (service, _) = cloud(vec![
+            Some(json!({"move": "ask", "say": "Is it soft?", "guess": ""})),
+            Some(json!({"move": "guess", "say": "Is it a cat?", "guess": "cat"})),
+            Some(json!({"move": "ask", "say": "Hmm! Does it fly?", "guess": ""})),
+        ]);
+        let session = service.start_guess().unwrap();
+        service.guess_next(&session.id, 0).unwrap();
+        // A beginner's starter, said in their own words: the same text as the No button.
+        let said = reply(&service, &session.id, guess::NO);
+        let pressed = service.send_button_turn(&session.id, "Yes").unwrap();
+        let no = service.send_button_turn(&session.id, guess::NO).unwrap();
+        assert_eq!(no.guess.unwrap().phase, Phase::Ask, "No on her guess, and her questions go on");
+        let buttons = service.database.button_turns(&session.id).unwrap();
+        assert_eq!(buttons, [pressed.learner_message.id.clone(), no.learner_message.id.clone()].into_iter().collect());
+        let spoken = guess_spoken(&service.database.session(&session.id).unwrap(), &buttons);
+        let kept: Vec<&str> = spoken.messages.iter().filter(|m| m.speaker == Speaker::Learner).map(|m| m.id.as_str()).collect();
+        assert_eq!(kept, [said.learner_message.id.as_str()]);
     }
 
     #[test]
