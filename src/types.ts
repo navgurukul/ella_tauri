@@ -812,6 +812,19 @@ export interface SessionSummary {
   new_words?: TalkWords | null;
   /** On a Guess it talk in which a game ended, its card (`guess::GuessCard`). */
   guess?: GuessCard | null;
+  /** On a Word chain talk in which a game got a word or ended, its card
+   * (`chain::ChainCard`). */
+  chain?: ChainCard | null;
+}
+
+/** Word chain's recap card: the talk's best game, a win first, then the
+ * most words of the learner's, in a line and in its words. */
+export interface ChainCard {
+  headline: string;
+  won: boolean;
+  links: ChainLink[];
+  /** The games played in the talk, the one left part way included. */
+  games: number;
 }
 
 /** A finished game of Guess it, kept for the recap (`guess::Played`). */

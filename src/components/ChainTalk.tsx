@@ -240,6 +240,20 @@ export function ChainTurnCard({ shown }: { shown: ChainShown }) {
  * A click on the word again, or anywhere else, or Esc, closes it.
  */
 export function ChainEndCard({ shown }: { shown: ChainShown }) {
+  return (
+    <section className="chain-card chain-end" data-testid="chain-end">
+      <span className="chain-label">Your chain</span>
+      <ChainWords links={shown.links} missed={shown.missed} />
+      <p className="chain-end__note">{CHAIN_CLICK_NOTE}</p>
+    </section>
+  );
+}
+
+/** The chain's words in a row (Mobile's `ChainRow`), Ella's a click from
+ * what they mean, in a bubble under the word kept inside the panel the row
+ * is on; and the learner's word that ended the game, crossed out, at its
+ * end. On the game's end card and in the recap's Word chain tile. */
+export function ChainWords({ links, missed = null }: { links: ChainLink[]; missed?: string | null }) {
   const [open, setOpen] = useState<number | null>(null);
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -260,22 +274,18 @@ export function ChainEndCard({ shown }: { shown: ChainShown }) {
     };
   }, [open]);
   return (
-    <section className="chain-card chain-end" data-testid="chain-end">
-      <span className="chain-label">Your chain</span>
-      <div className="chain-row" ref={row}>
-        {shown.links.map((link, index) => (
-          <ChainChip
-            key={index}
-            index={index}
-            link={link}
-            open={open === index}
-            onOpen={() => setOpen((current) => (current === index ? null : index))}
-          />
-        ))}
-        {shown.missed && <span className="chain-chip is-missed">{shown.missed}</span>}
-      </div>
-      <p className="chain-end__note">{CHAIN_CLICK_NOTE}</p>
-    </section>
+    <div className="chain-row" ref={row}>
+      {links.map((link, index) => (
+        <ChainChip
+          key={index}
+          index={index}
+          link={link}
+          open={open === index}
+          onOpen={() => setOpen((current) => (current === index ? null : index))}
+        />
+      ))}
+      {missed && <span className="chain-chip is-missed">{missed}</span>}
+    </div>
   );
 }
 
@@ -339,7 +349,7 @@ function ChainMeaning({ id, link }: { id: string; link: ChainLink }) {
     const place = () => {
       const el = bubble.current;
       const wrap = el?.parentElement;
-      const card = el?.closest(".chain-card");
+      const card = el?.closest(".chain-card, .recap-chain__panel");
       if (!el || !wrap || !card) return;
       const chip = wrap.getBoundingClientRect();
       const edges = card.getBoundingClientRect();

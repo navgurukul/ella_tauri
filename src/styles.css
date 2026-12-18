@@ -5464,6 +5464,14 @@ button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, 
   font-weight: 700;
 }
 .recap-guess__line { margin: 10px 0 0; color: rgba(38, 38, 38, 0.72); font-size: 13.5px; font-weight: 500; line-height: 1.4; }
+/* Word chain's tile (Mobile's ChainRecapCard): its wash, its best game in a
+   line, and that game's words on a white panel. Not clipped, so a meaning's
+   bubble under a word on the panel's last row shows whole. */
+.recap-tile--chain { position: relative; z-index: 1; align-items: flex-start; justify-content: flex-start; padding-top: 34px; overflow: visible; background: #f9e3f5; text-align: left; }
+.recap-chain__headline { margin: 8px 0 0; font-size: 30px; line-height: 1.15; text-wrap: balance; }
+.recap-chain__panel { align-self: stretch; margin-top: 22px; padding: 16px 18px 18px; border-radius: 22px; background: var(--white); }
+.recap-chain__panel .chain-row { margin-top: 10px; }
+.recap-chain__line { margin: 12px 0 0; color: rgba(38, 38, 38, 0.72); font-size: 13.5px; font-weight: 500; line-height: 1.4; }
 
 /* The game crossing the island put on Home (Mobile's "New in Practice"):
    its tile beside its name, on white ringed in violet. */
