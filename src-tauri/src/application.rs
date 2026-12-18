@@ -3010,7 +3010,15 @@ impl AppService {
                     ask_cloud(guess_prompt::fit_messages(&talk, word), "guess_fit")
                         .and_then(|value| guess_prompt::read_fit(&value))
                 });
-                guess::revealed(&talk, word, fit.as_ref(), flagged)
+                // The model reads Hindi and Hinglish as meant: an English it
+                // gives back that the filter will not take is screened, as the
+                // word itself would be, with no point and no note naming it.
+                if fit.as_ref().is_some_and(|fit| safety::flagged(&fit.english)) {
+                    trace.note("flagged");
+                    guess::revealed(&talk, None, None, true)
+                } else {
+                    guess::revealed(&talk, word, fit.as_ref(), flagged)
+                }
             }
             Phase::Guess | Phase::Ask if flagged => {
                 let (talk, line) = screened(&talk);
@@ -10579,6 +10587,22 @@ mod guess_talk_tests {
         let card = summary.guess.expect("Guess it's card");
         assert_eq!(card.headline, "Ella couldn't guess your kela.");
         assert_eq!(card.games.len(), 1);
+    }
+
+    #[test]
+    fn a_written_thing_whose_english_the_filter_will_not_take_is_screened() {
+        let (service, _) = cloud(vec![Some(json!({"english": "shit", "fits": true}))]);
+        let session = service.start_guess().unwrap();
+        let talk = guess::give_up(&kept(&service, &session.id));
+        let ella = Message { id: "e1".into(), speaker: Speaker::Ella, content: guess::GIVE_UP.into(), turn: 0, created_at: now() };
+        service.database.persist_guess_turn(&session.id, None, &ella, None, &guess::keep(&talk)).unwrap();
+
+        assert!(safety::flagged("shit") && !safety::flagged("ganda"));
+        let revealed = reply(&service, &session.id, "ganda");
+        let shown = revealed.guess.unwrap();
+        assert_eq!((shown.result, shown.word, shown.fit), (Some(guess::Ending::Nofit), None, None));
+        assert_eq!((shown.note.as_str(), shown.score.you), (guess::SCREENED_NOTE, 0));
+        assert!(!serde_json::to_string(&revealed.ella_message).unwrap().contains("shit"));
     }
 
     #[test]
