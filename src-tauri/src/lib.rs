@@ -1,6 +1,8 @@
 mod analytics;
 pub mod application;
 mod background;
+pub mod chain;
+pub mod chain_words;
 pub use ella_prompts::curriculum;
 mod desktop_settings;
 pub mod domain;
