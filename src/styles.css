@@ -1053,14 +1053,16 @@ button { font-family: inherit; }
 
 /* --------------------------------------------------------------- Home ----- */
 
-.screen--home { padding: 36px 44px; }
+/* Home fits the window, and scrolls only when it is too short for its
+   cards: More topics keeps the height its cards need rather than squashing
+   them, as with all four of the day's cards in two rows. */
+.screen--home { padding: 36px 44px; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
 
 /* The gap above the body leaves room for Ella peeking over "Today's talk". */
 .home-body {
   display: flex;
   gap: 24px;
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   margin-top: 96px;
 }
 
@@ -1272,7 +1274,7 @@ button { font-family: inherit; }
   grid-template-rows: 1fr 0.7fr;
   gap: 12px;
   flex: 1;
-  min-height: 0;
+  min-height: 250px;
   margin-top: 12px;
 }
 .topic {
