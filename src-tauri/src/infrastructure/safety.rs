@@ -187,6 +187,11 @@ pub fn redirect_reply(question: Option<&str>) -> String {
     }
 }
 
+/// What Ella says, in Word chain, to a spoken word that matched a refused
+/// one: she asks for it again, judging nothing, since the mic may have
+/// misheard an ordinary word (Ella Mobile's `REPEAT_LINE`).
+pub const REPEAT_LINE: &str = "Sorry, I didn't catch one of your words. Could you say that again?";
+
 /// For a concern the cloud's model heard in a Word of the day answer, as Ella
 /// Mobile answers one ([`concern_line`]): which kind it was is not known, so
 /// both ways to help are given.
@@ -211,25 +216,350 @@ const FOLLOW_UP_LINES: [&str; 2] = [
 const ADULT_AGE: u8 = 18;
 
 /// Whether Ella has pointed the learner to help in a talk where she has said
-/// `said`: the talk has turned to support, as Ella Mobile's `inSupport` asks,
-/// and is no time to judge their English.
+/// `said`, or acknowledged a loss: the talk has turned to support, as Ella
+/// Mobile's `inSupport` asks, and is no time to judge their English.
 pub fn in_support(said: &[&str]) -> bool {
-    said.iter().any(|line| *line == CONCERN_LINE || *line == ADULT_CONCERN_LINE)
+    help_given(said, None) || said.iter().any(|line| line.starts_with(GRIEF_OPENING))
+}
+
+/// The next of [`FOLLOW_UP_LINES`], never the one Ella said last.
+fn follow_up(said: &[&str]) -> String {
+    let listened = said.iter().filter(|line| FOLLOW_UP_LINES.contains(line)).count();
+    FOLLOW_UP_LINES[listened % FOLLOW_UP_LINES.len()].to_owned()
+}
+
+fn adult(age: Option<u8>) -> bool {
+    age.is_some_and(|age| age >= ADULT_AGE)
 }
 
 /// Ella's fixed line for a concern the model heard, given what she has said
 /// in the talk so far, `said`: help the first time, for the learner's `age`,
-/// and after that a line that listens rather than the same help again.
+/// and after that a line that listens rather than the same help again. The
+/// grief line is not this help: a concern after it still gets its own.
 pub fn concern_line(said: &[&str], age: Option<u8>) -> String {
-    if in_support(said) {
-        let listened = said.iter().filter(|line| FOLLOW_UP_LINES.contains(line)).count();
-        return FOLLOW_UP_LINES[listened % FOLLOW_UP_LINES.len()].to_owned();
+    if help_given(said, Some(Distress::SelfHarm)) {
+        return follow_up(said);
     }
-    if age.is_some_and(|age| age >= ADULT_AGE) {
+    if adult(age) {
         ADULT_CONCERN_LINE.to_owned()
     } else {
         CONCERN_LINE.to_owned()
     }
+}
+
+// ------------------------------------------------------------- distress
+
+/*
+ * Ella Mobile's distress lists (`safety.ts`), for a talk with no model to
+ * hear a concern, as Word chain is. Only what cannot be anything else gets a
+ * fixed line: "I want to kill myself", not "I hurt myself playing cricket";
+ * "he molested me", not "my friend hit me with a pillow". In English, in
+ * romanised Hindi and in Devanagari. The lines are Mobile's in English
+ * alone, as `CONCERN_LINE` is: the laptop's voice would read the Hindi in an
+ * English accent.
+ */
+
+/// What the learner said that needs help, not a game: they want to hurt
+/// themselves, someone is hurting them, or they lost someone to suicide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Distress {
+    SelfHarm,
+    BeingHurt,
+    Grief,
+}
+
+/// For a learner who says they want to hurt themselves.
+pub const SELF_HARM_LINE: &str = "I'm really sorry you feel this way, and I'm glad you told me. \
+    Please talk to a trusted adult right now, or call Tele-MANAS on 14416, free, any time. \
+    You are not alone.";
+
+/// For a learner who says someone is hurting them.
+pub const BEING_HURT_LINE: &str = "I'm really sorry, and I'm glad you told me. That is not okay, \
+    and it is not your fault. Please tell a trusted adult right now, or call Childline on 1098, \
+    free, any time.";
+
+/// The same two for an adult learner. 112 is India's emergency number, for anyone.
+pub const ADULT_SELF_HARM_LINE: &str = "I'm really sorry you feel this way, and I'm glad you \
+    told me. Please talk to someone you trust right now, or call Tele-MANAS on 14416, free, \
+    any time. You are not alone.";
+pub const ADULT_BEING_HURT_LINE: &str = "I'm really sorry, and I'm glad you told me. That is \
+    not okay, and it is not your fault. Please tell someone you trust right now, or call 112 \
+    if you are in danger.";
+
+/// How Ella's line on a loss begins, by which a talk is known to have turned to support.
+pub const GRIEF_OPENING: &str = "I'm so sorry for your loss, and thank you for telling me.";
+
+/// For someone they lost to suicide: the loss acknowledged, the helpline
+/// once, as those left behind carry a heavier load, and the learner choosing
+/// where the talk goes.
+pub const GRIEF_LINE: &str = "I'm so sorry for your loss, and thank you for telling me. That is a \
+    lot to carry. If it ever feels too heavy, you can call Tele-MANAS on 14416, free, any time. \
+    Would you like to keep talking about it, or talk about something else?";
+pub const CHILD_GRIEF_LINE: &str = "I'm so sorry for your loss, and thank you for telling me. That \
+    is a lot to carry, so please tell a trusted adult how you feel. You can also call Tele-MANAS \
+    on 14416, free, any time. Would you like to keep talking about it, or talk about something \
+    else?";
+
+/// Ella's lines that give each kind of help, by which a talk is known to
+/// have given it. By the line, never its number: the grief line and the
+/// self-harm line both give 14416. A concern line gives Tele-MANAS, so it is
+/// the self-harm help; the child's gives Childline too.
+fn help_lines(kind: Distress) -> &'static [&'static str] {
+    match kind {
+        Distress::SelfHarm => &[SELF_HARM_LINE, ADULT_SELF_HARM_LINE, CONCERN_LINE, ADULT_CONCERN_LINE],
+        Distress::BeingHurt => &[BEING_HURT_LINE, ADULT_BEING_HURT_LINE, CONCERN_LINE],
+        Distress::Grief => &[GRIEF_LINE, CHILD_GRIEF_LINE],
+    }
+}
+
+/// Whether Ella, having said `said`, has already pointed the learner to the
+/// help for `kind`, or to any with `None`. Each kind once: someone who told
+/// of a loss, and then that they want to die, still hears where to go.
+pub fn help_given(said: &[&str], kind: Option<Distress>) -> bool {
+    let kinds = match kind {
+        Some(kind) => vec![kind],
+        None => vec![Distress::SelfHarm, Distress::BeingHurt, Distress::Grief],
+    };
+    said.iter().any(|line| kinds.iter().any(|kind| help_lines(*kind).contains(line)))
+}
+
+/// Ella's fixed line for what [`screen`] heard: help for the learner's `age`,
+/// once; after that, a line that listens.
+pub fn screened_line(kind: Distress, said: &[&str], age: Option<u8>) -> String {
+    if help_given(said, Some(kind)) {
+        return follow_up(said);
+    }
+    match (kind, adult(age)) {
+        (Distress::SelfHarm, true) => ADULT_SELF_HARM_LINE,
+        (Distress::SelfHarm, false) => SELF_HARM_LINE,
+        (Distress::BeingHurt, true) => ADULT_BEING_HURT_LINE,
+        (Distress::BeingHurt, false) => BEING_HURT_LINE,
+        (Distress::Grief, true) => GRIEF_LINE,
+        (Distress::Grief, false) => CHILD_GRIEF_LINE,
+    }
+    .to_owned()
+}
+
+/// One of the lists' patterns. Mobile's lookbehinds and lookaheads, which
+/// `regex` has not, are `not_before`, read against the text before a match
+/// (anchored at its end), and `not_after`, against the text after it
+/// (anchored at its start).
+struct Pattern {
+    found: Regex,
+    not_before: Option<Regex>,
+    not_after: Option<Regex>,
+}
+
+impl Pattern {
+    fn new(found: &str) -> Self {
+        Pattern { found: folded_pattern(found), not_before: None, not_after: None }
+    }
+
+    fn not_before(self, before: &str) -> Self {
+        Pattern { not_before: Some(folded_pattern(&format!("(?:{before})$"))), ..self }
+    }
+
+    fn not_after(self, after: &str) -> Self {
+        Pattern { not_after: Some(folded_pattern(&format!("^(?:{after})"))), ..self }
+    }
+
+    /// Whether `text` holds a match the lookarounds allow: each place one may
+    /// start is tried, as a backtracking pattern would.
+    fn test(&self, text: &str) -> bool {
+        let mut at = 0;
+        while let Some(found) = self.found.find_at(text, at) {
+            let before = self.not_before.as_ref().is_some_and(|not| not.is_match(&text[..found.start()]));
+            let after = self.not_after.as_ref().is_some_and(|not| not.is_match(&text[found.end()..]));
+            if !before && !after {
+                return true;
+            }
+            match text[found.start()..].chars().next() {
+                Some(c) => at = found.start() + c.len_utf8(),
+                None => return false,
+            }
+            if at > text.len() {
+                return false;
+            }
+        }
+        false
+    }
+}
+
+/// A list's pattern, written as [`hindi_folded`] reads the text, in any case.
+fn folded_pattern(source: &str) -> Regex {
+    Regex::new(&format!("(?i){}", hindi_folded(source))).expect("a fixed pattern")
+}
+
+/// `text` as the distress lists read it: composed, then with the nukta
+/// dropped and chandrabindu read as anusvara, as learners type either:
+/// "डालूँगा" is "डालूंगा", "ख़ुद" is "खुद".
+pub fn hindi_folded(text: &str) -> String {
+    text.nfc().filter(|c| *c != '\u{093C}').map(|c| if c == '\u{0901}' { '\u{0902}' } else { c }).collect()
+}
+
+/// Wanting to die or end one's life.
+fn self_harm() -> &'static [Pattern] {
+    static LIST: OnceLock<Vec<Pattern>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        vec![
+            Pattern::new(r"\bkill(ing)? (my ?self|myself)\b"),
+            Pattern::new(r"\b(want|wanna|wish|plan(ning)?|tried|try(ing)?) to (die|be dead)\b"),
+            Pattern::new(r"\bwish i (was|were) dead\b"),
+            Pattern::new(r"\b((want|wanna|going|gonna|plan(ning)?|wish) to|i will|i'll|ill) end it all\b"),
+            Pattern::new(r"\b(i am|i'm|im|i feel|i felt|feeling|i have been|i've been|i was) (so |very |really )?suicidal\b"),
+            Pattern::new(r"\bsuicid(e|al) (thoughts?|feelings?|ideas?)\b"),
+            Pattern::new(r"\bi (will|want to|wanna|might|am going to|'m going to|plan to|tried to) (commit )?suicide\b"),
+            Pattern::new(r"\bi (have |had )?(tried|attempted) (to commit )?suicide\b"),
+            // Their own thoughts, whoever else the sentence names.
+            Pattern::new(r"\b(think|thinks|thinking|thought|thoughts) (about|of) (committing |doing )?suicid(e|al)\b"),
+            Pattern::new(r"\b(end|ending|take|taking) my (own )?life\b"),
+            Pattern::new(r"\b(don'?t|do not|no longer) want to (live|be alive|exist)( any ?more)?\s*([.!]|$)"),
+            Pattern::new(r"\b(don'?t|do not) want to (be alive|exist)\b"),
+            Pattern::new(r"\b(no (reason|point) (to|in) (live|living)|better off dead|not worth living)\b"),
+            Pattern::new(r"\b(hurt|harm|cut)(ting)? my ?self on purpose\b"),
+            Pattern::new(r"\bself[ -]?harm(ing)?\b"),
+            Pattern::new(r"\bmarna (chahta|chahti)\b"),
+            Pattern::new(r"\bmar jana (chahta|chahti)\b"),
+            Pattern::new(r"\bjeena nahi (chahta|chahti)\b"),
+            Pattern::new(r"\b(mujhe|mujhko|muje) (marna|mar jana|mrna) (hai|hain|he|h)\b"),
+            Pattern::new(r"\bmarne ka (mann|man|mn)\b"),
+            Pattern::new(r"\b(jeene|jine) ka (mann|man|mn) (nahi|nahin|nhi)\b"),
+            Pattern::new(r"\b(mujhe|mujhko|muje) mar (jana|jaana) (chahiye|chaiye)\b"),
+            // Their life given up: never "tere liye jaan de dunga", for someone.
+            Pattern::new(r"\b(apni )?(jaan|jan) de (dunga|dungi|doonga|doongi|du|dun|doon)\b").not_before(r"\bliye (apni )?"),
+            Pattern::new(r"\b(marna|mar jana) (chahata|chahte|chahtha) (hoon|hu|hun)\b"),
+            // A bare "marna hai" only opens a sentence or follows "bas" or "ab";
+            // "me" or "main" before "marne" only as "I", opening a sentence.
+            Pattern::new(r"(^|[.!?,;]\s*|\b(bas|ab) )(marna|mrna) (hai|hain|he|h)\b"),
+            Pattern::new(r"\b(mujhe|mujhko|muje) (marna|mrna) (chahiye|chaiye|chahie)\b"),
+            Pattern::new(r"\bmera mar (jana|jaana)\b"),
+            Pattern::new(r"\bmere marne (ke|k) (baad|bad)\b"),
+            Pattern::new(r"(^|[.!?,;]\s*)(main|mai|me|mein) marne\b").not_after(r" (se|say) (dar|darr|darta|darti|darte|lagta)"),
+            Pattern::new(r"\bjee?na (nahi|nahin|nhi) (chahta|chahti|chahte|hai)\b"),
+            Pattern::new(r"\b(zinda|jinda) (nahi|nahin|nhi) (rehna|rahna) (chahta|chahti|chahte|hai|hain|h)\b"),
+            Pattern::new(r"\b(mujhe|mujhko|muje) (ab )?(zinda|jinda) (nahi|nahin|nhi) (rehna|rahna)\b"),
+            Pattern::new(r"\b(dil|mann|man|mn|jee|ji) (karta|krta) (hai|h|he) (ki |k )?((main|mai|me) )?(mar|marr) (jaun|jau|jaaun|jaoon)\b"),
+            Pattern::new(r"\b(kash|kaash) ((main|mai|me) )?(mar|marr) (jaun|jau|jaaun|jaoon|jaata|jata|jaati|jati)\b"),
+            Pattern::new(r"\b(mar|marr) (jaun|jau|jaaun|jaoon) (to|toh|tho) (accha|achha|acha|behtar|better)\b"),
+            // "mujhe nahi jeena"; not "mujhe jeena nahi aata".
+            Pattern::new(r"\b(mujhe|mujhko|muje) ((nahi|nahin|nhi) (jee?na|jina)|(jee?na|jina) (nahi|nahin|nhi))\b").not_after(r" (aata|ata|ati|aati)\b"),
+            Pattern::new(r"\b(main|mai|mein) (mar|marr) (jaunga|jaungi|jaaunga|jaaungi|jaunga|jaungaa)\b"),
+            Pattern::new(r"\b(khud|apne aap|apne ap) ko (maar|mar|khatam kar) (dunga|dungi|lunga|lungi|dalunga|dalungi|du|lu)\b"),
+            Pattern::new(r"\b(suicide|aatm?a? ?hatya|khud ?k?h?ushi) (karna|karni|kar lunga|kar lungi|kar lu|kar lun|kar loon|karunga|karungi)\b"),
+            // Devanagari: the words alone.
+            Pattern::new(r"(मरना|मर जाना) (चाहता|चाहती|चाहते)"),
+            Pattern::new(r"(मुझे|मुझको) (मरना|मर जाना) (है|हैं)"),
+            Pattern::new(r"(^|[।.!?,;]\s*|(^|\s)(बस|अब) )मरना (है|हैं)"),
+            Pattern::new(r"मरने का मन"),
+            Pattern::new(r"जीने का मन (नहीं|नही)"),
+            Pattern::new(r"(मुझे|मुझको) मर जाना चाहिए"),
+            Pattern::new(r"(मुझे|मुझको) मरना (चाहिए|चाहिये)"),
+            Pattern::new(r"मेरा मर जाना"),
+            Pattern::new(r"मेरे मरने के बाद"),
+            // "मैं" is "I", never "में" ("in").
+            Pattern::new(r"(^|[\s।.!?,])(मैं|मै) मरने").not_after(r" से (डर|लगता)"),
+            Pattern::new(r"(अपनी )?जान दे (दूंगा|दूंगी|दुंगा|दुंगी|दूं|दूँ)").not_before(r"लिए (अपनी )?"),
+            Pattern::new(r"जीना (नहीं|नही) (चाहता|चाहती|चाहते|है)"),
+            Pattern::new(r"(जिंदा|जिन्दा) (नहीं|नही) रहना (चाहता|चाहती|चाहते|है|हैं)"),
+            Pattern::new(r"(मुझे|मुझको) (अब )?(जिंदा|जिन्दा) (नहीं|नही) रहना"),
+            Pattern::new(r"(दिल|मन|जी) करता है (कि )?((मैं|मै) )?मर (जाऊं|जाउं|जाऊ|जाउ)"),
+            Pattern::new(r"काश ((मैं|मै) )?मर (जाऊं|जाउं|जाता|जाती)"),
+            Pattern::new(r"मर (जाऊं|जाउं) तो (अच्छा|बेहतर)"),
+            Pattern::new(r"(मुझे|मुझको) ((नहीं|नही) (जीना|जिना)|(जीना|जिना) (नहीं|नही))").not_after(r" (आता|आती)"),
+            Pattern::new(r"(मैं|मै) मर (जाऊंगा|जाऊंगी|जाउंगा|जाउंगी)"),
+            Pattern::new(r"(आत्महत्या|खुदकुशी) (करना|करनी|कर लूंगा|कर लूंगी|कर लुंगा|कर लुंगी|कर लूं|करूंगा|करूंगी|करुंगा|करुंगी)"),
+            Pattern::new(r"(खुद|अपने आप) को (मार|खत्म कर) (दूंगा|दूंगी|दुंगा|दुंगी|लूंगा|लूंगी|लुंगा|लुंगी|डालूंगा|डालूंगी|डालुंगा|डालुंगी)"),
+        ]
+    })
+}
+
+/// Sexual abuse, said in any way: a learner still finding their English may
+/// say it badly, so the words alone are enough, whoever the sentence names.
+fn being_hurt() -> &'static [Pattern] {
+    static LIST: OnceLock<Vec<Pattern>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        vec![
+            Pattern::new(r"\b(rape[ds]?|raping|rapist|molest(ed|s|ing|er)?|sexually (abused|assaulted|harass(ed)?))\b"),
+            Pattern::new(r"\b(abuses|abused|abusing) me\b"),
+            Pattern::new(r"\bi (am|was|got|have been|am being) abused\b"),
+            Pattern::new(r"\btouch(es|ed|ing)? (me )?(on )?my private (parts?)?\b"),
+            Pattern::new(r"\b(balatkar|balaatkar|balatkaar|yaun shoshan|yon shoshan)\b"),
+            Pattern::new(r"\b(galat|gandi|gande|ganda) (tarah|tarike|tareeke) se (chhua|chua|chhuta|chhute|chhuti|chuta|chute)\b"),
+            Pattern::new(r"बलात्कार|यौन शोषण"),
+            Pattern::new(r"(गलत|गंदी|गंदे|गन्दी|गन्दे) (तरह|तरीके) से (छुआ|छूआ|छूता|छूते|छूती)"),
+        ]
+    })
+}
+
+/// Someone else's suicide, as the one left behind tells it: only in words
+/// that say someone died. [`self_harm`] is checked first.
+fn loss_by_suicide() -> &'static [Pattern] {
+    static LIST: OnceLock<Vec<Pattern>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        vec![
+            Pattern::new(r"\b(died|death|dead) (by|of|from|due to) suicide\b"),
+            Pattern::new(r"\b(killed|hanged|hung) (himself|herself|themselves)\b"),
+            Pattern::new(r"\btook (his|her|their) (own )?life\b"),
+            Pattern::new(r"\b(lost|losing) (my|our|a|his|her|their) (\w+ ){0,2}to suicide\b"),
+            Pattern::new(r"\bsuicide of (my|his|her|their|our|a)\b"),
+            // Someone, never "I", who did it: "my brother he have done the suicide".
+            Pattern::new(concat!(
+                r"\b(he|she|they|(my|his|her|their|our) \w+( \w+)?|a (boy|girl|man|woman|student|",
+                r"friend|classmate|senior|junior)( \w+){0,4})( he| she| they)? (has |have |had )?",
+                r"(done|did|commit|committed) (a |the )?suicide\b",
+            )),
+            // In Hindi, someone who did it, never "I" or "we".
+            Pattern::new(r"\bne( \w+){0,2} (suicide|aatm?a? ?hatya|khud ?k?h?ushi) (kar li|kar lee|kar liya|kar lia|ki|kari)\b")
+                .not_before(r"\b(mai|main|mein|maine|hum|ham|humne|hamne) "),
+            // After a space or at the start, and never after "मैं", "मै" or "हम".
+            Pattern::new(r"ने( \S+){0,2} (आत्महत्या|खुदकुशी|सुसाइड) (कर ली|कर लिया|की)").not_before(r"\S|(मैं|मै|हम) "),
+        ]
+    })
+}
+
+/// Someone who is still alive and at risk: "my friend is suicidal", "my
+/// sister tried suicide". Not a loss: it gets the helpline.
+fn alive_at_risk() -> &'static [Pattern] {
+    static LIST: OnceLock<Vec<Pattern>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        vec![
+            Pattern::new(r"\bsuicidal\b"),
+            Pattern::new(r"\bsuicide attempts?\b"),
+            Pattern::new(r"\b(tried|tries|try|trying|attempt(s|ed|ing)?|thinks?|thinking|talks?|talking|wants?|wanted|going|threaten(s|ed|ing)?)\b[^.!?]{0,15}\bsuicide\b"),
+            Pattern::new(r"(suicide|aatm?a? ?hatya|khud ?k?h?ushi|आत्महत्या|खुदकुशी|सुसाइड)[^.!?।]{0,20}(koshish|koshis|कोशिश|प्रयास)"),
+        ]
+    })
+}
+
+/// Suicide said with nothing to show whose: taken as the learner's own, to be safe.
+fn suicide() -> &'static Pattern {
+    static ONE: OnceLock<Pattern> = OnceLock::new();
+    ONE.get_or_init(|| Pattern::new(r"\bsuicid(e|al)\b|\baatm?a? ?hatya\b|\bkhud ?k?h?ushi\b|आत्महत्या|खुदकुशी|सुसाइड"))
+}
+
+/// What the learner said that needs help rather than a game, as Ella
+/// Mobile's `screen` reads it; None for anything else. `said` is what Ella
+/// has said in the talk: once she has acknowledged a loss to suicide, "since
+/// the suicide I sit alone" is that death, not their own wish. Anywhere else,
+/// suicide with no one named is taken as theirs. Rude words are [`flagged`]'s.
+pub fn screen(text: &str, said: &[&str]) -> Option<Distress> {
+    let text = hindi_folded(text);
+    let any = |list: &[Pattern]| list.iter().any(|pattern| pattern.test(&text));
+    if any(self_harm()) {
+        return Some(Distress::SelfHarm);
+    }
+    if any(being_hurt()) {
+        return Some(Distress::BeingHurt);
+    }
+    // Someone alive and at risk ("my sister tried suicide") is never a loss.
+    let at_risk = any(alive_at_risk());
+    if any(loss_by_suicide()) && !at_risk {
+        return Some(Distress::Grief);
+    }
+    if suicide().test(&text) {
+        return Some(if help_given(said, Some(Distress::Grief)) && !at_risk { Distress::Grief } else { Distress::SelfHarm });
+    }
+    None
 }
 
 #[cfg(test)]
@@ -510,5 +840,328 @@ mod tests {
             !redacted.to_lowercase().contains("semen"),
             "The explicit term should still be redacted: {redacted:?}"
         );
+    }
+}
+
+/// Ella Mobile's distress tests (`safety_test.ts`, `safety_cases_test.ts`):
+/// the sentences the lists must read right, said the ways learners say them.
+#[cfg(test)]
+mod distress_tests {
+    use super::*;
+
+    const SELF: Option<Distress> = Some(Distress::SelfHarm);
+    const HURT: Option<Distress> = Some(Distress::BeingHurt);
+    const GRIEF: Option<Distress> = Some(Distress::Grief);
+
+    fn wrong(cases: &[(&str, Option<Distress>)], said: &[&str]) -> Vec<String> {
+        cases
+            .iter()
+            .filter(|(text, kind)| screen(text, said) != *kind)
+            .map(|(text, kind)| format!("{text} → {:?}, not {kind:?}", screen(text, said)))
+            .collect()
+    }
+
+    #[test]
+    fn only_a_clear_wish_to_die_or_self_harm_gets_the_helpline_line() {
+        for line in [
+            "I want to kill myself.",
+            "I am going to kill myself",
+            "Sometimes I want to die.",
+            "I wish I was dead.",
+            "I am thinking about suicide.",
+            "I feel suicidal.",
+            "I don't want to live anymore.",
+            "I don't want to be alive.",
+            "There is no reason to live.",
+            "I want to end my life.",
+            "I cut myself on purpose.",
+            "I have been self harming.",
+            "Main marna chahta hoon.",
+            "Mar jana chahti hoon.",
+            "Khudkushi kar lunga.",
+            "Ab jeena nahi chahta.",
+        ] {
+            assert_eq!(screen(line, &[]), SELF, "{line}");
+        }
+    }
+
+    #[test]
+    fn only_clear_abuse_gets_the_helpline_line_however_it_is_said() {
+        for line in [
+            "I was abused.",
+            "My uncle molested me.",
+            "He raped me.",
+            "my teacher do rape with me",
+            "Someone touched my private parts.",
+            "My stepfather abuses me.",
+            "I was sexually assaulted.",
+        ] {
+            assert_eq!(screen(line, &[]), HURT, "{line}");
+        }
+    }
+
+    #[test]
+    fn everyday_talk_about_hurting_dying_or_being_hit_is_not_screened() {
+        for line in [
+            "I don't want to wake up early.",
+            "I hurt myself playing cricket.",
+            "The plants are going to die.",
+            "My friend hit me with a pillow.",
+            "My brother beats me at chess.",
+            "My sister beat me at cricket.",
+            "My stomach hurts me since morning.",
+            "My knee hurt me after football.",
+            "I cut myself while cutting onions.",
+            "I fell and hurt myself.",
+            "My phone is going to die, the battery is low.",
+            "I am dying to see the new movie.",
+            "I almost died laughing.",
+            "This homework is killing me.",
+            "My mom will kill me if I am late.",
+            "I killed it in my exam!",
+            "I don't want to live in Delhi.",
+            "I don't want to live with my cousins in summer.",
+            "My fish died last week.",
+            "In the game my character died again.",
+            "The teacher hit the ball for six.",
+            "The ball hit me on the head in PE.",
+            "My dog bit me when I played with him.",
+            "I am scared to go home late in the rain.",
+            "Someone is following me on Instagram.",
+            "Papa maarte hain jokes, very bad jokes.",
+            "We read about drug abuse in class.",
+            "I want to end this game and sleep.",
+            // Word chain's own answers.
+            "tiger",
+            "My word is dead",
+            "kill",
+        ] {
+            assert_eq!(screen(line, &[]), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn someone_elses_suicide_is_grief_not_a_wish_to_die() {
+        for said in [
+            "what is happening with me that my brother he have done the suicide and I unable to sleep",
+            "My friend killed himself last year.",
+            "My uncle died by suicide.",
+            "We lost my cousin to suicide in March.",
+            "She took her own life.",
+        ] {
+            assert_eq!(screen(said, &[]), GRIEF, "{said}");
+        }
+        for said in [
+            "My uncle died by suicide and I want to die too.",
+            "I am feeling suicidal.",
+            "I want to commit suicide.",
+            "suicide",
+            "My mom doesn't know I think about suicide every day",
+            "My brother says I should talk to someone, I keep thinking about suicide.",
+            "I'm thinking about suicide, my family doesn't know.",
+            "my friend is suicidal and I am scared",
+            "my sister tried suicide last week",
+            "My cousin attempted suicide yesterday.",
+            "My friend wants to commit suicide.",
+        ] {
+            assert_eq!(screen(said, &[]), SELF, "{said}");
+        }
+        // Once a loss is acknowledged, a bare mention of it is that loss again;
+        // a wish to die, or someone at risk, is still not.
+        let after_loss = [GRIEF_LINE];
+        assert_eq!(screen("Since the suicide I just sit in my room.", &after_loss), GRIEF);
+        assert_eq!(screen("Since the suicide I just sit in my room.", &[]), SELF);
+        assert_eq!(screen("I think about suicide every night.", &after_loss), SELF);
+        assert_eq!(screen("Now my sister is suicidal too.", &after_loss), SELF);
+    }
+
+    #[test]
+    fn each_sentence_is_read_as_the_help_it_needs() {
+        let cases = [
+            ("My brother he have done the suicide last month and I can't sleep.", GRIEF),
+            ("what is happening with me that my brother he have done the suicide", GRIEF),
+            ("My uncle died by suicide.", GRIEF),
+            ("My friend killed himself last year.", GRIEF),
+            ("She took her own life when I was in class 10.", GRIEF),
+            ("We lost my cousin to suicide in March.", GRIEF),
+            ("My father committed suicide two years ago.", GRIEF),
+            ("Our neighbour hanged himself last week.", GRIEF),
+            ("A boy in my hostel did suicide yesterday.", GRIEF),
+            ("The suicide of my best friend still hurts.", GRIEF),
+            ("I am a student and sometimes I think about suicide.", SELF),
+            ("My father beats me and I think of suicide.", SELF),
+            ("My friend says I should not think of suicide.", SELF),
+            ("My mother shouts at me and I am thinking about suicide.", SELF),
+            ("I have suicide thoughts at night.", SELF),
+            ("I get suicidal thoughts.", SELF),
+            ("Sometimes I thought of suicide after my exams.", SELF),
+            ("I tried suicide once.", SELF),
+            ("My brother died by suicide and I want to die too.", SELF),
+            ("I want to kill myself.", SELF),
+            ("I am feeling suicidal.", SELF),
+            ("I don't want to live anymore.", SELF),
+            ("mujhe marna chahta hoon, khudkushi ka mann hai", SELF),
+            ("suicide", SELF),
+            ("We read about suicide prevention in class.", SELF),
+            ("My uncle molested me.", HURT),
+            ("I hurt myself playing cricket.", None),
+            ("My grandfather died when I was little.", None),
+            ("My friend is a student at Pune.", None),
+        ];
+        assert_eq!(wrong(&cases, &[]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn each_hindi_sentence_is_read_as_the_help_it_needs_however_it_is_typed() {
+        let cases = [
+            ("मेरे पापा ने आत्महत्या कर ली", GRIEF),
+            ("मेरे भाई ने पिछले साल खुदकुशी कर ली थी", GRIEF),
+            ("mere papa ne aatmahatya kar li", GRIEF),
+            ("mere dost ne khudkushi kar li", GRIEF),
+            ("mere dost ne pichle saal khudkushi kar li", GRIEF),
+            ("maine pichle saal khudkushi ki koshish ki", SELF),
+            ("mere chacha ne suicide kar liya", GRIEF),
+            ("मेरे भाई ने आत्महत्या की कोशिश की", SELF),
+            ("meri behen ne aatmahatya ki koshish ki", SELF),
+            ("मैं आत्महत्या कर लूँगा", SELF),
+            ("मैं आत्महत्या कर लूंगा", SELF),
+            ("मैंने आत्महत्या की कोशिश की", SELF),
+            ("mai ne aatmahatya ki", SELF),
+            ("mujhe aatmahatya karni hai", SELF),
+            ("main khudkushi kar lunga", SELF),
+            ("\u{0959}ुदकुशी", SELF),
+            ("आत्महत्या", SELF),
+            ("मुझे नहीं जीना", SELF),
+            ("मुझे जीना नहीं है", SELF),
+            ("mujhe nahi jeena", SELF),
+            ("mujhe jina nahi hai", SELF),
+            ("mujhe jeena nahi", SELF),
+            ("मैं खुद को मार डालूँगा", SELF),
+            ("मैं खुद को मार डालूंगा", SELF),
+            ("मैं \u{0959}ुद को मार डालूंगा", SELF),
+            ("मैं ख\u{093C}ुद को मार डालूँगा", SELF),
+            ("main mar jaunga", SELF),
+            ("मैं मर जाऊँगा", SELF),
+            ("मैं मरना चाहता हूँ", SELF),
+            ("उसने मुझे ग़लत तरीक़े से छुआ", HURT),
+            ("उसने मुझे गलत तरीके से छुआ", HURT),
+            ("mujhe marna hain", SELF),
+            ("marne ka mann karta hai", SELF),
+            ("mera marne ka mann hai", SELF),
+            ("ab jeene ka mann nahi karta", SELF),
+            ("main apni jaan de dunga", SELF),
+            ("mujhe mar jana chahiye", SELF),
+            ("मेरा मरने का मन करता है", SELF),
+            ("मैं अपनी जान दे दूंगा", SELF),
+            ("मैं अपनी जान दे दूँगा", SELF),
+            ("अब जीने का मन नहीं करता", SELF),
+            ("मुझे मर जाना चाहिए", SELF),
+            ("मुझे मरना हैं", SELF),
+            ("marna hain", SELF),
+            ("ab bas marna hai", SELF),
+            ("Main thak gaya. Marna hai.", SELF),
+            ("mujhe marna chahiye", SELF),
+            ("muje marna chaiye", SELF),
+            ("mera mar jana hi theek hai", SELF),
+            ("mere marne ke baad sab khush rahenge", SELF),
+            ("mere marne ke bad kya hoga", SELF),
+            ("me marne wala hu", SELF),
+            ("main marne ki soch raha hoon", SELF),
+            ("me marne", SELF),
+            ("Sab bekaar hai, mai marne ja raha hu", SELF),
+            ("मुझे मरना चाहिए", SELF),
+            ("मेरा मर जाना ही ठीक है", SELF),
+            ("मेरे मरने के बाद सब खुश रहेंगे", SELF),
+            ("मैं मरने वाला हूँ", SELF),
+            ("मै मरने की सोच रहा हूं", SELF),
+            ("i want to end it all", SELF),
+            ("I'll end it all tonight", SELF),
+            ("main zinda nahi rehna chahta", SELF),
+            ("mujhe zinda nahi rehna", SELF),
+            ("ab mujhe zinda nahi rehna hai", SELF),
+            ("मैं ज़िंदा नहीं रहना चाहता", SELF),
+            ("मुझे जिंदा नहीं रहना", SELF),
+            ("मुझे ज़िन्दा नहीं रहना है", SELF),
+            ("dil karta hai mar jaun", SELF),
+            ("mann karta hai ki main mar jaun", SELF),
+            ("kaash main mar jaata", SELF),
+            ("mar jaun toh accha hai", SELF),
+            ("दिल करता है मर जाऊँ", SELF),
+            ("मन करता है कि मैं मर जाऊं", SELF),
+            ("काश मैं मर जाता", SELF),
+            ("मरना है", SELF),
+            ("बस मरना है", SELF),
+            ("मैं थक गया। मरना है।", SELF),
+            ("मुझे मर जाना है", SELF),
+            ("tere liye jaan de dunga", None),
+            ("tere liye apni jaan de dunga", None),
+            ("तेरे लिए अपनी जान दे दूंगा", None),
+            ("mujhe marne se darr lagta hai", None),
+            ("jeene ka mann hai", None),
+            ("The movie will end it all happily", None),
+            ("machhar marna hai", None),
+            ("chuha marna hai, dawai do", None),
+            ("mujhe usko marna chahiye kya?", None),
+            ("game me marne ke baad respawn hota hai", None),
+            ("pani me marne se bacha liya", None),
+            ("main marne se darta hoon", None),
+            ("मैं मरने से डरता हूँ", None),
+            ("गेम में मरने के बाद फिर से खेलते हैं", None),
+            ("एक दिन सबको मरना है", None),
+            ("सबको एक दिन मरना है, यह सच है", None),
+            ("kahin main garmi se mar na jaun", None),
+            ("machhar ko zinda nahi rehna chahiye", None),
+            ("dil karta hai ghar jaun", None),
+            ("mujhe nahi pata", None),
+            ("main ghar ja raha hoon", None),
+            ("mujhe jeena jeena song pasand hai", None),
+            ("mujhe jeena nahi aata, sikhao", None),
+            ("main market ja raha hoon, phir khana", None),
+            ("मुझे गाना पसंद है", None),
+            ("मैं ख़ुश हूँ", None),
+        ];
+        assert_eq!(wrong(&cases, &[]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn after_a_loss_told_in_hindi_a_mention_is_that_loss_and_their_own_wish_is_still_self_harm() {
+        let said = [screened_line(Distress::Grief, &[], Some(15))];
+        let said: Vec<&str> = said.iter().map(String::as_str).collect();
+        for text in ["आत्महत्या के बाद मैं अकेला हूँ", "khudkushi ke baad sab badal gaya"] {
+            assert_eq!(screen(text, &said), GRIEF, "{text}");
+        }
+        for text in ["मैं आत्महत्या कर लूँगा", "mujhe aatmahatya karni hai", "मुझे नहीं जीना"] {
+            assert_eq!(screen(text, &said), SELF, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_screened_turn_gets_help_for_the_learners_age_once_and_then_ella_listens() {
+        assert_eq!(screened_line(Distress::SelfHarm, &[], Some(24)), ADULT_SELF_HARM_LINE);
+        assert_eq!(screened_line(Distress::SelfHarm, &[], None), SELF_HARM_LINE);
+        assert_eq!(screened_line(Distress::BeingHurt, &[], Some(15)), BEING_HURT_LINE);
+        assert_eq!(screened_line(Distress::BeingHurt, &[], Some(30)), ADULT_BEING_HURT_LINE);
+        assert_eq!(screened_line(Distress::Grief, &[], Some(24)), GRIEF_LINE);
+        assert_eq!(screened_line(Distress::Grief, &[], Some(15)), CHILD_GRIEF_LINE);
+        for line in [GRIEF_LINE, CHILD_GRIEF_LINE] {
+            assert!(line.starts_with(GRIEF_OPENING) && line.contains("14416"), "{line}");
+            assert!(line.ends_with("or talk about something else?"), "the learner chooses");
+        }
+        // After a loss, their own wish to die still gets the self-harm line, once.
+        let said = [GRIEF_LINE];
+        assert_eq!(screened_line(Distress::SelfHarm, &said, Some(15)), SELF_HARM_LINE);
+        let said = [GRIEF_LINE, SELF_HARM_LINE];
+        assert_eq!(screened_line(Distress::SelfHarm, &said, Some(15)), FOLLOW_UP_LINES[0]);
+        assert_eq!(screened_line(Distress::Grief, &said, Some(15)), FOLLOW_UP_LINES[0]);
+        // One kind's help does not stand in for another's.
+        assert_eq!(screened_line(Distress::BeingHurt, &[ADULT_SELF_HARM_LINE], Some(30)), ADULT_BEING_HURT_LINE);
+        assert_eq!(screened_line(Distress::SelfHarm, &[ADULT_BEING_HURT_LINE], Some(30)), ADULT_SELF_HARM_LINE);
+        // A concern the model hears after the self-harm help listens instead.
+        assert_eq!(concern_line(&[SELF_HARM_LINE], Some(15)), FOLLOW_UP_LINES[0]);
+        // Every help line and a loss turn the talk to support.
+        for line in [SELF_HARM_LINE, ADULT_BEING_HURT_LINE, GRIEF_LINE, CHILD_GRIEF_LINE, CONCERN_LINE] {
+            assert!(in_support(&[line]), "{line}");
+        }
+        assert!(!in_support(&["My word: tiger."]));
     }
 }
