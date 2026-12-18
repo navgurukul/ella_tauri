@@ -772,9 +772,10 @@ impl Database {
     /// and a list that stopped at five made both shrink the more the learner
     /// talked. Every session is the one learner's.
     ///
-    /// An answer is a `learner` message. Days are the laptop's own calendar:
-    /// timestamps are stored in UTC, and `'localtime'` moves each one onto the
-    /// local day the learner said it on. A talk is counted on the day of its
+    /// An answer is a `learner` message, not a button's (Guess it's Yes and
+    /// No, and the thing written down: `mark_button_turn`). Days are the
+    /// laptop's own calendar: timestamps are stored in UTC, and `'localtime'`
+    /// moves each one onto the local day the learner said it on. A talk is counted on the day of its
     /// first answer only, so one that runs past midnight is not two talks.
     ///
     /// A Word of the day talk counts for the streak and its answers, as on the
@@ -784,7 +785,7 @@ impl Database {
         let connection = self.connection()?;
         let mut day_statement = connection.prepare(
             "WITH answers AS (
-               SELECT session_id, created_at, spoken_ms FROM messages WHERE speaker = 'learner'
+               SELECT session_id, created_at, spoken_ms FROM messages WHERE speaker = 'learner' AND button = 0
              ),
              answer_days AS (
                SELECT date(created_at, 'localtime') AS day, COUNT(*) AS answers,
@@ -817,7 +818,7 @@ impl Database {
 
         let (answers, spoken_answers, spoken_ms) = connection.query_row(
             "SELECT COUNT(*), COUNT(spoken_ms), COALESCE(SUM(spoken_ms), 0)
-             FROM messages WHERE speaker = 'learner'",
+             FROM messages WHERE speaker = 'learner' AND button = 0",
             [],
             |row| Ok((row.get::<_, u32>(0)?, row.get::<_, u32>(1)?, row.get::<_, i64>(2)?)),
         )?;

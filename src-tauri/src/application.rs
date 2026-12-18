@@ -10613,6 +10613,10 @@ mod guess_talk_tests {
         // Only the thing written, a button's turn: nothing they said to count.
         assert_eq!(summary.turns, 0);
         assert_eq!(summary.encouragement, "Say a few words next time and it counts. Come back and talk to Ella again.");
+        // Nor does progress count it: no answer, and no day for the streak.
+        let progress = service.database.progress().unwrap();
+        assert_eq!(progress.answers, 0);
+        assert!(progress.days.is_empty(), "{:?}", progress.days);
         // Its recap card: the game in a line.
         let card = summary.guess.expect("Guess it's card");
         assert_eq!(card.headline, "Ella couldn't guess your kela.");
