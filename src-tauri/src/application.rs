@@ -2291,7 +2291,7 @@ impl AppService {
         // And Guess it.
         if curriculum_meta.kind.as_deref() == Some(GUESS_KIND) {
             let kept = curriculum_meta.guess_talk.as_deref();
-            return self.run_guess_turn(&session, turn, &level, kept, clean, trace);
+            return self.run_guess_turn(&session, &learner, turn, &level, kept, clean, trace);
         }
         // A chore session carries a character, a setting and a hidden brief; a
         // free-topic session carries none of that and behaves exactly as before.
@@ -2949,10 +2949,15 @@ impl AppService {
     /// written thing once she has run out, or a question in the learner's
     /// own game. A flagged answer or question leaves the game where it was,
     /// and the model never hears it; a flagged written thing ends the game
-    /// with no point. Describing words said aloud are kept for the recap.
+    /// with no point. A concern the model heard in an answer or a question
+    /// gets Ella's line on help, as in Word builder and News talk, and leaves
+    /// the game where it was. Describing words said aloud are kept for the
+    /// recap.
+    #[allow(clippy::too_many_arguments)]
     fn run_guess_turn(
         &self,
         session: &Session,
+        learner: &Learner,
         turn: u32,
         level: &str,
         kept: Option<&str>,
@@ -2964,6 +2969,18 @@ impl AppService {
             EllaError::Conflict("This game can't go on. Start Guess it again.".into())
         })?;
         let flagged = safety::flagged(clean);
+        let said_before: Vec<&str> = session
+            .messages
+            .iter()
+            .filter(|message| message.speaker == Speaker::Ella)
+            .map(|message| message.content.as_str())
+            .collect();
+        // Her line on help, and the game left where it was, its words with it.
+        let before = kept.clone();
+        let concern = || {
+            trace_note_concern();
+            (before.clone(), safety::concern_line(&said_before, learner.age))
+        };
         // Only words said aloud: a button, or the thing written, is no word of theirs.
         let spoken = trace.spoken_ms().is_some();
         let talk = if spoken && !flagged {
@@ -3003,7 +3020,12 @@ impl AppService {
             Phase::Guess if talk.asked >= guess::MOST_QUESTIONS => guess::give_up(&talk),
             Phase::Guess | Phase::Ask if ellas_game => {
                 let last = guess::is_last(&talk);
-                let asked = ask_cloud(guess_prompt::ask_messages(&talk, level, clean, last), "guess_ask")
+                let value = ask_cloud(guess_prompt::ask_messages(&talk, level, clean, last), "guess_ask");
+                if value.as_ref().is_some_and(guess_prompt::heard_concern) {
+                    let (talk, line) = concern();
+                    return self.finish_guess_turn(session, turn, level, clean, flagged, talk, line, trace, timed);
+                }
+                let asked = value
                     .and_then(|value| guess_prompt::read_asked(&value, last, guess::scene_of(&talk.scene)))
                     // A line she must not say is her own fixed one instead.
                     .filter(|asked| !safety::flagged(&asked.say))
@@ -3017,7 +3039,12 @@ impl AppService {
                 let answered = if talk.thing.is_some() && guess::guessed(clean, &thing) {
                     guess::Answered { found: true, question: true, say: String::new() }
                 } else {
-                    ask_cloud(guess_prompt::answer_messages(&talk, level, clean), "guess_answer")
+                    let value = ask_cloud(guess_prompt::answer_messages(&talk, level, clean), "guess_answer");
+                    if value.as_ref().is_some_and(guess_prompt::heard_concern) {
+                        let (talk, line) = concern();
+                        return self.finish_guess_turn(session, turn, level, clean, flagged, talk, line, trace, timed);
+                    }
+                    value
                         .and_then(|value| guess_prompt::read_answered(&value, &thing))
                         .filter(|answered| !safety::flagged(&answered.say))
                         .unwrap_or_else(guess::scripted_answer)
@@ -10576,6 +10603,35 @@ mod guess_talk_tests {
         assert_eq!(answer.ella_message.content, safety::redirect_reply(Some(&before.line)));
         assert_eq!(kept(&service, &session.id), before);
         assert!(asked.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_concern_in_an_answer_or_a_question_gets_her_line_on_help_and_the_game_waits() {
+        let (service, asked) = cloud(vec![
+            Some(json!({"concern": true, "move": "ask", "say": "Oh! Is it soft?", "guess": ""})),
+            Some(json!({"concern": true, "found": false, "question": true, "say": "No, it isn't."})),
+        ]);
+        let session = service.start_guess().unwrap();
+        service.guess_next(&session.id, 0).unwrap();
+        let before = kept(&service, &session.id);
+        let answer = reply(&service, &session.id, "No. My uncle hits me");
+        assert_eq!(answer.ella_message.content, safety::CONCERN_LINE);
+        assert_eq!(kept(&service, &session.id), before, "her question waits, unasked again");
+        assert_eq!(asked.lock().unwrap()[0].0, "guess_ask");
+
+        // In the learner's own game, in a talk of its own, a question that holds one.
+        let session = service.start_guess().unwrap();
+        let mut talk = kept(&service, &session.id);
+        talk.phase = Phase::End;
+        talk.result = Some(guess::Ending::Got);
+        let ella = Message { id: "e1".into(), speaker: Speaker::Ella, content: "Yes! A cat! I knew it.".into(), turn: 0, created_at: now() };
+        service.database.persist_guess_turn(&session.id, None, &ella, None, &guess::keep(&talk)).unwrap();
+        service.guess_next(&session.id, 0).unwrap();
+        let before = kept(&service, &session.id);
+        let question = reply(&service, &session.id, "Is it something I can hurt myself with?");
+        assert_eq!(question.ella_message.content, safety::CONCERN_LINE);
+        assert_eq!(kept(&service, &session.id), before);
+        assert_eq!(asked.lock().unwrap()[1].0, "guess_answer");
     }
 
     #[test]

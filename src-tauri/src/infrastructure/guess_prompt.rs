@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use crate::{
     curriculum,
+    infrastructure::word_prompt::SAFETY_RULES,
     guess::{bare, named, names, scene_of, transcript_of, Answered, Asked, Fit, GuessTalk, Move, Scene, MOST_QUESTIONS},
 };
 
@@ -24,6 +25,17 @@ pub const ASK_OPENING: &str = "You are Ella, playing a guessing game in spoken E
 
 /// How Ella's answering prompt begins.
 pub const ANSWER_OPENING: &str = "You are Ella, answering in a guessing game in spoken English";
+
+/// How Ella's asking and answering prompts close, after their JSON: as Word
+/// builder's and News talk's, the model says first whether it heard what
+/// needs her line on help.
+pub const CONCERN_FIELD: &str = "- concern: write it first. true only as the safety rules say, else false.";
+
+/// Whether the model heard, in the learner's answer or question, what needs
+/// Ella's fixed line on help (`SAFETY_RULES`).
+pub fn heard_concern(value: &Value) -> bool {
+    value.get("concern") == Some(&Value::Bool(true))
+}
 
 /// How the fit prompt begins.
 pub const FIT_OPENING: &str = "You judge one word in a guessing game";
@@ -53,7 +65,9 @@ pub fn ask_prompt(scene: &Scene, talk: &GuessTalk, level: &str, last: bool) -> S
         } else {
             "- If their answer was unclear, ask your question again, more simply.".into()
         },
-        "Answer with JSON only: {\"move\": \"ask\" or \"guess\", \"say\": \"your line\", \"guess\": \"the thing you guess, a word or two, or empty when you ask\"}".into(),
+        SAFETY_RULES.into(),
+        "Answer with JSON only: {\"concern\": false, \"move\": \"ask\" or \"guess\", \"say\": \"your line\", \"guess\": \"the thing you guess, a word or two, or empty when you ask\"}".into(),
+        CONCERN_FIELD.into(),
     ]
     .join("\n")
 }
@@ -172,7 +186,9 @@ pub fn answer_prompt(scene: &Scene, thing: &str, level: &str) -> String {
         format!("- NEVER say \"{thing}\" or any part of it, unless they guessed it."),
         "- If they guessed it (a plural, a close mishearing or another name for it counts), set found to true.".into(),
         "- If they did not ask a question, set question to false and help them ask one, with an example like \"Is it big?\".".into(),
-        "Answer with JSON only: {\"found\": true or false, \"question\": true or false, \"say\": \"your line\"}".into(),
+        SAFETY_RULES.into(),
+        "Answer with JSON only: {\"concern\": false, \"found\": true or false, \"question\": true or false, \"say\": \"your line\"}".into(),
+        CONCERN_FIELD.into(),
     ]
     .join("\n")
 }
@@ -222,6 +238,20 @@ mod tests {
 
     fn asking() -> GuessTalk {
         move_on(&plan_guess("bag", true, 0), "A1").unwrap().0
+    }
+
+    #[test]
+    fn her_asking_and_answering_prompts_listen_for_a_concern() {
+        let talk = asking();
+        for prompt in [ask_prompt(scene_of("bag"), &talk, "A1", false), answer_prompt(scene_of("bag"), "hat", "A1")] {
+            assert!(prompt.contains(SAFETY_RULES), "{prompt}");
+            assert!(prompt.contains("{\"concern\": false, "), "{prompt}");
+            assert!(prompt.ends_with(CONCERN_FIELD), "{prompt}");
+        }
+        assert!(!fit_prompt(scene_of("bag")).contains("concern"), "a written thing is not a learner's words to her");
+        assert!(heard_concern(&json!({"concern": true, "move": "ask", "say": "Is it soft?"})));
+        assert!(!heard_concern(&json!({"concern": false, "found": false})));
+        assert!(!heard_concern(&json!({"concern": "true"})));
     }
 
     #[test]
