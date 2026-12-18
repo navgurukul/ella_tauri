@@ -3359,6 +3359,8 @@ impl AppService {
     /// A finished talk as reviewers read it (`POST /v1/talks`), and the
     /// assessment it was sent with.
     fn talk_for_review(&self, session_id: &str) -> EllaResult<(serde_json::Value, Option<String>)> {
+        /// The most lines the proxy takes in one talk (`MAX_LINES` in talks.ts).
+        const REVIEW_MAX_LINES: usize = 120;
         let session = self.database.session(session_id)?;
         let curriculum = self.database.session_curriculum(session_id)?;
         let kind = match curriculum.kind.as_deref() {
@@ -3379,9 +3381,14 @@ impl AppService {
             .and_then(|kept| read_assessment(kept).ok())
             .filter(|assessment| assessment.scored)
             .map(|assessment| assessment.skills);
+        // A Guess it talk closes only on Done and can hold game after game:
+        // past the proxy's limit it would be refused, so it sends its latest
+        // lines, the last games whole.
+        let skip = if kind == "guess" { session.messages.len().saturating_sub(REVIEW_MAX_LINES) } else { 0 };
         let lines: Vec<serde_json::Value> = session
             .messages
             .iter()
+            .skip(skip)
             .map(|message| {
                 serde_json::json!({
                     "speaker": if message.speaker == Speaker::Learner { "learner" } else { "ella" },
@@ -10701,6 +10708,29 @@ mod guess_talk_tests {
         }
         // Only the one answered in goes for review.
         assert_eq!(service.database.talks_to_review(10).unwrap(), [left.id.clone()]);
+    }
+
+    #[test]
+    fn a_long_talk_sends_its_latest_lines_for_review_within_the_proxys_limit() {
+        let (service, _) = cloud(Vec::new());
+        let session = service.start_guess().unwrap();
+        let talk = guess::keep(&kept(&service, &session.id));
+        for turn in 1..=70 {
+            let at = |who: &str| Message {
+                id: format!("{who}{turn}"),
+                speaker: if who == "l" { Speaker::Learner } else { Speaker::Ella },
+                content: format!("line {who}{turn}"),
+                turn,
+                created_at: now(),
+            };
+            service.database.persist_guess_turn(&session.id, Some(&at("l")), &at("e"), None, &talk).unwrap();
+        }
+        service.complete_session(&session.id).unwrap();
+        let (sent, _) = service.talk_for_review(&session.id).unwrap();
+        let lines = sent["lines"].as_array().unwrap();
+        assert_eq!(lines.len(), 120);
+        assert_eq!(lines.last().unwrap()["content"], "line e70");
+        assert_eq!(lines[0]["content"], "line l11", "the oldest lines are left out");
     }
 
     #[test]
