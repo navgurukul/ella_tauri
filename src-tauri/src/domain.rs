@@ -281,6 +281,10 @@ pub struct AppSnapshot {
     /// is, is crossed, with the map on. False when signed out.
     #[serde(default)]
     pub guess: bool,
+    /// Whether Home offers Word chain: once the Maldives, the island whose
+    /// game it is, is crossed, with the map on. False when signed out.
+    #[serde(default)]
+    pub chain: bool,
     /// How far the learner is through their level's words, for Home's Word
     /// builder card and My words (`crate::word_cards`). `None` when signed out.
     #[serde(default)]

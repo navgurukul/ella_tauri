@@ -577,6 +577,7 @@ impl AppService {
             Vec::new()
         });
         let guess = learner.is_some() && self.guess_open();
+        let chain = learner.is_some() && self.chain_open();
         Ok(AppSnapshot {
             topics,
             tomorrow_topic,
@@ -594,6 +595,7 @@ impl AppService {
             words,
             placement_recheck_due,
             guess,
+            chain,
             path,
             engine_status: self.engine.status(),
         })
@@ -840,6 +842,20 @@ impl AppService {
                 .map(|rows| rows.iter().any(|row| row.island == islands::ISLANDS[0].id && row.crossed))
                 .unwrap_or_else(|error| {
                     eprintln!("[guess] could not tell whether Sri Lanka is crossed: {error}");
+                    false
+                })
+    }
+
+    /// Whether Home offers Word chain: once the Maldives, the island whose
+    /// game it is, is crossed, with the map on, as Mobile's Practice does.
+    fn chain_open(&self) -> bool {
+        self.island_map
+            && self
+                .database
+                .islands()
+                .map(|rows| rows.iter().any(|row| row.island == islands::ISLANDS[1].id && row.crossed))
+                .unwrap_or_else(|error| {
+                    eprintln!("[chain] could not tell whether the Maldives is crossed: {error}");
                     false
                 })
     }
@@ -5600,6 +5616,7 @@ mod tests {
             keys
         }
         let snapshot_keys = vec![
+            "chain",
             "engine_status",
             "guess",
             "learner",
@@ -11231,6 +11248,17 @@ mod chain_talk_tests {
         assert_eq!(after.days.len(), 1, "the day counts, for the streak");
         assert_eq!(after.days[0].talks, 0, "but no talk that day");
         assert!(!service.database.recent_topics(10).unwrap().contains(&chain::CHAIN_TOPIC_ID.to_owned()));
+    }
+
+    #[test]
+    fn home_offers_word_chain_once_the_maldives_is_crossed_with_the_map_on() {
+        let service = service().with_island_map(true);
+        assert!(!service.bootstrap().unwrap().chain, "not before the Maldives");
+        service.database.island_crossed(0).unwrap();
+        assert!(!service.bootstrap().unwrap().chain, "nor once Sri Lanka alone is crossed");
+        service.database.island_crossed(1).unwrap();
+        assert!(service.bootstrap().unwrap().chain);
+        assert!(!service.with_island_map(false).bootstrap().unwrap().chain, "never with the map off");
     }
 
     #[test]

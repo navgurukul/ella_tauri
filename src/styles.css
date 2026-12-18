@@ -1204,7 +1204,9 @@ button { font-family: inherit; }
 }
 .daily-row > .daily-word,
 .daily-row > .daily-news,
-.daily-row > .daily-guess { flex: 1 1 0; min-width: 0; margin-top: 0; }
+.daily-row > .daily-guess,
+.daily-row > .daily-chain { flex: 1 1 0; min-width: 0; margin-top: 0; }
+.daily-row.is-two-rows { display: grid; grid-template-columns: 1fr 1fr; }
 .news-label {
   margin: 0;
   font-family: var(--mono);
@@ -5294,6 +5296,153 @@ button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, 
 .daily-guess__mark { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--white); font-size: 26px; }
 .talk-copy.is-guess-play { gap: 12px; }
 .talk-copy.is-guess-end { gap: 10px; }
+
+/* ---------------------------------------------------------- Word chain -- */
+/* As on Ella Mobile (`chain_area.dart`): Word chain's magenta for the lit
+   letter, the turn's ring and the learner's words; its pale wash for Ella's
+   tiles; a deeper magenta for its labels. */
+.chain-role { background: #f9e3f5; color: #8a1f75; margin-left: 8px; }
+.chain-label {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8a1f75;
+}
+.chain-card {
+  width: min(420px, 100%);
+  margin: 0 auto 6px;
+  padding: 16px 18px;
+  border-radius: 22px;
+  background: var(--white);
+  box-shadow: 0 10px 26px rgba(38, 38, 38, 0.1);
+  text-align: left;
+}
+.chain-card__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.chain-dots { display: inline-flex; gap: 6px; }
+.chain-dot { width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(38, 38, 38, 0.18); }
+.chain-dot.is-said { background: #b8339e; box-shadow: none; }
+.chain-tiles { display: flex; flex-wrap: wrap; gap: 4px; }
+.chain-tile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 7px;
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+}
+.chain-tile.is-plain { background: #f9e3f5; color: #8a1f75; }
+.chain-tile.is-lit { background: #b8339e; color: var(--white); }
+.chain-tile.is-heard { background: rgba(38, 38, 38, 0.06); color: rgba(38, 38, 38, 0.55); }
+.chain-tiles.is-small .chain-tile { width: 24px; height: 24px; border-radius: 5px; font-size: 13px; }
+.chain-card__rule { height: 1.5px; margin: 14px 0 12px; border: 0; background: rgba(38, 38, 38, 0.08); }
+.chain-card__starts,
+.chain-card__heard { display: flex; align-items: center; gap: 10px; }
+.chain-card__starts > span:first-child { color: rgba(38, 38, 38, 0.72); font-size: 14px; font-weight: 700; }
+.chain-card__heard { margin-top: 12px; }
+.chain-card__heard > span:first-child { flex: none; color: rgba(38, 38, 38, 0.6); font-size: 13px; font-weight: 600; }
+
+.chain-end { animation: guess-pop 0.45s ease-out both; }
+.chain-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chain-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 18px;
+  font-family: var(--display);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.chain-chip.is-ella { background: var(--white); color: var(--ink); box-shadow: inset 0 0 0 1.5px #b8339e; cursor: pointer; }
+.chain-chip.is-ella:hover, .chain-chip.is-ella.is-open { background: #f9e3f5; }
+.chain-chip.is-ella:focus-visible { outline: 3px solid var(--violet); outline-offset: 2px; }
+.chain-chip.is-you { background: #f9e3f5; color: #8a1f75; }
+.chain-chip.is-missed { background: rgba(38, 38, 38, 0.05); color: rgba(38, 38, 38, 0.45); text-decoration: line-through; }
+.chain-end__note { margin: 12px 0 0; color: rgba(38, 38, 38, 0.6); font-size: 13px; font-weight: 600; }
+/* What one of Ella's words means: a bubble under the word, over the chain,
+   so the stage never moves for it. It slides by --shift to stay inside the
+   card, and its pointer slides back to stay under the word. */
+.chain-chip-wrap { position: relative; display: inline-flex; }
+.chain-meaning {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: 280px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #f9e3f5;
+  box-shadow: 0 10px 24px rgba(38, 38, 38, 0.18);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  transform: translateX(calc(-50% + var(--shift, 0px)));
+  animation: chain-bubble 0.16s ease-out both;
+}
+.chain-meaning::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: calc(50% - var(--shift, 0px));
+  width: 12px;
+  height: 12px;
+  background: #f9e3f5;
+  transform: translateX(-50%) rotate(45deg);
+}
+.chain-meaning__word { font-size: 18px; color: #8a1f75; }
+@keyframes chain-bubble {
+  from { opacity: 0; translate: 0 -4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+.talk-copy.is-chain { gap: 12px; }
+
+/* The turn's time round the mic: a white track, and the time left in the
+   pale wash over it, clear of the open mic's own ring. */
+.chain-ring { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.chain-ring circle { fill: none; stroke-linecap: round; }
+.chain-ring__track { stroke: rgba(255, 255, 255, 0.34); }
+.chain-ring__time { stroke: #f9e3f5; }
+
+/* Home's Word chain card: its magenta wash, two tiles at its end. */
+.daily-chain {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 68px;
+  padding: 12px 22px;
+  border: none;
+  border-radius: var(--r-tile);
+  background: #f9e3f5;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.18s ease;
+}
+.daily-chain:not(:disabled):hover { transform: translateY(-3px); }
+.daily-chain:disabled { cursor: not-allowed; opacity: 0.7; }
+.daily-chain:focus-visible { outline: 3px solid var(--violet); outline-offset: 3px; }
+.daily-chain__mark { display: flex; flex: none; gap: 3px; }
+.daily-chain__mark .chain-tile { width: 28px; height: 28px; font-size: 16px; background: var(--white); }
+.daily-chain__mark .chain-tile.is-lit { background: #b8339e; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chain-end, .chain-meaning { animation: none; }
+}
 
 /* Guess it's tile on the recap (Mobile's `GuessRecapCard`): its indigo
    wash, the game in a line, and the words the learner used on white. */

@@ -160,6 +160,15 @@ impl Database {
 
     /// Moves a talk, and everything said in it, `days` back, for tests of
     /// what another day brings.
+    /// Marks `island` crossed, as a talk that met its goals would.
+    #[cfg(test)]
+    pub fn island_crossed(&self, island: u32) -> EllaResult<()> {
+        self.enter_island(island, 0)?;
+        self.connection()?
+            .execute("UPDATE islands SET crossed_at = ?1 WHERE island = ?2", params![chrono::Utc::now().to_rfc3339(), island])?;
+        Ok(())
+    }
+
     #[cfg(test)]
     pub fn backdate(&self, session_id: &str, days: i64) -> EllaResult<()> {
         let connection = self.connection()?;
