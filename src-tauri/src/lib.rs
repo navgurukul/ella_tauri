@@ -243,6 +243,8 @@ pub fn run() {
             ipc::start_news,
             ipc::start_guess,
             ipc::guess_next,
+            ipc::start_chain,
+            ipc::chain_next,
             ipc::speak_guess_starter,
             ipc::start_placement,
             ipc::start_chore,
