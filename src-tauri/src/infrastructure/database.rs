@@ -746,14 +746,14 @@ impl Database {
     /// first, and at most `limit` of them: what Home moves to the back of its
     /// topics (`topics::offered`). A placement chat is not a topic, and a talk
     /// opened and left without an answer was not talked about. A chore's talk
-    /// keeps its chore's id here, which is no topic's. A Word of the day talk
-    /// is left out altogether, so playing it never changes the topics Home
-    /// offers.
+    /// keeps its chore's id here, which is no topic's. A Word of the day,
+    /// News talk or Guess it talk is left out altogether, so playing it never
+    /// changes the topics Home offers.
     pub fn recent_topics(&self, limit: u32) -> EllaResult<Vec<String>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
             "SELECT topic_id FROM sessions s
-             WHERE topic_id != 'placement' AND COALESCE(kind, '') NOT IN ('word', 'news')
+             WHERE topic_id != 'placement' AND COALESCE(kind, '') NOT IN ('word', 'news', 'guess')
                AND EXISTS (
                  SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner'
                )
@@ -779,7 +779,7 @@ impl Database {
     ///
     /// A Word of the day talk counts for the streak and its answers, as on the
     /// phone, and nothing else: it is no talk here, finished or not, so it
-    /// earns no talk's badge.
+    /// earns no talk's badge. So do a News talk and a game of Guess it.
     pub fn progress(&self) -> EllaResult<LearnerProgress> {
         let connection = self.connection()?;
         let mut day_statement = connection.prepare(
@@ -795,7 +795,7 @@ impl Database {
                SELECT day, COUNT(*) AS talks FROM (
                  SELECT date(MIN(julianday(created_at)), 'localtime') AS day
                  FROM answers
-                 WHERE session_id NOT IN (SELECT id FROM sessions WHERE kind IN ('word', 'news'))
+                 WHERE session_id NOT IN (SELECT id FROM sessions WHERE kind IN ('word', 'news', 'guess'))
                  GROUP BY session_id
                ) GROUP BY day
              )
@@ -858,7 +858,7 @@ impl Database {
                         AS ended_at,
                       l.current, l.agreed
                FROM sessions s LEFT JOIN ledger_state l ON l.session_id = s.id
-               WHERE s.status = 'complete' AND COALESCE(s.kind, '') NOT IN ('word', 'news')
+               WHERE s.status = 'complete' AND COALESCE(s.kind, '') NOT IN ('word', 'news', 'guess')
                  AND EXISTS (
                    SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner'
                  )
@@ -1577,8 +1577,9 @@ impl Database {
     /// `limit`: those never sent, and those whose assessment changed since
     /// they were. Only talks finished since this laptop first had review
     /// sending (`talk_reviews_since`): nothing from before leaves it. A word
-    /// or news talk nobody answered in, closed on a later day
-    /// (`finish_own_talks_before`), has nothing to review and is never sent.
+    /// or news talk, or a game of Guess it, nobody answered in, closed on a
+    /// later day (`finish_own_talks_before`) or ended at once, has nothing to
+    /// review and is never sent.
     pub fn talks_to_review(&self, limit: u32) -> EllaResult<Vec<String>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
@@ -1590,7 +1591,7 @@ impl Database {
                 AND s.completed_at >= since.since
                 AND (sent.session_id IS NULL OR sent.assessment IS NOT s.assessment)
                 AND (
-                  COALESCE(s.kind, '') NOT IN ('word', 'news')
+                  COALESCE(s.kind, '') NOT IN ('word', 'news', 'guess')
                   OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner')
                 )
               ORDER BY s.completed_at
@@ -1612,7 +1613,7 @@ impl Database {
         Ok(())
     }
 
-    /// Closes every word or news talk still open that began before `today`,
+    /// Closes every word or news talk, or game of Guess it, still open that began before `today`,
     /// as of its last line, and says how many it closed. One closed this way
     /// ended when it was last spoken in: a talk from before talk reviews
     /// began is never sent for one. A talk nobody answered in, a card opened
@@ -1625,7 +1626,7 @@ impl Database {
                SELECT m.created_at FROM messages m WHERE m.session_id = sessions.id
                ORDER BY julianday(m.created_at) DESC, m.rowid DESC LIMIT 1
              ), started_at)
-             WHERE kind IN ('word', 'news') AND status = 'active' AND date(started_at, 'localtime') < ?1",
+             WHERE kind IN ('word', 'news', 'guess') AND status = 'active' AND date(started_at, 'localtime') < ?1",
             params![today],
         )?)
     }

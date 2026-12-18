@@ -472,7 +472,7 @@ impl AppService {
             return Ok(0);
         }
         Ok(self.database.finish_own_talks_before(&today()).unwrap_or_else(|error| {
-            eprintln!("[talk] could not close the word and news talks left open on earlier days: {error}");
+            eprintln!("[talk] could not close the word, news and Guess it talks left open on earlier days: {error}");
             0
         }))
     }
@@ -10664,6 +10664,43 @@ mod guess_talk_tests {
         assert_eq!(summary.turns, 2, "the Yes button is no answer of theirs");
         assert_eq!(summary.headline, "Every answer counts");
         assert_eq!(summary.encouragement, "Guess it counts for your streak. Come back and play again.");
+    }
+
+    #[test]
+    fn a_game_counts_for_the_streak_but_is_no_conversation_or_topic() {
+        let (service, _) = cloud(vec![Some(json!({"move": "ask", "say": "Is it soft?", "guess": ""}))]);
+        let before = service.database.progress().unwrap();
+        let session = service.start_guess().unwrap();
+        service.guess_next(&session.id, 0).unwrap();
+        reply(&service, &session.id, "No, it is not big.");
+        service.complete_session(&session.id).unwrap();
+        let after = service.database.progress().unwrap();
+        assert_eq!(after.talks_finished, before.talks_finished, "no conversation finished");
+        assert_eq!(after.answers, before.answers + 1, "its answer counts");
+        assert_eq!(after.days.len(), 1, "and so does the day, for the streak");
+        assert_eq!(after.days[0].talks, 0, "but no talk that day");
+        assert!(!after.finished_topics.contains(&guess::GUESS_TOPIC_ID.to_owned()));
+        assert!(!service.database.recent_topics(10).unwrap().contains(&guess::GUESS_TOPIC_ID.to_owned()));
+    }
+
+    #[test]
+    fn a_game_left_open_is_closed_the_next_day_and_one_nobody_answered_in_is_never_reviewed() {
+        let (service, _) = cloud(vec![Some(json!({"move": "ask", "say": "Is it soft?", "guess": ""}))]);
+        service.database.reviews_began_days_ago(3).unwrap();
+        let unanswered = service.start_guess().unwrap();
+        let left = service.start_guess().unwrap();
+        service.guess_next(&left.id, 0).unwrap();
+        reply(&service, &left.id, "No, it is not big.");
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 0, "the same day it waits");
+        for session in [&unanswered, &left] {
+            service.database.backdate(&session.id, 1).unwrap();
+        }
+        assert_eq!(service.finish_own_talks_left_open().unwrap(), 2);
+        for session in [&unanswered, &left] {
+            assert_eq!(service.get_session(&session.id).unwrap().status, "complete");
+        }
+        // Only the one answered in goes for review.
+        assert_eq!(service.database.talks_to_review(10).unwrap(), [left.id.clone()]);
     }
 
     #[test]
