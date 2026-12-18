@@ -563,6 +563,64 @@ describe("Guess it on the talk screen", () => {
     expect(end).toHaveTextContent("A tiger is an animal. Good pick!");
   });
 
+  // Hidden while she says "I give up!", her line never plays to its end, so
+  // nothing sends the thing by itself: "Show my thing" must be there to press.
+  it("offers Show my thing when the window hid while Ella gave up", async () => {
+    type TrayBridge = {
+      onWindowHidden?: (handler: () => void) => Promise<() => void>;
+      onWindowShown?: (handler: () => void) => Promise<() => void>;
+    };
+    let hide = () => {};
+    Object.assign(bridge as TrayBridge, {
+      onWindowHidden: async (handler: () => void) => {
+        hide = handler;
+        return () => {};
+      },
+      onWindowShown: async () => () => {},
+    });
+    try {
+      fakeMic(true);
+      const said = linesSaid();
+      const session = await openGuess({ phase: "write" });
+      finish(said[0]);
+      fireEvent.change(screen.getByLabelText("Your thing"), { target: { value: "tiger" } });
+      vi.spyOn(bridge, "guessNext").mockResolvedValue({
+        ella_message: { id: "q12", speaker: "ella", content: "Is it a lion?", turn: 11, created_at: "now" },
+        guess: { ...SHOWN, phase: "guess", step: 1, asked: 12, guess: "lion" },
+        spoken: { audio: null, speech_words: [], streamed_segments: 0 },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "I've got one" }));
+      await waitFor(() => expect(said).toHaveLength(2));
+      finish(said[1]);
+      const send = vi
+        .spyOn(bridge, "sendTextTurn")
+        .mockResolvedValueOnce(turn(session, "No, it isn't.", "I give up! What was it?", { phase: "reveal", step: 1, asked: 12 }))
+        .mockResolvedValueOnce(
+          turn(session, "tiger", "A tiger? I didn't think of that!", {
+            phase: "end",
+            step: 1,
+            asked: 12,
+            result: "stumped",
+            word: "tiger",
+            fit: true,
+            score: { you: 1, ella: 0 },
+          }),
+        );
+      fireEvent.click(screen.getByRole("button", { name: "No" }));
+      await waitFor(() => expect(said).toHaveLength(3));
+      // The window hides before her line ends.
+      act(() => hide());
+      await act(async () => new Promise((settled) => setTimeout(settled, 50)));
+      expect(send).toHaveBeenCalledTimes(1);
+      fireEvent.click(await screen.findByRole("button", { name: "Show my thing" }));
+      await waitFor(() => expect(send).toHaveBeenLastCalledWith(session.id, "tiger", true));
+      expect(await screen.findByTestId("guess-end")).toHaveTextContent("You stumped Ella!");
+    } finally {
+      delete (bridge as TrayBridge).onWindowHidden;
+      delete (bridge as TrayBridge).onWindowShown;
+    }
+  });
+
   it("ends the talk on Done at a game's end", async () => {
     linesSaid();
     const onComplete = vi.fn();

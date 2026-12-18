@@ -745,10 +745,11 @@ const FILLER: [&str; 22] = [
     "then", "well", "hmm", "oh", "ella", "please",
 ];
 
-/// Whether `said` is a direct guess at Ella's thing: "is it a/an/the X", or
-/// nothing but the thing once filler words are taken out. A question that
-/// only mentions it ("Is it bigger than a dog?") is not, and is left to the
-/// model to judge.
+/// Whether `said` is a direct guess at Ella's thing: "is it a/an/the X" with
+/// nothing but filler words after X, or nothing but the thing once filler
+/// words are taken out. A question that only mentions it ("Is it bigger than
+/// a dog?"), or names something more ("Is it a rice cooker?" for rice), is
+/// not, and is left to the model to judge.
 pub fn guessed(said: &str, thing: &str) -> bool {
     let letters: String = said
         .to_lowercase()
@@ -756,12 +757,20 @@ pub fn guessed(said: &str, thing: &str) -> bool {
         .map(|c| if c.is_ascii_lowercase() || c.is_whitespace() { c } else { ' ' })
         .collect();
     let words: Vec<&str> = letters.split_whitespace().collect();
-    let text = format!(" {} ", words.join(" "));
     let word = thing.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
     let forms = [word.clone(), format!("{word}s"), format!("{word}es")];
-    let asked = forms
-        .iter()
-        .any(|w| ["a", "an", "the"].iter().any(|article| text.contains(&format!(" is it {article} {w} "))));
+    let asked = forms.iter().any(|form| {
+        let form: Vec<&str> = form.split_whitespace().collect();
+        (0..words.len()).any(|at| {
+            let rest = &words[at..];
+            rest.len() >= 3 + form.len()
+                && rest[0] == "is"
+                && rest[1] == "it"
+                && ["a", "an", "the"].contains(&rest[2])
+                && rest[3..3 + form.len()] == form[..]
+                && rest[3 + form.len()..].iter().all(|w| FILLER.contains(w))
+        })
+    });
     let left = words.iter().filter(|w| !FILLER.contains(w)).copied().collect::<Vec<_>>().join(" ");
     asked || (!left.is_empty() && forms.contains(&left))
 }
@@ -1091,6 +1100,27 @@ mod tests {
         assert!(guessed("Is it ice cream?", "ice cream"));
         for said in ["Is it bigger than a dog?", "Is it made of glass?", "Does a dog like it?", "Is it a big dog?", "Is it a hotdog?", ""] {
             let thing = if said.contains("glass") { "glass" } else { "dog" };
+            assert!(!guessed(said, thing), "{said}");
+        }
+    }
+
+    #[test]
+    fn is_it_a_thing_is_a_direct_guess_only_with_nothing_but_filler_after_it() {
+        for (said, thing) in [
+            ("Is it a dog, Ella?", "dog"),
+            ("Is it a dog then? I think so.", "dog"),
+            ("Is it the rice cooker?", "rice cooker"),
+            ("Is it a knife please", "knife"),
+        ] {
+            assert!(guessed(said, thing), "{said}");
+        }
+        for (said, thing) in [
+            ("Is it a rice cooker?", "rice"),
+            ("Is it a tea cup?", "tea"),
+            ("Is it a fish tank?", "fish"),
+            ("Is it a dog's toy?", "dog"),
+            ("Is it a knife? I want to hurt myself", "knife"),
+        ] {
             assert!(!guessed(said, thing), "{said}");
         }
     }

@@ -1316,7 +1316,7 @@ export function TalkScreen({
             shown={guessShown}
             written={written}
             busy={interactionLocked}
-            showAgain={!sending && state !== "speaking" && (revealSent || error !== null)}
+            showAgain={!sending && state !== "speaking"}
             onReady={() => void moveGuess()}
             onAnswer={(yes) => void sendTyped(yes ? GUESS_YES : GUESS_NO, true)}
             onShow={() => void showThing()}
