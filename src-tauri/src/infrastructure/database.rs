@@ -47,6 +47,8 @@ pub struct SessionCurriculum {
     pub news_talk: Option<String>,
     /// On a Guess it talk, where it is (`guess::GuessTalk`), as JSON.
     pub guess_talk: Option<String>,
+    /// On a Word chain talk, where it is (`chain::ChainTalk`), as JSON.
+    pub chain_talk: Option<String>,
 }
 
 /// The learner's curriculum as an assessment's transaction sees it.
@@ -158,6 +160,15 @@ impl Database {
 
     /// Moves a talk, and everything said in it, `days` back, for tests of
     /// what another day brings.
+    /// Marks `island` crossed, as a talk that met its goals would.
+    #[cfg(test)]
+    pub fn island_crossed(&self, island: u32) -> EllaResult<()> {
+        self.enter_island(island, 0)?;
+        self.connection()?
+            .execute("UPDATE islands SET crossed_at = ?1 WHERE island = ?2", params![chrono::Utc::now().to_rfc3339(), island])?;
+        Ok(())
+    }
+
     #[cfg(test)]
     pub fn backdate(&self, session_id: &str, days: i64) -> EllaResult<()> {
         let connection = self.connection()?;
@@ -278,6 +289,7 @@ fn migrate_connection(connection: &Connection) -> EllaResult<()> {
     add_words(connection)?;
     add_news(connection)?;
     add_guess(connection)?;
+    add_chain(connection)?;
     add_talk_reviews(connection)?;
     add_learner_pin(connection)?;
     add_islands(connection)?;
@@ -551,7 +563,7 @@ impl Database {
         self.connection()?
             .query_row(
                 "SELECT kind, target_skill, assessment, level_code, lesson_strengths, word_talk, news_talk,
-                        guess_talk
+                        guess_talk, chain_talk
                  FROM sessions WHERE id = ?1",
                 [session_id],
                 |row| {
@@ -565,6 +577,7 @@ impl Database {
                         word_talk: row.get(5)?,
                         news_talk: row.get(6)?,
                         guess_talk: row.get(7)?,
+                        chain_talk: row.get(8)?,
                     })
                 },
             )
@@ -696,6 +709,7 @@ impl Database {
                         word: None,
                         news: None,
                         guess: None,
+                        chain: None,
                     })
                 },
             )
@@ -753,7 +767,7 @@ impl Database {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
             "SELECT topic_id FROM sessions s
-             WHERE topic_id != 'placement' AND COALESCE(kind, '') NOT IN ('word', 'news', 'guess')
+             WHERE topic_id != 'placement' AND COALESCE(kind, '') NOT IN ('word', 'news', 'guess', 'chain')
                AND EXISTS (
                  SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner'
                )
@@ -796,7 +810,7 @@ impl Database {
                SELECT day, COUNT(*) AS talks FROM (
                  SELECT date(MIN(julianday(created_at)), 'localtime') AS day
                  FROM answers
-                 WHERE session_id NOT IN (SELECT id FROM sessions WHERE kind IN ('word', 'news', 'guess'))
+                 WHERE session_id NOT IN (SELECT id FROM sessions WHERE kind IN ('word', 'news', 'guess', 'chain'))
                  GROUP BY session_id
                ) GROUP BY day
              )
@@ -859,7 +873,7 @@ impl Database {
                         AS ended_at,
                       l.current, l.agreed
                FROM sessions s LEFT JOIN ledger_state l ON l.session_id = s.id
-               WHERE s.status = 'complete' AND COALESCE(s.kind, '') NOT IN ('word', 'news', 'guess')
+               WHERE s.status = 'complete' AND COALESCE(s.kind, '') NOT IN ('word', 'news', 'guess', 'chain')
                  AND EXISTS (
                    SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner'
                  )
@@ -1411,6 +1425,58 @@ impl Database {
         Ok(ids.collect::<Result<_, _>>()?)
     }
 
+    /// A Word chain talk, its opening line and where it is (`chain_talk`), at
+    /// `level_code`. Like a word talk, it aims at no skill.
+    pub fn create_chain_session(
+        &self,
+        session: &Session,
+        opening: &Message,
+        level_code: &str,
+        chain_talk: &str,
+    ) -> EllaResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        transaction.execute(
+            "INSERT INTO sessions(id, topic_id, topic_label, status, started_at, kind, level_code, chain_talk)
+             VALUES(?1, ?2, ?3, 'active', ?4, 'chain', ?5, ?6)",
+            params![session.id, session.topic_id, session.topic_label, session.started_at, level_code, chain_talk],
+        )?;
+        insert_message(&transaction, &session.id, opening)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// One exchange of a Word chain talk, and where the talk is after it,
+    /// together; a move with no word of the learner's has Ella's line alone
+    /// (`learner` `None`).
+    pub fn persist_chain_turn(
+        &self,
+        session_id: &str,
+        learner: Option<&Message>,
+        ella: &Message,
+        spoken_ms: Option<u64>,
+        chain_talk: &str,
+    ) -> EllaResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        if let Some(learner) = learner {
+            insert_message(&transaction, session_id, learner)?;
+            if let Some(spoken_ms) = spoken_ms {
+                transaction.execute(
+                    "UPDATE messages SET spoken_ms = ?2 WHERE id = ?1",
+                    params![learner.id, spoken_ms as i64],
+                )?;
+            }
+        }
+        insert_message(&transaction, session_id, ella)?;
+        transaction.execute(
+            "UPDATE sessions SET chain_talk = ?2 WHERE id = ?1",
+            params![session_id, chain_talk],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// How many Guess it talks the learner has had, which picks the general
     /// scene a new one plays.
     pub fn guess_talks(&self) -> EllaResult<u32> {
@@ -1591,6 +1657,7 @@ impl Database {
               WHERE s.status = 'complete'
                 AND s.completed_at >= since.since
                 AND (sent.session_id IS NULL OR sent.assessment IS NOT s.assessment)
+                AND COALESCE(s.kind, '') != 'chain'
                 AND (
                   COALESCE(s.kind, '') NOT IN ('word', 'news', 'guess')
                   OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner')
@@ -1627,7 +1694,7 @@ impl Database {
                SELECT m.created_at FROM messages m WHERE m.session_id = sessions.id
                ORDER BY julianday(m.created_at) DESC, m.rowid DESC LIMIT 1
              ), started_at)
-             WHERE kind IN ('word', 'news', 'guess') AND status = 'active' AND date(started_at, 'localtime') < ?1",
+             WHERE kind IN ('word', 'news', 'guess', 'chain') AND status = 'active' AND date(started_at, 'localtime') < ?1",
             params![today],
         )?)
     }
@@ -2119,6 +2186,15 @@ fn add_guess(connection: &Connection) -> EllaResult<()> {
     // the thing written), which is no English of theirs.
     if !has_column(connection, "messages", "button")? {
         connection.execute("ALTER TABLE messages ADD COLUMN button INTEGER NOT NULL DEFAULT 0", [])?;
+    }
+    Ok(())
+}
+
+/// Where each Word chain talk is (`chain::ChainTalk`, as JSON). Added the
+/// way `guess_talk` was. Only a Word chain talk (`kind = 'chain'`) has one.
+fn add_chain(connection: &Connection) -> EllaResult<()> {
+    if !has_column(connection, "sessions", "chain_talk")? {
+        connection.execute("ALTER TABLE sessions ADD COLUMN chain_talk TEXT", [])?;
     }
     Ok(())
 }
@@ -3327,6 +3403,7 @@ mod tests {
             word: None,
             news: None,
             guess: None,
+            chain: None,
         };
         database
             .create_session(&session, &message(Speaker::Ella, 0, at), None, None, None, &LessonMark::default())
@@ -4343,6 +4420,7 @@ mod tests {
             word: None,
             news: None,
             guess: None,
+            chain: None,
         };
         let praised = LessonMark {
             ready: true,

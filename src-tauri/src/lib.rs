@@ -1,6 +1,8 @@
 mod analytics;
 pub mod application;
 mod background;
+pub mod chain;
+pub mod chain_words;
 pub use ella_prompts::curriculum;
 mod desktop_settings;
 pub mod domain;
@@ -241,6 +243,8 @@ pub fn run() {
             ipc::start_news,
             ipc::start_guess,
             ipc::guess_next,
+            ipc::start_chain,
+            ipc::chain_next,
             ipc::speak_guess_starter,
             ipc::start_placement,
             ipc::start_chore,

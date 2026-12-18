@@ -391,6 +391,26 @@ fn little_words() -> &'static HashSet<&'static str> {
     LITTLE.get_or_init(|| LITTLE_WORDS.iter().copied().collect())
 }
 
+/// The word the English word list files `form` under ("tigers" is "tiger"),
+/// or `None` when the list does not have it: Ella Mobile's `listedWord`.
+pub fn listed_word(form: &str) -> Option<&'static str> {
+    known_words().get(form).map(|entry| entry.word)
+}
+
+/// Whether `form`, one lower-case word, is a swear word or a form of one, as
+/// `safety` refuses them: Ella Mobile's `isSwear`.
+pub fn is_swear(form: &str) -> bool {
+    match known_words().get_key_value(form) {
+        Some((&known, entry)) => swear(known) || swear(entry.word),
+        None => safety::flagged(form),
+    }
+}
+
+/// Whether `word` is one of [`LITTLE_WORDS`].
+pub fn is_little(word: &str) -> bool {
+    little_words().contains(word)
+}
+
 /// One word said: the word it counts as, the form said, and how rare it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Said {

@@ -19,6 +19,8 @@ export function goalColours(kind: string): { wash: string; strong: string } {
       return { wash: "#E7F4D6", strong: "#539105" };
     case "guess":
       return { wash: "#E8E7FD", strong: "#5146D9" };
+    case "chain":
+      return { wash: "#F9E3F5", strong: "#B8339E" };
     default:
       return { wash: "#F4EEFC", strong: "#9347DD" };
   }
@@ -35,6 +37,7 @@ export function GoalPicture({ kind }: { kind: string }) {
   }
   if (kind === "news") return <NewsGoalArt />;
   if (kind === "guess") return <GuessGoalArt />;
+  if (kind === "chain") return <ChainGoalArt />;
   return <WordsGoalArt />;
 }
 
@@ -56,6 +59,62 @@ export function GuessGoalArt() {
         <path d="M0 5L15 7L28 5L50 10L61 8L72 10L71 18L55 17L47 19L26 13L17 15L1 13Z" fill="#FF9A85" />
         <path d="M27 30C29 23 43 23 43 31C43 37 35 36 35 41" fill="none" stroke="#FFF4DB" strokeWidth={4.6} strokeLinecap="round" />
         <circle cx={35} cy={47} r={2.7} fill="#FFF4DB" />
+      </g>
+    </svg>
+  );
+}
+
+/** Word chain's picture (`chain_art.dart`): a wooden cat pulls a toy
+ * alphabet block. T ends "cat" and starts "toy". */
+export function ChainGoalArt() {
+  const honey = "#FFC568";
+  const ginger = "#CB722D";
+  const walnut = "#542D36";
+  const cream = "#FFF1D4";
+  const magenta = "#B8339E";
+  const label = "#8A1F75";
+  const tail = "M48 52C66 53 67 38 60 35Q55 33 55 38";
+  const cat =
+    "M9 13Q9 9 12 11L22 17Q27 15 33 17L42 8Q45 5 45 10L46 29Q48 36 42 41C53 43 59 51 58 61Q58 65 53 65L17 65Q13 65 13 60Q13 51 17 44Q7 41 8 30Z";
+  const wheel = (x: number, y: number, r: number) => (
+    <g key={`${x}-${y}`}>
+      <circle cx={x + 1.3} cy={y + 1} r={r} fill={walnut} />
+      <circle cx={x} cy={y} r={r} fill={label} />
+      <circle cx={x} cy={y} r={r * 0.38} fill={honey} />
+    </g>
+  );
+  return (
+    <svg className="goal-art goal-art--chain" viewBox="0 0 128 96" width="128" height="96" aria-hidden="true">
+      {/* The cord sags between the bodies, clear of their wheels. */}
+      <path d="M56 57Q68 69 79 58" fill="none" stroke={walnut} strokeWidth={2.6} />
+      <path d={tail} transform="translate(1.5 2)" fill="none" stroke={ginger} strokeWidth={7} strokeLinecap="round" />
+      <path d={tail} fill="none" stroke={honey} strokeWidth={7} strokeLinecap="round" />
+      {/* A single cut-out silhouette, with a darker edge like the side of plywood. */}
+      <path d={cat} transform="translate(2 2)" fill={ginger} />
+      <path d={cat} fill={honey} />
+      <path d="M12 15L18 19L12 22ZM36 18L42 12L42 22ZM43 46Q43 57 47 57Q49 57 50 49Z" fill={ginger} />
+      <ellipse cx={21} cy={36.5} rx={12} ry={7.5} fill={cream} />
+      <circle cx={16} cy={27} r={2} fill={walnut} />
+      <circle cx={30} cy={26} r={2.4} fill={walnut} />
+      <path d="M17.5 31Q17 30 19 30L23 30Q25 30 24 31.5L21 34Z" fill={walnut} />
+      <path d="M21 33Q21 39 26 35" fill="none" stroke={walnut} strokeWidth={1.5} strokeLinecap="round" />
+      <path d="M3 32L11 33M4 38L11 36M33 32L41 30M33 35L41 36" fill="none" stroke={walnut} strokeWidth={1.5} strokeLinecap="round" />
+      {/* A painted collar follows the shoulder, with a brass bell below it. */}
+      <path d="M18 45Q29 49 39 42" fill="none" stroke={magenta} strokeWidth={3.8} strokeLinecap="round" />
+      <circle cx={23} cy={49} r={3} fill={cream} />
+      {wheel(21, 66, 7.5)}
+      {wheel(50, 66, 7.5)}
+      <g transform="translate(76 39) rotate(-4.58)">
+        {/* The top and end grain give the square block its thickness. */}
+        <path d="M0.5 2L7 -6Q8 -7 11 -7L37 -7Q41 -7 40 -4L33 3Z" fill="#ED8AD0" />
+        <path d="M32 2L40 -5L40 24Q40 27 38 29L32 34Z" fill={label} />
+        <rect x={0} y={0} width={34} height={34} rx={3.5} fill={magenta} />
+        <rect x={4} y={4} width={26} height={26} rx={1.8} fill={cream} />
+        <text x={17} y={20} textAnchor="middle" dominantBaseline="central" className="goal-art__letter" fill={label}>
+          T
+        </text>
+        {wheel(7, 35, 4.8)}
+        {wheel(28, 35, 4.8)}
       </g>
     </svg>
   );

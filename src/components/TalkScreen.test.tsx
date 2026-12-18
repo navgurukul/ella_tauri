@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TalkScreen } from "./TalkScreen";
 import { bridge } from "../lib/bridge";
 import * as speech from "../lib/speech";
-import type { GuessShown, Session, SessionSummary, TurnResult } from "../types";
+import type { ChainMoved, ChainShown, GuessShown, Session, SessionSummary, TurnResult } from "../types";
 
 function fakeMic(supported = true): speech.VoiceCapture {
   const capture: speech.VoiceCapture = {
@@ -632,5 +632,169 @@ describe("Guess it on the talk screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(complete).toHaveBeenCalledWith(session.id));
     expect(onComplete).toHaveBeenCalled();
+  });
+});
+
+describe("Word chain on the talk screen", () => {
+  // A turn of a fifth of a second, so the clock runs out in the test.
+  const SHOWN: ChainShown = {
+    phase: "turn",
+    step: 0,
+    round: 1,
+    rounds: 5,
+    seconds: 0.2,
+    letter: "t",
+    links: [{ by: "ella", word: "cat", meaning: "a small animal" }],
+    heard: null,
+    result: null,
+    missed: null,
+    could: null,
+  };
+  const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+
+  /** A Word chain talk, its game at `shown`, kept in step with what the screen makes of it. */
+  async function openChain(shown: Partial<ChainShown>, line = "My word: cat.") {
+    const opened = await bridge.startSession("street-food");
+    const session: Session = {
+      ...opened,
+      topic_id: "word-chain",
+      topic_label: "Word chain",
+      chain: { ...SHOWN, ...shown },
+      messages: [{ ...opened.messages[0], content: line }],
+    };
+    const onComplete = vi.fn();
+    function Harness() {
+      const [now, setNow] = useState(session);
+      return <TalkScreen session={now} onSessionChange={setNow} onComplete={onComplete} />;
+    }
+    render(<Harness />);
+    return { session, onComplete };
+  }
+
+  function moved(id: string, content: string, chain: Partial<ChainShown>): ChainMoved {
+    return {
+      ella_message: { id, speaker: "ella" as const, content, turn: 1, created_at: "now" },
+      chain: { ...SHOWN, ...chain },
+      spoken: { audio: null, speech_words: [], streamed_segments: 0 },
+    };
+  }
+
+  it("spells Ella's word out with its last letter lit, and never offers typing", async () => {
+    fakeMic();
+    const said = linesSaid();
+    await openChain({ links: [...SHOWN.links, { by: "you", word: "tiger" }, { by: "ella", word: "rabbit", meaning: "a small animal" }], letter: "t", round: 2 });
+    const card = screen.getByTestId("chain-card");
+    expect(screen.getByText("Playing")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "rabbit" })).toBeInTheDocument();
+    expect([...card.querySelectorAll(".chain-tiles .chain-tile")].map((tile) => tile.className)).toEqual([
+      ...Array(5).fill("chain-tile is-plain"),
+      "chain-tile is-lit",
+    ]);
+    expect(card).toHaveTextContent("Your word starts with");
+    expect(screen.getByRole("img", { name: "1 of 5" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Type instead" })).not.toBeInTheDocument();
+    finish(said[0]);
+    expect(await screen.findByRole("button", { name: "Stop and send" })).toBeInTheDocument();
+    expect(screen.getByTestId("chain-ring")).toBeInTheDocument();
+  });
+
+  it("shows the word heard that was no word, to be said again", async () => {
+    await openChain({ heard: "tigr" });
+    expect(screen.getByText("Ella heard")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "tigr" })).toBeInTheDocument();
+  });
+
+  it("waits while Ella speaks, then sends the word being said once the time is up", async () => {
+    const mic = fakeMic();
+    const said = linesSaid();
+    const chainNext = vi.spyOn(bridge, "chainNext");
+    const send = vi.spyOn(bridge, "sendVoiceTurn").mockResolvedValue({
+      learner_message: { id: "l1", speaker: "learner", content: "tiger", turn: 1, created_at: "now" },
+      ella_message: { id: "e1", speaker: "ella", content: "Nice! My word: rabbit.", turn: 1, created_at: "now" },
+      suggested_complete: false,
+      streamed_segments: 0,
+      speech_words: [],
+      chain: { ...SHOWN, step: 1, round: 2, links: [...SHOWN.links, { by: "you", word: "tiger" }, { by: "ella", word: "rabbit" }] },
+    } as TurnResult);
+    const { session } = await openChain({});
+    // Her line takes longer than the turn: the clock waits for it.
+    await wait(400);
+    expect(chainNext).not.toHaveBeenCalled();
+    finish(said[0]);
+    await screen.findByRole("button", { name: "Stop and send" });
+    await waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({ sessionId: session.id })));
+    expect(mic.stop).toHaveBeenCalled();
+    expect(chainNext).not.toHaveBeenCalled();
+  });
+
+  it("tells Ella the time ran out once, with the mic shut, and the new turn has the whole time", async () => {
+    fakeMic(false);
+    const said = linesSaid();
+    const chainNext = vi
+      .spyOn(bridge, "chainNext")
+      .mockResolvedValue(moved("late", "Time's up! You could say tiger.", { phase: "end", step: 1, result: "late", letter: null, round: 0, could: "tiger" }));
+    const { session } = await openChain({});
+    finish(said[0]);
+    await waitFor(() => expect(chainNext).toHaveBeenCalledWith(session.id, 0));
+    await waitFor(() => expect(said).toHaveLength(2));
+    expect(said[1].text).toBe("Time's up! You could say tiger.");
+    expect(chainNext).toHaveBeenCalledOnce();
+    expect(await screen.findByTestId("chain-end")).toBeInTheDocument();
+  });
+
+  it("ends a game on its chain, Ella's words a click from what they mean, then Try again or Done", async () => {
+    const mic = fakeMic();
+    const said = linesSaid();
+    const complete = vi.spyOn(bridge, "completeSession");
+    const chainNext = vi
+      .spyOn(bridge, "chainNext")
+      .mockResolvedValue(moved("again", "Here we go! My word: sun.", { step: 2, links: [{ by: "ella", word: "sun", meaning: "the star" }], letter: "n" }));
+    const { session } = await openChain(
+      {
+        phase: "end",
+        step: 1,
+        round: 1,
+        letter: null,
+        result: "letter",
+        missed: "apple",
+        links: [...SHOWN.links, { by: "you", word: "tiger" }, { by: "ella", word: "rabbit", meaning: "a small animal with long ears" }],
+      },
+      "Apple starts with A, not T.",
+    );
+    finish(said[0]);
+    const end = screen.getByTestId("chain-end");
+    expect(end).toHaveTextContent("Click Ella's words to see what they mean.");
+    expect(end.querySelector(".chain-chip.is-missed")).toHaveTextContent("apple");
+    // What one of Ella's words means opens in a bubble under it, the note
+    // staying as it was, and closes on a click anywhere else, or Esc.
+    const rabbit = screen.getByRole("button", { name: "rabbit: what it means" });
+    fireEvent.click(rabbit);
+    expect(rabbit).toHaveAttribute("aria-expanded", "true");
+    expect(rabbit.parentElement?.querySelector(".chain-meaning")).toHaveTextContent("rabbita small animal with long ears");
+    expect(end).toHaveTextContent("Click Ella's words to see what they mean.");
+    fireEvent.mouseDown(document.body);
+    expect(end.querySelector(".chain-meaning")).toBeNull();
+    fireEvent.click(rabbit);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(end.querySelector(".chain-meaning")).toBeNull();
+    fireEvent.click(rabbit);
+    fireEvent.mouseDown(rabbit);
+    fireEvent.click(rabbit);
+    expect(end.querySelector(".chain-meaning")).toBeNull();
+    // Neither the mic nor Space: the game's buttons are next.
+    fireEvent.keyDown(window, { code: "Space" });
+    expect(mic.start).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(chainNext).toHaveBeenCalledWith(session.id, 1));
+    expect(await screen.findByTestId("chain-card")).toBeInTheDocument();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("offers Play again after a win, and Done ends the talk", async () => {
+    const complete = vi.spyOn(bridge, "completeSession");
+    const { session } = await openChain({ phase: "end", step: 5, letter: null, result: "won" }, "You won!");
+    expect(screen.getByRole("button", { name: "Play again" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(complete).toHaveBeenCalledWith(session.id));
   });
 });

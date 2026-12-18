@@ -151,6 +151,9 @@ pub struct Session {
     /// On a Guess it talk, where its game stands; left out of every other talk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guess: Option<crate::guess::GuessShown>,
+    /// On a Word chain talk, where its game stands; left out of every other talk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<crate::chain::ChainShown>,
 }
 
 /// A day's story, as Home's news card and a News talk's card show it
@@ -278,6 +281,10 @@ pub struct AppSnapshot {
     /// is, is crossed, with the map on. False when signed out.
     #[serde(default)]
     pub guess: bool,
+    /// Whether Home offers Word chain: once the Maldives, the island whose
+    /// game it is, is crossed, with the map on. False when signed out.
+    #[serde(default)]
+    pub chain: bool,
     /// How far the learner is through their level's words, for Home's Word
     /// builder card and My words (`crate::word_cards`). `None` when signed out.
     #[serde(default)]
@@ -662,6 +669,20 @@ pub struct TurnResult {
     /// every other talk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guess: Option<crate::guess::GuessShown>,
+    /// On a Word chain talk, where its game stands after this turn. Left out
+    /// of every other talk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<crate::chain::ChainShown>,
+}
+
+/// A Word chain talk moved on with no word of the learner's: the time ran
+/// out on their turn, or Try again or Play again at a game's end. Ella's
+/// line, where the game stands, and her line said.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ChainMoved {
+    pub ella_message: Message,
+    pub chain: crate::chain::ChainShown,
+    pub spoken: SpokenLine,
 }
 
 /// A Guess it talk moved on by a button ("I've got one", "Now you guess",
@@ -711,6 +732,11 @@ pub struct SessionSummary {
     /// of every other talk, and of one in which no game ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guess: Option<crate::guess::GuessCard>,
+    /// On a Word chain talk, its card: the talk's best game
+    /// (`chain::recap_of`); left out of every other talk, and of one in which
+    /// no game got a word from the learner nor ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<crate::chain::ChainCard>,
     /// One of Ella's own talks, Word builder or News talk: never scored, so
     /// the recap keeps no place for skills grown while its notes come.
     #[serde(default)]

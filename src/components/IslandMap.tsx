@@ -47,15 +47,26 @@ export function goalLabel(kind: string): string {
       return "News talk";
     case "guess":
       return "Guess it";
+    case "chain":
+      return "Word chain";
     default:
       return kind;
   }
 }
 
-/** The island's own game, its last goal: Guess it on Sri Lanka. `undefined`
- * on an island with none. */
+/** The islands' games, by the kind their talks are kept as. */
+const GAMES = ["guess", "chain"];
+
+/** The island's own game, its last goal: Guess it on Sri Lanka, Word chain
+ * on the Maldives. `undefined` on an island with none. */
 export function gameOf(path: PathView): GoalView | undefined {
-  return path.goals.find((goal) => goal.kind === "guess");
+  return path.goals.find((goal) => GAMES.includes(goal.kind));
+}
+
+/** What the button that plays the island's game says, once it is all that
+ * is left (Mobile's `islandPlayLabel`): "Play Guess it", "Play Word chain". */
+export function playLabel(kind: string): string {
+  return `Play ${goalLabel(kind)}`;
 }
 
 /** The game is all that is left (Mobile's `gameOpen`): the path walked and
@@ -85,7 +96,9 @@ function stopsOf(path: PathView): number {
  *  As Mobile's goals sheet, Word builder's says nothing once the goal is met,
  *  nor while today's word is still to play (`wordToday`): its button is there. */
 function goalHint(goal: GoalView, lap: number | undefined, wordToday: boolean, locked = false): string | undefined {
-  if (goal.kind === "guess") return locked ? "Unlocks when the rest is done." : "Play one guessing game with Ella.";
+  if (GAMES.includes(goal.kind) && locked) return "Unlocks when the rest is done.";
+  if (goal.kind === "guess") return "Play one guessing game with Ella.";
+  if (goal.kind === "chain") return "Play one game of Word chain with Ella.";
   if (goal.kind === "words") {
     return lap !== undefined && lap > 1
       ? "Make new words yours on this lap by saying them in two talks."
@@ -174,6 +187,7 @@ export function IslandMapScreen({
   onNews,
   newsToday,
   onGuess = () => {},
+  onChain = () => {},
   avatar = DEFAULT_AVATAR,
   arrival = null,
   onArrived,
@@ -192,6 +206,8 @@ export function IslandMapScreen({
   newsToday: boolean;
   /** Guess it, Sri Lanka's game, once it is all that is left to cross it. */
   onGuess?: () => void;
+  /** Word chain, the Maldives' game, likewise. */
+  onChain?: () => void;
   /** The learner's avatar, in their button on their stop. */
   avatar?: Avatar;
   /** An island crossed that the map has not yet shown the learner moving
@@ -232,7 +248,8 @@ export function IslandMapScreen({
   const owed = (kind: string) => !goalsMet && path.goals.some((goal) => goal.kind === kind && goal.have < goal.need);
   // Once the island's game is all that is left, the map's buttons play it.
   const playGame = gameOpen(path);
-  const go = playGame ? onGuess : path.ready ? onLesson : onTalk;
+  const game = gameOf(path)?.kind ?? "";
+  const go = playGame ? (game === "chain" ? onChain : onGuess) : path.ready ? onLesson : onTalk;
   return (
     <div className="screen screen--scroll screen--islands" data-screen="islands">
       <header className="islands-head">
@@ -282,7 +299,7 @@ export function IslandMapScreen({
             {!path.done && (
               <div className="island-panel__actions">
                 <button className="btn btn--violet btn--talk" disabled={busy} onClick={go}>
-                  {playGame ? "Play Guess it" : path.ready ? "Start the lesson" : "Start talking"}
+                  {playGame ? playLabel(game) : path.ready ? "Start the lesson" : "Start talking"}
                 </button>
                 {/* Word builder moves a News talk goal too, offline or on. */}
                 {wordToday && (owed("word") || owed("news")) && (
@@ -376,7 +393,7 @@ function IslandDrawing({
         {points.map((at, k) => {
           const state = states[k];
           if (state === "ahead" || state === "cleared") return null;
-          const { tag, label } = goLabel(state as MyStopState, path.talks_left, path.ready, gameOpen(path));
+          const { tag, label } = goLabel(state as MyStopState, path.talks_left, path.ready, gameOpen(path) ? playLabel(gameOf(path)?.kind ?? "") : null);
           return (
             <IslandGoStop
               key={k}

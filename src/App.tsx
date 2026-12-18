@@ -577,6 +577,20 @@ export default function App() {
     });
   }
 
+  /** Word chain, from its card on Home: a word game, like Guess it, which
+   * Ella's lesson does not ask first. */
+  async function handleChain() {
+    if (checkFirst()) return;
+    await run(async () => {
+      const created = await bridge.startChain();
+      talkStarted("chain", created);
+      setSession(created);
+      setTopicPartner(null);
+      setFinished(null);
+      setScreen("talk");
+    });
+  }
+
   /**
    * Opens a talk the learner picked, unless they have gone past Ella's
    * lesson: then she asks for a chat first, as on Ella Mobile, and the talk
@@ -1001,6 +1015,7 @@ export default function App() {
             onWord={() => void handleWord()}
             onNews={() => void handleNews()}
             onGuess={() => void handleGuess()}
+            onChain={() => void handleChain()}
             onResume={(sessionId) => void handleResume(sessionId)}
             onLevels={openLevels}
             onAllTopics={() => setScreen("topics")}
@@ -1019,6 +1034,7 @@ export default function App() {
             onNews={() => void handleNews()}
             newsToday={Boolean(snapshot.news)}
             onGuess={() => void handleGuess()}
+            onChain={() => void handleChain()}
             avatar={avatar}
             arrival={crossed && !crossed.played ? crossed.crossing : null}
             onArrived={() => setCrossed((current) => current && { ...current, played: true })}
