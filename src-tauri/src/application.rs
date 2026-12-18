@@ -3419,11 +3419,17 @@ impl AppService {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(session_id);
-        let answers = answers_in(&session);
-        let turns = answers.len() as u32;
         let word = self.word_talk_of(session_id)?;
         let news_talk = self.news_talk_of(session_id)?;
         let guess_talk = self.guess_talk_of(session_id)?;
+        // Guess it's buttons and the thing written are no answers of theirs:
+        // the recap counts what its notes count (`guess_spoken`).
+        let spoken = match guess_talk {
+            Some(_) => Some(guess_spoken(&session, &self.database.button_turns(session_id)?)),
+            None => None,
+        };
+        let answers = answers_in(spoken.as_ref().unwrap_or(&session));
+        let turns = answers.len() as u32;
         let headline = if turns >= 3 {
             "You kept that conversation going".into()
         } else {
@@ -10597,7 +10603,9 @@ mod guess_talk_tests {
         assert!(answers_in(&spoken).is_empty());
         let summary = service.complete_session(&session.id).unwrap();
         assert!(summary.unscored);
-        assert_eq!(summary.encouragement, "Guess it counts for your streak. Come back and play again.");
+        // Only the thing written, a button's turn: nothing they said to count.
+        assert_eq!(summary.turns, 0);
+        assert_eq!(summary.encouragement, "Say a few words next time and it counts. Come back and talk to Ella again.");
         // Its recap card: the game in a line.
         let card = summary.guess.expect("Guess it's card");
         assert_eq!(card.headline, "Ella couldn't guess your kela.");
@@ -10639,6 +10647,23 @@ mod guess_talk_tests {
         let spoken = guess_spoken(&service.database.session(&session.id).unwrap(), &buttons);
         let kept: Vec<&str> = spoken.messages.iter().filter(|m| m.speaker == Speaker::Learner).map(|m| m.id.as_str()).collect();
         assert_eq!(kept, [said.learner_message.id.as_str()]);
+    }
+
+    #[test]
+    fn the_recap_counts_only_the_learners_own_answers_not_the_buttons() {
+        let (service, _) = cloud(vec![
+            Some(json!({"move": "ask", "say": "Is it soft?", "guess": ""})),
+            Some(json!({"move": "guess", "say": "Is it a cat?", "guess": "cat"})),
+        ]);
+        let session = service.start_guess().unwrap();
+        service.guess_next(&session.id, 0).unwrap();
+        reply(&service, &session.id, "No, it is not soft at all.");
+        reply(&service, &session.id, "Yes, it has four legs.");
+        service.send_button_turn(&session.id, guess::YES).unwrap();
+        let summary = service.complete_session(&session.id).unwrap();
+        assert_eq!(summary.turns, 2, "the Yes button is no answer of theirs");
+        assert_eq!(summary.headline, "Every answer counts");
+        assert_eq!(summary.encouragement, "Guess it counts for your streak. Come back and play again.");
     }
 
     #[test]
