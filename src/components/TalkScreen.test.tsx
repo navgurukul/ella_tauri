@@ -505,8 +505,13 @@ describe("Guess it on the talk screen", () => {
     expect(document.querySelector(".talk-copy")).not.toHaveClass("is-guess-play");
   });
 
-  it("sends what was written by itself once Ella has given up", async () => {
-    fakeMic();
+  // On a laptop with no mic too: the game must not wait there for a send
+  // that never comes, with only "End talk" left to press.
+  it.each([
+    ["with a mic", true],
+    ["with no mic", false],
+  ])("sends what was written by itself once Ella has given up, %s", async (_, mic) => {
+    fakeMic(mic);
     const said = linesSaid();
     const session = await openGuess({ phase: "write" });
     finish(said[0]);

@@ -543,13 +543,15 @@ export function TalkScreen({
   useEffect(() => {
     if (!answerDue || sending || micStarting || state !== "resting") return;
     setAnswerDue(false);
-    if (typing || pendingSummary || hidden.current || !voice.current.supported) return;
     // In Guess it, writing, Ella's guess and a game's end are buttons, not
     // answers; once she has given up, what the learner wrote goes by itself.
+    // This comes before the checks for the mic: typing, a hidden window or no
+    // mic at all must not leave the game waiting for a send that never comes.
     if (guessButtons(session.guess)) {
       if (session.guess?.phase === "reveal" && !revealSent) void showThing();
       return;
     }
+    if (typing || pendingSummary || hidden.current || !voice.current.supported) return;
     llog("mic:auto-open", `${speaker} finished speaking; opening the mic for the answer`);
     void beginListening(true);
     // beginListening is redeclared every render; the state it reads is fresh.
