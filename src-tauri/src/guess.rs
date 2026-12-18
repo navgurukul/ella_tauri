@@ -727,6 +727,33 @@ pub fn names(said: &str, thing: &str) -> bool {
         .any(|w| text.contains(&format!(" {w} ")))
 }
 
+/// Words around a guess that say nothing about the thing itself.
+const FILLER: [&str; 22] = [
+    "is", "it", "a", "an", "the", "your", "thing", "maybe", "i", "think", "guess", "so", "um", "uh", "okay", "ok",
+    "then", "well", "hmm", "oh", "ella", "please",
+];
+
+/// Whether `said` is a direct guess at Ella's thing: "is it a/an/the X", or
+/// nothing but the thing once filler words are taken out. A question that
+/// only mentions it ("Is it bigger than a dog?") is not, and is left to the
+/// model to judge.
+pub fn guessed(said: &str, thing: &str) -> bool {
+    let letters: String = said
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_lowercase() || c.is_whitespace() { c } else { ' ' })
+        .collect();
+    let words: Vec<&str> = letters.split_whitespace().collect();
+    let text = format!(" {} ", words.join(" "));
+    let word = thing.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+    let forms = [word.clone(), format!("{word}s"), format!("{word}es")];
+    let asked = forms
+        .iter()
+        .any(|w| ["a", "an", "the"].iter().any(|article| text.contains(&format!(" is it {article} {w} "))));
+    let left = words.iter().filter(|w| !FILLER.contains(w)).copied().collect::<Vec<_>>().join(" ");
+    asked || (!left.is_empty() && forms.contains(&left))
+}
+
 /// The learner's game after their question and Ella's answer.
 pub fn after_question(talk: &GuessTalk, answered: &Answered, said: &str) -> GuessTalk {
     let thing = talk.thing.clone().unwrap_or_else(|| "my thing".into());
@@ -1035,6 +1062,19 @@ mod tests {
         // Then Ella's game again.
         let (again, line) = move_on(&found, "A1").unwrap();
         assert_eq!((again.game, again.phase, again.thing.clone(), line.as_str()), (Game::Ella, Phase::Write, None, AGAIN));
+    }
+
+    #[test]
+    fn only_a_direct_guess_finds_her_thing_without_the_model() {
+        for said in ["Is it a dog?", "is it the dog", "Hmm, is it an umbrella?", "Dog!", "Is it dog?", "Maybe a dog?", "Is it glass?"] {
+            let thing = if said.contains("umbrella") { "umbrella" } else if said.contains("glass") { "glass" } else { "dog" };
+            assert!(guessed(said, thing), "{said}");
+        }
+        assert!(guessed("Is it ice cream?", "ice cream"));
+        for said in ["Is it bigger than a dog?", "Is it made of glass?", "Does a dog like it?", "Is it a big dog?", "Is it a hotdog?", ""] {
+            let thing = if said.contains("glass") { "glass" } else { "dog" };
+            assert!(!guessed(said, thing), "{said}");
+        }
     }
 
     #[test]

@@ -3012,7 +3012,9 @@ impl AppService {
             }
             Phase::Ask => {
                 let thing = guess_prompt::thing_of(&talk);
-                let answered = if talk.thing.is_some() && guess::names(clean, &thing) {
+                // Only a direct guess finds it here; a question that only mentions it
+                // ("Is it bigger than a dog?") is the model's to judge.
+                let answered = if talk.thing.is_some() && guess::guessed(clean, &thing) {
                     guess::Answered { found: true, question: true, say: String::new() }
                 } else {
                     ask_cloud(guess_prompt::answer_messages(&talk, level, clean), "guess_answer")
