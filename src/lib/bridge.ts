@@ -26,6 +26,7 @@ import type {
   IslandCrossing,
   LevelView,
   Message,
+  GuessMoved,
   Session,
   SessionSummary,
   SpeechSegment,
@@ -176,6 +177,8 @@ class TauriBridge implements EllaBridge {
   startLesson = () => invoke<Session>("start_lesson");
   startWord = () => invoke<Session>("start_word");
   startNews = () => invoke<Session>("start_news");
+  startGuess = () => invoke<Session>("start_guess");
+  guessNext = (sessionId: string, after: number) => invoke<GuessMoved>("guess_next", { sessionId, after });
   startPlacement = () => invoke<Session>("start_placement");
   /** The scores come back early on a channel of this call's own. */
   assessSession = (sessionId: string, onScored?: (scored: Assessment) => void) =>
@@ -192,8 +195,10 @@ class TauriBridge implements EllaBridge {
     invoke<SpokenLine>("speak_retry_prompt", { sessionId });
   speakFix = (sessionId: string, index = 0) => invoke<SpokenLine>("speak_fix", { sessionId, index });
   speakWord = (sessionId: string) => invoke<SpokenLine>("speak_word", { sessionId });
-  sendTextTurn = (sessionId: string, text: string) =>
-    invoke<TurnResult>("send_text_turn", { sessionId, text });
+  speakGuessStarter = (sessionId: string, index: number) =>
+    invoke<SpokenLine>("speak_guess_starter", { sessionId, index });
+  sendTextTurn = (sessionId: string, text: string, button = false) =>
+    invoke<TurnResult>("send_text_turn", { sessionId, text, button });
   sendVoiceTurn = ({ sessionId, samples, sampleRate, browserTranscript }: VoiceTurnInput) =>
     invoke<TurnResult>("send_voice_turn", {
       sessionId,
@@ -750,6 +755,12 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
     },
     async startNews() {
       throw new Error("News talk needs the Ella app.");
+    },
+    async startGuess() {
+      throw new Error("Guess it needs the Ella app.");
+    },
+    async guessNext() {
+      throw new Error("Guess it needs the Ella app.");
     },
     async startChore(choreId) {
       const state = read();

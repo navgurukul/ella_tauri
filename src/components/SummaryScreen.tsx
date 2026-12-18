@@ -5,6 +5,7 @@ import { PartnerFigure } from "./CastScreen";
 import { EllaMascot } from "./EllaMascot";
 import { FlameGlyph } from "./Sidebar";
 import { IslandCrossedCard } from "./IslandMap";
+import { GoalTile } from "./IslandGoalArt";
 import { bridge } from "../lib/bridge";
 import { levelTone } from "../lib/curriculum";
 import {
@@ -19,6 +20,7 @@ import {
 import { speakText } from "../lib/speech";
 import type {
   Assessment,
+  GuessCard,
   CastId,
   ChoreRecap,
   Fix,
@@ -120,10 +122,12 @@ export function SummaryScreen({
   const tiles = tilesFor(summary, assessment, assessError, fixPending);
   const noticeSpan = Math.max(1, 4 - tiles.length);
   const newWords = summary.new_words ?? null;
+  // The game crossing the island put on Home, said beside the new words.
+  const unlocked = crossing && recapShowsCrossing(summary) && crossing.unlocks === "guess";
   const columns =
     tiles.reduce((sum, tile) => sum + (isNotice(tile) ? noticeSpan : 1), 1) +
     // The new words and a new badge share one column, so the streak keeps room.
-    (badgesEarned.length > 0 || newWords ? 1 : 0);
+    (badgesEarned.length > 0 || newWords || unlocked ? 1 : 0);
 
   // A crossed island goes in a talk's band, beside "Step complete!". A
   // role's band has no room for it: the app's toast says it (`recapShowsCrossing`).
@@ -167,6 +171,8 @@ export function SummaryScreen({
                 <Fixes fixes={fixes} ready={fixReady} sessionId={summary.session_id} />
               ) : tile === "skills" ? (
                 aim ? <TryNext aim={aim} /> : <SkillsGrew skills={assessment?.skills ?? null} />
+              ) : tile === "guess" && summary.guess ? (
+                <GuessTile card={summary.guess} />
               ) : tile === "word" && summary.words_recap ? (
                 <WordsRecapTile recap={summary.words_recap} />
               ) : tile === "word" && summary.word ? (
@@ -186,8 +192,9 @@ export function SummaryScreen({
               )}
             </Tile>
           ))}
-          {(newWords || badgesEarned.length > 0) && (
+          {(newWords || badgesEarned.length > 0 || unlocked) && (
             <div className="recap-extras">
+              {unlocked && <UnlockedTile alone={!newWords && badgesEarned.length === 0} />}
               {newWords && <NewWordsTile words={newWords} />}
               {badgesEarned.length > 0 && <BadgeTile badges={badgesEarned} />}
             </div>
@@ -393,7 +400,7 @@ export function recapShowsCrossing(summary: SessionSummary): boolean {
 
 /* ------------------------------------------------------------ the tiles --- */
 
-type TileKey = "word" | "well" | "fix" | "skills" | "notice" | "failed";
+type TileKey = "word" | "guess" | "well" | "fix" | "skills" | "notice" | "failed";
 
 function isNotice(tile: TileKey | "streak") {
   return tile === "notice" || tile === "failed";
@@ -411,7 +418,8 @@ function tilesFor(
   error: string | null,
   fixPending: boolean,
 ): TileKey[] {
-  const word: TileKey[] = summary.word ? ["word"] : [];
+  // Word of the day leads with its word, and Guess it with its game.
+  const word: TileKey[] = summary.word ? ["word"] : summary.guess ? ["guess"] : [];
   const grew: TileKey[] = assessment && assessment.skills.length > 0 ? ["skills"] : [];
   if (summary.short) return [...word, "notice", ...grew];
   if (error) return [...word, "failed"];
@@ -431,6 +439,7 @@ function aimToTry(assessment: Assessment | null): SkillAim | null {
 
 const TILE_LABEL: Record<TileKey, string> = {
   word: "Today’s word",
+  guess: "Guess it",
   well: "Went well",
   fix: "One fix",
   skills: "Skills grew",
@@ -788,6 +797,48 @@ function Failed({ message, onRetry }: { message: string; onRetry: () => void }) 
         Try again
       </button>
     </>
+  );
+}
+
+/** Guess it's own tile, first in the row (Mobile's `GuessRecapCard`):
+ * "Guess it" over the talk's last game in a line, "Ella got your banana in
+ * 6 questions.", and the describing words the learner said aloud in it on a
+ * white panel, when they said any. */
+function GuessTile({ card }: { card: GuessCard }) {
+  return (
+    <>
+      <p className="guess-label">Guess it</p>
+      <p className="display recap-guess__headline">{card.headline}</p>
+      {card.words.length > 0 && (
+        <div className="recap-guess__panel" data-testid="recap-guess-words">
+          <p className="guess-label">Words you used</p>
+          <ul className="recap-guess__words">
+            {card.words.map((word) => (
+              <li key={word}>{word}</li>
+            ))}
+          </ul>
+          <p className="recap-guess__line">Good describing words. Use them again!</p>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The game crossing the island put on Home (Mobile's `GuessUnlockedCard`,
+ * "New in Practice" there): its tile as the map's goals show it, its name,
+ * and that it can be played any time now. Beside the talk's new words or a
+ * badge, a card above them; `alone` in its column, a tile as tall as the
+ * others, its picture larger and everything centred. */
+function UnlockedTile({ alone }: { alone: boolean }) {
+  return (
+    <section className={`recap-tile recap-tile--unlocked${alone ? " is-alone" : ""}`} aria-label="New on Home">
+      <GoalTile kind="guess" met={false} size={alone ? 96 : 60} />
+      <div className="recap-unlocked__text">
+        <p className="recap-badge__label">New on Home</p>
+        <p className="display recap-badge__name">Guess it</p>
+        <p className="recap-badge__line">Play it any time now.</p>
+      </div>
+    </section>
   );
 }
 

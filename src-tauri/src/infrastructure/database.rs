@@ -45,6 +45,8 @@ pub struct SessionCurriculum {
     pub word_talk: Option<String>,
     /// On a News talk, where it is (`news::NewsTalk`), as JSON.
     pub news_talk: Option<String>,
+    /// On a Guess it talk, where it is (`guess::GuessTalk`), as JSON.
+    pub guess_talk: Option<String>,
 }
 
 /// The learner's curriculum as an assessment's transaction sees it.
@@ -275,6 +277,7 @@ fn migrate_connection(connection: &Connection) -> EllaResult<()> {
     add_lessons(connection)?;
     add_words(connection)?;
     add_news(connection)?;
+    add_guess(connection)?;
     add_talk_reviews(connection)?;
     add_learner_pin(connection)?;
     add_islands(connection)?;
@@ -547,7 +550,8 @@ impl Database {
     pub fn session_curriculum(&self, session_id: &str) -> EllaResult<SessionCurriculum> {
         self.connection()?
             .query_row(
-                "SELECT kind, target_skill, assessment, level_code, lesson_strengths, word_talk, news_talk
+                "SELECT kind, target_skill, assessment, level_code, lesson_strengths, word_talk, news_talk,
+                        guess_talk
                  FROM sessions WHERE id = ?1",
                 [session_id],
                 |row| {
@@ -560,6 +564,7 @@ impl Database {
                         lesson_strengths: strengths.as_deref().map(labels),
                         word_talk: row.get(5)?,
                         news_talk: row.get(6)?,
+                        guess_talk: row.get(7)?,
                     })
                 },
             )
@@ -690,6 +695,7 @@ impl Database {
                         messages: Vec::new(),
                         word: None,
                         news: None,
+                        guess: None,
                     })
                 },
             )
@@ -740,14 +746,14 @@ impl Database {
     /// first, and at most `limit` of them: what Home moves to the back of its
     /// topics (`topics::offered`). A placement chat is not a topic, and a talk
     /// opened and left without an answer was not talked about. A chore's talk
-    /// keeps its chore's id here, which is no topic's. A Word of the day talk
-    /// is left out altogether, so playing it never changes the topics Home
-    /// offers.
+    /// keeps its chore's id here, which is no topic's. A Word of the day,
+    /// News talk or Guess it talk is left out altogether, so playing it never
+    /// changes the topics Home offers.
     pub fn recent_topics(&self, limit: u32) -> EllaResult<Vec<String>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
             "SELECT topic_id FROM sessions s
-             WHERE topic_id != 'placement' AND COALESCE(kind, '') NOT IN ('word', 'news')
+             WHERE topic_id != 'placement' AND COALESCE(kind, '') NOT IN ('word', 'news', 'guess')
                AND EXISTS (
                  SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner'
                )
@@ -766,19 +772,20 @@ impl Database {
     /// and a list that stopped at five made both shrink the more the learner
     /// talked. Every session is the one learner's.
     ///
-    /// An answer is a `learner` message. Days are the laptop's own calendar:
-    /// timestamps are stored in UTC, and `'localtime'` moves each one onto the
-    /// local day the learner said it on. A talk is counted on the day of its
+    /// An answer is a `learner` message, not a button's (Guess it's Yes and
+    /// No, and the thing written down: `mark_button_turn`). Days are the
+    /// laptop's own calendar: timestamps are stored in UTC, and `'localtime'`
+    /// moves each one onto the local day the learner said it on. A talk is counted on the day of its
     /// first answer only, so one that runs past midnight is not two talks.
     ///
     /// A Word of the day talk counts for the streak and its answers, as on the
     /// phone, and nothing else: it is no talk here, finished or not, so it
-    /// earns no talk's badge.
+    /// earns no talk's badge. So do a News talk and a game of Guess it.
     pub fn progress(&self) -> EllaResult<LearnerProgress> {
         let connection = self.connection()?;
         let mut day_statement = connection.prepare(
             "WITH answers AS (
-               SELECT session_id, created_at, spoken_ms FROM messages WHERE speaker = 'learner'
+               SELECT session_id, created_at, spoken_ms FROM messages WHERE speaker = 'learner' AND button = 0
              ),
              answer_days AS (
                SELECT date(created_at, 'localtime') AS day, COUNT(*) AS answers,
@@ -789,7 +796,7 @@ impl Database {
                SELECT day, COUNT(*) AS talks FROM (
                  SELECT date(MIN(julianday(created_at)), 'localtime') AS day
                  FROM answers
-                 WHERE session_id NOT IN (SELECT id FROM sessions WHERE kind IN ('word', 'news'))
+                 WHERE session_id NOT IN (SELECT id FROM sessions WHERE kind IN ('word', 'news', 'guess'))
                  GROUP BY session_id
                ) GROUP BY day
              )
@@ -811,7 +818,7 @@ impl Database {
 
         let (answers, spoken_answers, spoken_ms) = connection.query_row(
             "SELECT COUNT(*), COUNT(spoken_ms), COALESCE(SUM(spoken_ms), 0)
-             FROM messages WHERE speaker = 'learner'",
+             FROM messages WHERE speaker = 'learner' AND button = 0",
             [],
             |row| Ok((row.get::<_, u32>(0)?, row.get::<_, u32>(1)?, row.get::<_, i64>(2)?)),
         )?;
@@ -852,7 +859,7 @@ impl Database {
                         AS ended_at,
                       l.current, l.agreed
                FROM sessions s LEFT JOIN ledger_state l ON l.session_id = s.id
-               WHERE s.status = 'complete' AND COALESCE(s.kind, '') NOT IN ('word', 'news')
+               WHERE s.status = 'complete' AND COALESCE(s.kind, '') NOT IN ('word', 'news', 'guess')
                  AND EXISTS (
                    SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner'
                  )
@@ -1339,6 +1346,79 @@ impl Database {
             .collect())
     }
 
+    /// A Guess it talk, its opening line and where it is (`guess_talk`), at
+    /// `level_code`. Like a word talk, it aims at no skill.
+    pub fn create_guess_session(
+        &self,
+        session: &Session,
+        opening: &Message,
+        level_code: &str,
+        guess_talk: &str,
+    ) -> EllaResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        transaction.execute(
+            "INSERT INTO sessions(id, topic_id, topic_label, status, started_at, kind, level_code, guess_talk)
+             VALUES(?1, ?2, ?3, 'active', ?4, 'guess', ?5, ?6)",
+            params![session.id, session.topic_id, session.topic_label, session.started_at, level_code, guess_talk],
+        )?;
+        insert_message(&transaction, &session.id, opening)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// One exchange of a Guess it talk, and where the talk is after it,
+    /// together; a button's move has Ella's line alone (`learner` `None`).
+    pub fn persist_guess_turn(
+        &self,
+        session_id: &str,
+        learner: Option<&Message>,
+        ella: &Message,
+        spoken_ms: Option<u64>,
+        guess_talk: &str,
+    ) -> EllaResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        if let Some(learner) = learner {
+            insert_message(&transaction, session_id, learner)?;
+            if let Some(spoken_ms) = spoken_ms {
+                transaction.execute(
+                    "UPDATE messages SET spoken_ms = ?2 WHERE id = ?1",
+                    params![learner.id, spoken_ms as i64],
+                )?;
+            }
+        }
+        insert_message(&transaction, session_id, ella)?;
+        transaction.execute(
+            "UPDATE sessions SET guess_talk = ?2 WHERE id = ?1",
+            params![session_id, guess_talk],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Marks the learner turn `message_id` as a button's, not their words.
+    pub fn mark_button_turn(&self, message_id: &str) -> EllaResult<()> {
+        self.connection()?.execute("UPDATE messages SET button = 1 WHERE id = ?1", params![message_id])?;
+        Ok(())
+    }
+
+    /// The learner turns in `session_id` that were buttons' (`mark_button_turn`).
+    pub fn button_turns(&self, session_id: &str) -> EllaResult<std::collections::HashSet<String>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare("SELECT id FROM messages WHERE session_id = ?1 AND button = 1")?;
+        let ids = statement.query_map(params![session_id], |row| row.get::<_, String>(0))?;
+        Ok(ids.collect::<Result<_, _>>()?)
+    }
+
+    /// How many Guess it talks the learner has had, which picks the general
+    /// scene a new one plays.
+    pub fn guess_talks(&self) -> EllaResult<u32> {
+        Ok(self
+            .connection()?
+            .query_row("SELECT COUNT(*) FROM sessions WHERE kind = 'guess'", [], |row| row.get(0))?)
+    }
+
     /// Whether the learner has talked about the news on `today`: a news talk
     /// begun that day that they spoke in.
     pub fn news_played_on(&self, today: &str) -> EllaResult<bool> {
@@ -1498,8 +1578,9 @@ impl Database {
     /// `limit`: those never sent, and those whose assessment changed since
     /// they were. Only talks finished since this laptop first had review
     /// sending (`talk_reviews_since`): nothing from before leaves it. A word
-    /// or news talk nobody answered in, closed on a later day
-    /// (`finish_own_talks_before`), has nothing to review and is never sent.
+    /// or news talk, or a game of Guess it, nobody answered in, closed on a
+    /// later day (`finish_own_talks_before`) or ended at once, has nothing to
+    /// review and is never sent.
     pub fn talks_to_review(&self, limit: u32) -> EllaResult<Vec<String>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
@@ -1511,7 +1592,7 @@ impl Database {
                 AND s.completed_at >= since.since
                 AND (sent.session_id IS NULL OR sent.assessment IS NOT s.assessment)
                 AND (
-                  COALESCE(s.kind, '') NOT IN ('word', 'news')
+                  COALESCE(s.kind, '') NOT IN ('word', 'news', 'guess')
                   OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner')
                 )
               ORDER BY s.completed_at
@@ -1533,7 +1614,7 @@ impl Database {
         Ok(())
     }
 
-    /// Closes every word or news talk still open that began before `today`,
+    /// Closes every word or news talk, or game of Guess it, still open that began before `today`,
     /// as of its last line, and says how many it closed. One closed this way
     /// ended when it was last spoken in: a talk from before talk reviews
     /// began is never sent for one. A talk nobody answered in, a card opened
@@ -1546,7 +1627,7 @@ impl Database {
                SELECT m.created_at FROM messages m WHERE m.session_id = sessions.id
                ORDER BY julianday(m.created_at) DESC, m.rowid DESC LIMIT 1
              ), started_at)
-             WHERE kind IN ('word', 'news') AND status = 'active' AND date(started_at, 'localtime') < ?1",
+             WHERE kind IN ('word', 'news', 'guess') AND status = 'active' AND date(started_at, 'localtime') < ?1",
             params![today],
         )?)
     }
@@ -2024,6 +2105,20 @@ fn add_words(connection: &Connection) -> EllaResult<()> {
 fn add_news(connection: &Connection) -> EllaResult<()> {
     if !has_column(connection, "sessions", "news_talk")? {
         connection.execute("ALTER TABLE sessions ADD COLUMN news_talk TEXT", [])?;
+    }
+    Ok(())
+}
+
+/// Where each Guess it talk is (`guess::GuessTalk`, as JSON). Added the way
+/// `news_talk` was. Only a Guess it talk (`kind = 'guess'`) has one.
+fn add_guess(connection: &Connection) -> EllaResult<()> {
+    if !has_column(connection, "sessions", "guess_talk")? {
+        connection.execute("ALTER TABLE sessions ADD COLUMN guess_talk TEXT", [])?;
+    }
+    // A learner turn the window sent for a button (Guess it's Yes and No, and
+    // the thing written), which is no English of theirs.
+    if !has_column(connection, "messages", "button")? {
+        connection.execute("ALTER TABLE messages ADD COLUMN button INTEGER NOT NULL DEFAULT 0", [])?;
     }
     Ok(())
 }
@@ -3231,6 +3326,7 @@ mod tests {
             messages: Vec::new(),
             word: None,
             news: None,
+            guess: None,
         };
         database
             .create_session(&session, &message(Speaker::Ella, 0, at), None, None, None, &LessonMark::default())
@@ -3983,6 +4079,7 @@ mod tests {
                 name: "Sri Lanka".into(),
                 stats: IslandStats { talks: 2, lessons: 4, words: 10, minutes: 1 },
                 lap: None,
+                unlocks: Some("guess".into()),
             },
             island: 0,
             laps: 0,
@@ -4245,6 +4342,7 @@ mod tests {
             messages: Vec::new(),
             word: None,
             news: None,
+            guess: None,
         };
         let praised = LessonMark {
             ready: true,

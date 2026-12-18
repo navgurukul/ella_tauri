@@ -148,6 +148,9 @@ pub struct Session {
     /// On a News talk, the story its card shows; left out of every other talk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub news: Option<NewsShown>,
+    /// On a Guess it talk, where its game stands; left out of every other talk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guess: Option<crate::guess::GuessShown>,
 }
 
 /// A day's story, as Home's news card and a News talk's card show it
@@ -271,6 +274,10 @@ pub struct AppSnapshot {
     /// today, below A2, and when signed out.
     #[serde(default)]
     pub news: Option<NewsShown>,
+    /// Whether Home offers Guess it: once Sri Lanka, the island whose game it
+    /// is, is crossed, with the map on. False when signed out.
+    #[serde(default)]
+    pub guess: bool,
     /// How far the learner is through their level's words, for Home's Word
     /// builder card and My words (`crate::word_cards`). `None` when signed out.
     #[serde(default)]
@@ -651,6 +658,20 @@ pub struct TurnResult {
     /// the row of today's words as it now stands. Left out of every other talk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub word: Option<WordShown>,
+    /// On a Guess it talk, where its game stands after this turn. Left out of
+    /// every other talk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guess: Option<crate::guess::GuessShown>,
+}
+
+/// A Guess it talk moved on by a button ("I've got one", "Now you guess",
+/// "Play again"): Ella's line as it moves, where the game stands, and her
+/// line said.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct GuessMoved {
+    pub ella_message: Message,
+    pub guess: crate::guess::GuessShown,
+    pub spoken: SpokenLine,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -685,6 +706,11 @@ pub struct SessionSummary {
     /// three talks, and when it made nothing new.
     #[serde(default)]
     pub new_words: Option<crate::vocab::TalkWords>,
+    /// On a Guess it talk, its card: the last game in a line, and the
+    /// describing words the learner said aloud (`guess::recap_of`); left out
+    /// of every other talk, and of one in which no game ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guess: Option<crate::guess::GuessCard>,
     /// One of Ella's own talks, Word builder or News talk: never scored, so
     /// the recap keeps no place for skills grown while its notes come.
     #[serde(default)]

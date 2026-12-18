@@ -231,6 +231,46 @@ button { font-family: inherit; }
 .btn--replay svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
 .btn--compact { height: 40px; padding: 0 22px; font-size: 14px; }
+
+/* "Hear it again" and, for a beginner in Guess it, the starters beside it in
+   one row. With no starters the row is no box, and the button stands alone. */
+.talk-hints { display: contents; }
+.talk-hints.has-starters { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
+
+/* A beginner's starters in Guess it (Mobile's hint chips): white, with a blue
+   disc to hear each, and a blue wash while Ella says it. */
+.guess-starters { display: contents; }
+.guess-starter {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 14px 0 6px;
+  border-radius: 20px;
+  border: 1.5px solid var(--ink-10);
+  background: var(--white);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.guess-starter:not(:disabled):hover { border-color: #5B7DEF; }
+.guess-starter.is-saying { background: #E4ECFB; border-color: #5B7DEF; }
+.guess-starter:disabled { cursor: not-allowed; opacity: 0.55; }
+.guess-starter:focus-visible { outline: 3px solid var(--violet); outline-offset: 3px; }
+.guess-starter__disc {
+  display: inline-grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #5B7DEF;
+  color: var(--white);
+}
+.guess-starter__disc svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.guess-starter__disc .guess-starter__cone { fill: currentColor; }
+.guess-starter__disc .wave { gap: 2px; height: 14px; }
+.guess-starter__disc .wave > span { width: 3px; background: var(--white); }
+.guess-starter__line { font-size: 17px; font-weight: 700; }
 .btn--block { width: 100%; }
 
 .link-button {
@@ -1163,7 +1203,8 @@ button { font-family: inherit; }
   margin-top: 12px;
 }
 .daily-row > .daily-word,
-.daily-row > .daily-news { flex: 1 1 0; min-width: 0; margin-top: 0; }
+.daily-row > .daily-news,
+.daily-row > .daily-guess { flex: 1 1 0; min-width: 0; margin-top: 0; }
 .news-label {
   margin: 0;
   font-family: var(--mono);
@@ -4881,6 +4922,8 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
 .island-goal--pictured small { font-size: 13px; line-height: 18px; font-weight: 500; color: rgba(38, 38, 38, 0.75); }
 .goal-tile { position: relative; flex: none; display: block; width: var(--goal-tile); height: var(--goal-tile); border-radius: calc(20px * var(--goal-unit)); }
 .goal-tile__crop { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+/* The island's game while it waits for the rest: a locked card's faded grey picture. */
+.goal-tile.is-locked .goal-tile__picture { filter: grayscale(1); opacity: 0.4; }
 .goal-tile__picture { position: absolute; right: calc(-8px * var(--goal-unit)); bottom: calc(-4px * var(--goal-unit)); width: 128px; height: 96px; transform: scale(calc(0.56 * var(--goal-unit))); transform-origin: bottom right; }
 .goal-tick { position: absolute; top: -5px; right: -5px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: solid #FFFFFF; background: #68B506; }
 .goal-art { position: relative; display: block; width: 128px; height: 96px; }
@@ -5052,4 +5095,248 @@ button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, 
 @media (max-width: 1340px) {
   .recap-band__moves { flex-direction: column; align-items: flex-start; gap: 8px; }
   .recap-band__text:has(.recap-moved + .island-crossed) .recap-band__hero { font-size: 48px; }
+}
+
+/* ------------------------------------------------------------ Guess it -- */
+/* As on Ella Mobile (`guess_area.dart`): its labels in a deep indigo, Ella's
+   eyes shut on a lilac pill in her game, and twelve dots for the questions. */
+.guess-role { background: #e8e7fd; color: #3b32b8; margin-left: 8px; }
+
+.guess-label {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #3b32b8;
+}
+
+.guess-write { display: flex; justify-content: center; margin: 6px 0 18px; }
+.guess-write__input {
+  width: min(300px, 100%);
+  padding: 4px 0 10px;
+  border: none;
+  border-bottom: 3px solid var(--violet);
+  background: transparent;
+  color: var(--violet);
+  font-family: var(--display);
+  font-size: 30px;
+  font-weight: 700;
+  text-align: center;
+  outline: none;
+}
+.guess-write__input::placeholder { color: rgba(38, 38, 38, 0.3); }
+
+.guess-card,
+.guess-end {
+  width: min(420px, 100%);
+  margin: 0 auto 14px;
+  border-radius: 22px;
+  background: var(--white);
+  box-shadow: 0 10px 26px rgba(38, 38, 38, 0.1);
+  text-align: left;
+}
+.guess-card { padding: 16px 18px; }
+.guess-card__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.guess-unseen {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px 4px 9px;
+  border-radius: var(--r-pill);
+  background: var(--lilac);
+  color: var(--violet-deep);
+  font-size: 12px;
+  font-weight: 700;
+}
+.guess-eyes { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.guess-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: #e8e7fd;
+  color: #5146d9;
+  font-family: var(--display);
+  font-size: 18px;
+  font-weight: 800;
+}
+.guess-card__thing {
+  margin: 4px 0 0;
+  overflow: hidden;
+  font-size: 26px;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.guess-card__rule { height: 1.5px; margin: 13px 0 12px; border: 0; background: rgba(38, 38, 38, 0.08); }
+.guess-card__count { margin: 0 0 10px; color: rgba(38, 38, 38, 0.72); font-size: 13px; font-weight: 700; }
+.guess-dots { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.guess-dot { width: 14px; height: 14px; border-radius: 50%; }
+.guess-dot.is-done { background: #5146d9; }
+.guess-dot.is-now { box-shadow: inset 0 0 0 3px #5146d9; animation: guess-breathe 1.6s ease-in-out infinite; }
+.guess-dot.is-later { transform: scale(0.6); background: rgba(38, 38, 38, 0.14); }
+@keyframes guess-breathe {
+  50% { transform: scale(1.18); }
+}
+
+.guess-end {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 22px;
+  margin-bottom: 0;
+  padding: 28px 22px 16px;
+  border-radius: 28px;
+  text-align: center;
+  animation: guess-pop 0.45s ease-out both;
+}
+.guess-end__pill {
+  position: absolute;
+  top: -18px;
+  padding: 8px 18px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  color: var(--white);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.guess-end__word { margin: 6px 0 0; font-size: 40px; line-height: 1; overflow-wrap: anywhere; }
+.guess-end__line { margin: 12px 0 0; color: rgba(38, 38, 38, 0.78); font-size: 16px; font-weight: 500; line-height: 1.4; }
+.guess-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 9px 14px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+.guess-note.is-fit { background: #e7f4d6; color: #2f5a00; }
+.guess-note.is-nofit { background: #fff1c9; color: #6b4a00; }
+.guess-note.is-unjudged { background: var(--ink-10); color: var(--ink-62); }
+.guess-note__mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--white);
+  font-size: 12px;
+  font-weight: 800;
+}
+.guess-note.is-fit .guess-note__mark { background: #3f7a00; }
+.guess-note.is-nofit .guess-note__mark { background: #f5a300; }
+.guess-end .guess-card__rule { align-self: stretch; margin: 12px 0 10px; }
+.guess-score { display: flex; align-self: stretch; }
+.guess-score__side { flex: 1; display: flex; flex-direction: column; align-items: center; }
+.guess-score__who { color: rgba(38, 38, 38, 0.65); font-size: 12.5px; font-weight: 700; }
+.guess-score__points { font-size: 26px; line-height: 1.1; }
+.guess-score__side.is-ella .guess-score__points { color: var(--violet-deep); }
+@keyframes guess-pop {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.guess-controls { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 320px; }
+.guess-controls--row { flex-direction: row; gap: 10px; }
+.guess-button {
+  height: 58px;
+  padding: 0 34px;
+  border: none;
+  border-radius: 29px;
+  background: var(--ink);
+  color: var(--white);
+  font-family: var(--body);
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 12px 28px rgba(38, 38, 38, 0.3);
+}
+.guess-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.guess-button:not(:disabled):active { transform: scale(0.97); }
+.guess-controls--row .guess-button--yes { flex: 3; }
+.guess-button--no { flex: 2; background: var(--white); color: var(--ink); }
+.guess-caption { color: var(--white); font-size: 13px; font-weight: 600; text-shadow: 0 1px 6px rgba(38, 38, 38, 0.35); }
+.guess-controls .link-button { color: var(--white); }
+
+@media (prefers-reduced-motion: reduce) {
+  .guess-dot.is-now, .guess-end { animation: none; }
+}
+
+/* Home's Guess it card: its indigo wash, a "?" tile at its end. */
+.daily-guess {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 68px;
+  padding: 12px 22px;
+  border: none;
+  border-radius: var(--r-tile);
+  background: #e8e7fd;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.18s ease;
+}
+.daily-guess:not(:disabled):hover { transform: translateY(-3px); }
+.daily-guess:disabled { cursor: not-allowed; opacity: 0.7; }
+.daily-guess:focus-visible { outline: 3px solid var(--violet); outline-offset: 3px; }
+.daily-guess__text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.daily-guess__title { overflow: hidden; font-size: 20px; line-height: 1.1; white-space: nowrap; text-overflow: ellipsis; }
+.daily-guess__mark { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--white); font-size: 26px; }
+.talk-copy.is-guess-play { gap: 12px; }
+.talk-copy.is-guess-end { gap: 10px; }
+
+/* Guess it's tile on the recap (Mobile's `GuessRecapCard`): its indigo
+   wash, the game in a line, and the words the learner used on white. */
+.recap-tile--guess { align-items: flex-start; justify-content: flex-start; padding-top: 34px; background: #e8e7fd; text-align: left; }
+.recap-guess__headline { margin: 8px 0 0; font-size: 30px; line-height: 1.15; text-wrap: balance; }
+.recap-guess__panel { align-self: stretch; margin-top: 22px; padding: 16px 18px 18px; border-radius: 22px; background: var(--white); }
+.recap-guess__words { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.recap-guess__words li {
+  padding: 5px 14px;
+  border: 1.5px solid rgba(81, 70, 217, 0.18);
+  border-radius: 18px;
+  background: #f1f0fe;
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 700;
+}
+.recap-guess__line { margin: 10px 0 0; color: rgba(38, 38, 38, 0.72); font-size: 13.5px; font-weight: 500; line-height: 1.4; }
+
+/* The game crossing the island put on Home (Mobile's "New in Practice"):
+   its tile beside its name, on white ringed in violet. */
+.recap-tile--unlocked {
+  flex: none !important;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 2.5px solid var(--violet);
+  border-radius: 22px;
+  background: var(--white);
+  box-shadow: 0 6px 0 rgba(126, 60, 190, 0.18);
+  text-align: left;
+  animation: recap-unlocked 0.5s ease both;
+}
+.recap-unlocked__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* Alone in its column: as tall as the other tiles, centred. */
+.recap-tile--unlocked.is-alone { flex: 1 !important; flex-direction: column; justify-content: center; gap: 16px; padding: 24px 22px; text-align: center; }
+.recap-tile--unlocked.is-alone .recap-unlocked__text { align-items: center; gap: 4px; }
+.recap-tile--unlocked.is-alone .recap-badge__name { font-size: 26px; }
+.recap-tile--unlocked .recap-badge__name { margin: 0; }
+@keyframes recap-unlocked {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recap-tile--unlocked { animation: none; }
 }

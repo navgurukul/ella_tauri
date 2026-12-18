@@ -8,7 +8,7 @@ use crate::{
     application::AppService,
     desktop_settings::{DesktopSettings, DesktopSettingsStore},
     domain::{
-        AppSnapshot, Assessment, Learner, LevelView, Session, SessionSummary, SpokenLine,
+        AppSnapshot, Assessment, GuessMoved, Learner, LevelView, Session, SessionSummary, SpokenLine,
         TurnResult,
     },
     error::EllaResult,
@@ -252,6 +252,25 @@ pub async fn start_news(state: State<'_, AppState>) -> Result<Session, String> {
     off_main_thread(move || service.start_news()).await
 }
 
+/// Guess it: a guessing game with Ella.
+#[tauri::command]
+pub async fn start_guess(state: State<'_, AppState>) -> Result<Session, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.start_guess()).await
+}
+
+/// A Guess it talk moved on by a button: "I've got one", "Now you guess" or
+/// "Play again". `after` is the step the window last had.
+#[tauri::command]
+pub async fn guess_next(
+    state: State<'_, AppState>,
+    session_id: String,
+    after: u32,
+) -> Result<GuessMoved, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.guess_next(&session_id, after)).await
+}
+
 /// The placement chat: onboarding's first talk, or the one the level map
 /// offers a learner who never had it.
 #[tauri::command]
@@ -299,6 +318,17 @@ pub async fn speak_fix(
     off_main_thread(move || service.speak_fix(&session_id, index.unwrap_or(0))).await
 }
 
+/// A beginner's starter in a Guess it game, said by Ella, by its place.
+#[tauri::command]
+pub async fn speak_guess_starter(
+    state: State<'_, AppState>,
+    session_id: String,
+    index: usize,
+) -> Result<SpokenLine, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.speak_guess_starter(&session_id, index)).await
+}
+
 /// Today's word, said by Ella: the speaker on a word talk's card.
 #[tauri::command]
 pub async fn speak_word(
@@ -323,8 +353,14 @@ pub async fn send_text_turn(
     state: State<'_, AppState>,
     session_id: String,
     text: String,
+    button: Option<bool>,
 ) -> Result<TurnResult, String> {
     let service = state.0.clone();
+    // A button's turn (Guess it's Yes and No, and the thing written) is
+    // marked so: it is no English of the learner's.
+    if button == Some(true) {
+        return off_main_thread(move || service.send_button_turn(&session_id, &text)).await;
+    }
     off_main_thread(move || service.send_text_turn(&session_id, &text)).await
 }
 

@@ -150,10 +150,53 @@ export interface Session {
   word?: WordShown | null;
   /** On a News talk, the story its card shows; absent otherwise. */
   news?: NewsShown | null;
+  /** On a Guess it talk, where its game stands; absent otherwise. */
+  guess?: GuessShown | null;
 }
 
 /** A day's story, as Home's news card and a News talk's card show it
  * (`news.rs`). */
+/** Who guesses in a game of Guess it: Ella the learner's thing, or the learner hers. */
+export type GuessGame = "ella" | "you";
+/** Where a game of Guess it stands. */
+export type GuessPhase = "write" | "ask" | "guess" | "reveal" | "end";
+/** How a game of Guess it ended. */
+export type GuessEnding = "got" | "stumped" | "nofit" | "found" | "told";
+
+/** A Guess it talk as the window is shown it (`guess.rs`, `GuessShown`):
+ * never Ella's thing before her game ends. */
+export interface GuessShown {
+  game: GuessGame;
+  phase: GuessPhase;
+  scene: string;
+  /** The scene is Sri Lanka's, the island whose game Guess it is. */
+  island: boolean;
+  /** The moves on a button so far, which `guess_next` is sent. */
+  step: number;
+  /** Questions used in this game. */
+  asked: number;
+  max: number;
+  /** Ella's guess, while the learner says yes or no to it. */
+  guess: string | null;
+  /** At a game's end: the thing, how it ended, whether the written thing fit, and the note on it. */
+  word: string | null;
+  result: GuessEnding | null;
+  fit: boolean | null;
+  note: string;
+  score: { you: number; ella: number };
+  /** At a game's end, whose game comes next. */
+  next: GuessGame | null;
+  /** Words a beginner may start with while someone asks; absent for others. */
+  starters?: string[];
+}
+
+/** A Guess it talk moved on by a button: Ella's line, the game, and her line said. */
+export interface GuessMoved {
+  ella_message: Message;
+  guess: GuessShown;
+  spoken: SpokenLine;
+}
+
 export interface NewsShown {
   /** "Pune opens a new metro line". */
   headline: string;
@@ -292,6 +335,9 @@ export interface AppSnapshot {
    * had one from the proxy, once the learner has talked about the news
    * today, below A2, and when signed out. */
   news?: NewsShown | null;
+  /** Whether Home offers Guess it: once Sri Lanka, the island whose game it
+   * is, is crossed, with the map on. */
+  guess?: boolean;
   /** How far the learner is through their level's words, for Home's Word
    * builder card and My words. Null when signed out. */
   word_builder?: WordBuilder | null;
@@ -359,6 +405,8 @@ export interface IslandCrossing extends IslandStats {
   name: string;
   /** On Andaman, the lap just finished. */
   lap?: number;
+  /** The game crossing it put on Home, by its kind: `guess` after Sri Lanka. */
+  unlocks?: string;
 }
 
 /** A learner's words, as My words and Profile's card show them (`vocab.rs`). */
@@ -655,6 +703,8 @@ export interface TurnResult {
   /** On a word talk, the card after this turn: the word revised next, and
    * the row of today's words as it now stands. Absent on any other talk. */
   word?: WordShown | null;
+  /** On a Guess it talk, where its game stands after this turn. */
+  guess?: GuessShown | null;
   /** When each word of the whole reply is spoken, from the start of `audio`. */
   speech_words: WordSpan[];
   /** Every token of the whole reply, from the start of `audio`. */
@@ -709,6 +759,24 @@ export interface SessionSummary {
    * the recap's "New words" tile. Null before three talks, and when it made
    * nothing new. */
   new_words?: TalkWords | null;
+  /** On a Guess it talk in which a game ended, its card (`guess::GuessCard`). */
+  guess?: GuessCard | null;
+}
+
+/** A finished game of Guess it, kept for the recap (`guess::Played`). */
+export interface GuessPlayed {
+  game: GuessGame;
+  result: GuessEnding;
+  word: string | null;
+  asked: number;
+}
+
+/** Guess it's recap card: the talk's last game in a line, and the
+ * describing words the learner said aloud in it. */
+export interface GuessCard {
+  headline: string;
+  games: GuessPlayed[];
+  words: string[];
 }
 
 /** How a ledger chore ended, for the recap's role-play band. */
@@ -778,6 +846,9 @@ export interface EllaBridge {
    * Its last answer closes the session, as a conversation's last turn does. */
   startWord(): Promise<Session>;
   startNews(): Promise<Session>;
+  startGuess(): Promise<Session>;
+  /** Moves a Guess it talk on a button, from the step the window has. */
+  guessNext(sessionId: string, after: number): Promise<GuessMoved>;
   /** The placement chat: a friendly first talk that ends once Ella has heard
    * enough to read a level, between five answers and twelve. Its last turn
    * closes the session, as a conversation's last turn does. */
@@ -812,8 +883,12 @@ export interface EllaBridge {
   /** Today's word said by Ella, for the speaker on a word talk's card.
    * Tauri bridge only; in the browser it falls back to system speech. */
   speakWord?(sessionId: string): Promise<SpokenLine>;
+  /** One of the game's starters, by its place among them, said by Ella. */
+  speakGuessStarter?(sessionId: string, index: number): Promise<SpokenLine>;
   getSession(sessionId: string): Promise<Session>;
-  sendTextTurn(sessionId: string, text: string): Promise<TurnResult>;
+  /** `button`: the turn is a button's (Guess it's Yes and No, or the thing
+   * written), not the learner's own words, and its notes leave it out. */
+  sendTextTurn(sessionId: string, text: string, button?: boolean): Promise<TurnResult>;
   sendVoiceTurn(input: VoiceTurnInput): Promise<TurnResult>;
   /** Sentence audio arriving mid-turn. Resolves to an unsubscribe function.
    * Only the Tauri bridge streams; in the browser a turn speaks when it ends. */

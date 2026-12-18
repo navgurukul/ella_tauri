@@ -62,6 +62,13 @@ Deno.test("readTalk: a News talk is kept as one", () => {
   );
 });
 
+Deno.test("readTalk: a Guess it talk is kept as one", () => {
+  assertEquals(
+    readTalk({ ...TALK, kind: "guess", topic_id: "guess-it", topic_label: "Guess it" }).kind,
+    "guess",
+  );
+});
+
 Deno.test("readTalk: what it will not keep, it says", () => {
   const refused = (change: Record<string, unknown>) =>
     assertThrows(() => readTalk({ ...TALK, ...change }), ApiError);

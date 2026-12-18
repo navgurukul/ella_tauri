@@ -5,6 +5,7 @@ pub use ella_prompts::curriculum;
 mod desktop_settings;
 pub mod domain;
 pub mod error;
+pub mod guess;
 pub mod infrastructure;
 mod install;
 pub mod islands;
@@ -238,6 +239,9 @@ pub fn run() {
             ipc::start_lesson,
             ipc::start_word,
             ipc::start_news,
+            ipc::start_guess,
+            ipc::guess_next,
+            ipc::speak_guess_starter,
             ipc::start_placement,
             ipc::start_chore,
             ipc::speak_opening,

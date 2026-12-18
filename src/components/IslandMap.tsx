@@ -45,15 +45,47 @@ export function goalLabel(kind: string): string {
       return "Word builder";
     case "news":
       return "News talk";
+    case "guess":
+      return "Guess it";
     default:
       return kind;
   }
 }
 
+/** The island's own game, its last goal: Guess it on Sri Lanka. `undefined`
+ * on an island with none. */
+export function gameOf(path: PathView): GoalView | undefined {
+  return path.goals.find((goal) => goal.kind === "guess");
+}
+
+/** The game is all that is left (Mobile's `gameOpen`): the path walked and
+ * every other goal met. Only then is it played, and its talk crosses. */
+export function gameOpen(path: PathView): boolean {
+  const game = gameOf(path);
+  return (
+    game !== undefined &&
+    game.have < game.need &&
+    !path.done &&
+    path.walked >= stopsOf(path) &&
+    path.goals.every((goal) => goal.kind === game.kind || goal.have >= goal.need)
+  );
+}
+
+/** Whether `goal` is the island's game, still waiting for everything else:
+ * it comes last, and is drawn grey until then. */
+export function waits(path: PathView, goal: GoalView): boolean {
+  return goal.kind === gameOf(path)?.kind && goal.have < goal.need && !gameOpen(path);
+}
+
+function stopsOf(path: PathView): number {
+  return path.islands[path.island]?.stops ?? 0;
+}
+
 /** How a goal is moved, under its name, when there is something to say.
  *  As Mobile's goals sheet, Word builder's says nothing once the goal is met,
  *  nor while today's word is still to play (`wordToday`): its button is there. */
-function goalHint(goal: GoalView, lap: number | undefined, wordToday: boolean): string | undefined {
+function goalHint(goal: GoalView, lap: number | undefined, wordToday: boolean, locked = false): string | undefined {
+  if (goal.kind === "guess") return locked ? "Unlocks when the rest is done." : "Play one guessing game with Ella.";
   if (goal.kind === "words") {
     return lap !== undefined && lap > 1
       ? "Make new words yours on this lap by saying them in two talks."
@@ -141,6 +173,7 @@ export function IslandMapScreen({
   wordToday,
   onNews,
   newsToday,
+  onGuess = () => {},
   avatar = DEFAULT_AVATAR,
   arrival = null,
   onArrived,
@@ -157,6 +190,8 @@ export function IslandMapScreen({
   /** News talk, while Home offers today's story. */
   onNews: () => void;
   newsToday: boolean;
+  /** Guess it, Sri Lanka's game, once it is all that is left to cross it. */
+  onGuess?: () => void;
   /** The learner's avatar, in their button on their stop. */
   avatar?: Avatar;
   /** An island crossed that the map has not yet shown the learner moving
@@ -195,6 +230,9 @@ export function IslandMapScreen({
   // As Mobile's goals sheet: a goal that counts the day's talks leads
   // straight to that talk while Home still offers it.
   const owed = (kind: string) => !goalsMet && path.goals.some((goal) => goal.kind === kind && goal.have < goal.need);
+  // Once the island's game is all that is left, the map's buttons play it.
+  const playGame = gameOpen(path);
+  const go = playGame ? onGuess : path.ready ? onLesson : onTalk;
   return (
     <div className="screen screen--scroll screen--islands" data-screen="islands">
       <header className="islands-head">
@@ -214,7 +252,7 @@ export function IslandMapScreen({
 
       <div className="islands-grid">
         {playing && stage !== null ? (
-          <CrossingStage crossing={playing} path={path} avatar={avatar} busy={busy} onGo={path.ready ? onLesson : onTalk} />
+          <CrossingStage crossing={playing} path={path} avatar={avatar} busy={busy} onGo={go} />
         ) : (
           <IslandDrawing
             path={path}
@@ -222,7 +260,7 @@ export function IslandMapScreen({
             stops={stops}
             avatar={avatar}
             busy={busy}
-            onGo={path.ready ? onLesson : onTalk}
+            onGo={go}
           />
         )}
 
@@ -232,17 +270,19 @@ export function IslandMapScreen({
             <p className="island-panel__note">Each stop: two talks, then a lesson with Ella.</p>
             <ul className="island-goals">
               {path.goals.map((goal) => (
-                <GoalRow key={goal.kind} goal={goal} hint={goalHint(goal, path.lap, wordToday)} pictured />
+                <GoalRow
+                  key={goal.kind}
+                  goal={goal}
+                  hint={goalHint(goal, path.lap, wordToday, waits(path, goal))}
+                  locked={waits(path, goal)}
+                  pictured
+                />
               ))}
             </ul>
             {!path.done && (
               <div className="island-panel__actions">
-                <button
-                  className="btn btn--violet btn--talk"
-                  disabled={busy}
-                  onClick={path.ready ? onLesson : onTalk}
-                >
-                  {path.ready ? "Start the lesson" : "Start talking"}
+                <button className="btn btn--violet btn--talk" disabled={busy} onClick={go}>
+                  {playGame ? "Play Guess it" : path.ready ? "Start the lesson" : "Start talking"}
                 </button>
                 {/* Word builder moves a News talk goal too, offline or on. */}
                 {wordToday && (owed("word") || owed("news")) && (
@@ -336,7 +376,7 @@ function IslandDrawing({
         {points.map((at, k) => {
           const state = states[k];
           if (state === "ahead" || state === "cleared") return null;
-          const { tag, label } = goLabel(state as MyStopState, path.talks_left, path.ready);
+          const { tag, label } = goLabel(state as MyStopState, path.talks_left, path.ready, gameOpen(path));
           return (
             <IslandGoStop
               key={k}
@@ -412,13 +452,23 @@ export function litTo(path: PathView, seats: number[], length: number, stops: nu
 /** One goal: on Home, its name, count and bar; on the map's panel, as a
  * row of Mobile's goals sheet, with its picture first, "4 of 10", and the
  * bar in the goal's own colour. */
-function GoalRow({ goal, hint, pictured = false }: { goal: GoalView; hint?: string; pictured?: boolean }) {
+function GoalRow({
+  goal,
+  hint,
+  locked = false,
+  pictured = false,
+}: {
+  goal: GoalView;
+  hint?: string;
+  locked?: boolean;
+  pictured?: boolean;
+}) {
   const done = goal.have >= goal.need;
   const share = goal.need > 0 ? Math.min(1, goal.have / goal.need) : 1;
   if (pictured) {
     return (
       <li className={`island-goal island-goal--pictured ${done ? "is-done" : ""}`.trim()} data-kind={goal.kind}>
-        <GoalTile kind={goal.kind} met={done} />
+        <GoalTile kind={goal.kind} met={done} locked={locked} />
         <div className="island-goal__body">
           <div className="island-goal__head">
             <span className="island-goal__name">{goalLabel(goal.kind)}</span>

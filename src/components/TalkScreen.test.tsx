@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TalkScreen } from "./TalkScreen";
 import { bridge } from "../lib/bridge";
 import * as speech from "../lib/speech";
-import type { SessionSummary } from "../types";
+import type { GuessShown, Session, SessionSummary, TurnResult } from "../types";
 
 function fakeMic(supported = true): speech.VoiceCapture {
   const capture: speech.VoiceCapture = {
@@ -360,3 +361,276 @@ describe("a window closed to the tray", () => {
   });
 });
 
+
+describe("Guess it on the talk screen", () => {
+  const SHOWN: GuessShown = {
+    game: "ella",
+    phase: "write",
+    scene: "animal",
+    island: false,
+    step: 0,
+    asked: 0,
+    max: 12,
+    guess: null,
+    word: null,
+    result: null,
+    fit: null,
+    note: "",
+    score: { you: 0, ella: 0 },
+    next: null,
+  };
+
+  /** A Guess it talk, its game at `shown`, Ella's last line `line`, kept in
+   * step with what the screen makes of it. */
+  async function openGuess(shown: Partial<GuessShown>, line = "Let's play! Think of an animal and write it down.") {
+    const opened = await bridge.startSession("street-food");
+    const session: Session = {
+      ...opened,
+      topic_id: "guess-it",
+      topic_label: "Guess it",
+      guess: { ...SHOWN, ...shown },
+      messages: [{ ...opened.messages[0], content: line }],
+    };
+    function Harness() {
+      const [now, setNow] = useState(session);
+      return <TalkScreen session={now} onSessionChange={setNow} onComplete={vi.fn()} />;
+    }
+    render(<Harness />);
+    return session;
+  }
+
+  function turn(session: Session, said: string, line: string, guess: Partial<GuessShown>): TurnResult {
+    const message = (speaker: "learner" | "ella", content: string) => ({
+      id: `${speaker}-${content}`,
+      speaker,
+      content,
+      turn: 1,
+      created_at: "2026-12-17T10:00:00Z",
+    });
+    return {
+      learner_message: message("learner", said),
+      ella_message: message("ella", line),
+      suggested_complete: false,
+      streamed_segments: 0,
+      speech_words: [],
+      guess: { ...SHOWN, ...guess },
+    };
+  }
+
+  it("keeps the mic closed while the learner writes, and moves the game on I've got one", async () => {
+    const mic = fakeMic();
+    const said = linesSaid();
+    const guessNext = vi.fn().mockResolvedValue({
+      ella_message: { id: "q1", speaker: "ella", content: "Okay! Does it live in water?", turn: 0, created_at: "now" },
+      guess: { ...SHOWN, phase: "ask", step: 1, asked: 1 },
+      spoken: { audio: null, speech_words: [], streamed_segments: 0 },
+    });
+    vi.spyOn(bridge, "guessNext").mockImplementation(guessNext);
+    const session = await openGuess({});
+    finish(said[0]);
+    expect(mic.start).not.toHaveBeenCalled();
+    expect(screen.getByText("Guessing")).toBeInTheDocument();
+    const ready = screen.getByRole("button", { name: "I've got one" });
+    expect(ready).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Your thing"), { target: { value: "tiger" } });
+    fireEvent.click(ready);
+    await waitFor(() => expect(guessNext).toHaveBeenCalledWith(session.id, 0));
+    // Her first question, said; the card shows the learner's thing to them alone.
+    await waitFor(() => expect(said).toHaveLength(2));
+    expect(said[1].text).toBe("Okay! Does it live in water?");
+    expect(screen.getByTestId("guess-progress")).toHaveTextContent("tiger");
+    expect(screen.getByTestId("guess-progress")).toHaveTextContent("Question 1 of 12");
+    expect(document.querySelector(".talk-copy")).not.toHaveClass("is-guess-end");
+    // While she asks, the stage closes up round the game's card.
+    expect(document.querySelector(".talk-copy")).toHaveClass("is-guess-play");
+    finish(said[1]);
+    // Now an answer is asked for: the mic opens.
+    await waitFor(() => expect(mic.start).toHaveBeenCalledOnce());
+  });
+
+  it("lets a beginner hear the starters Ella's question may be answered with", async () => {
+    const said = linesSaid();
+    const session = await openGuess(
+      { phase: "ask", step: 1, asked: 1, starters: ["Yes, it is.", "No, it isn't."] },
+      "Does it live in water?",
+    );
+    const speak = vi.fn().mockResolvedValue({ audio: null, speech_words: [], streamed_segments: 0 });
+    (bridge as { speakGuessStarter?: unknown }).speakGuessStarter = speak;
+    try {
+      await finish(said[0]);
+      // Beside "Hear it again", in one row.
+      const row = screen.getByRole("button", { name: /hear it again/i }).parentElement!;
+      expect(row).toHaveClass("talk-hints", "has-starters");
+      expect(row).toContainElement(screen.getByRole("group", { name: "You could start with" }));
+      const no = screen.getByRole("button", { name: "Hear “No, it isn't.”" });
+      fireEvent.click(no);
+      await waitFor(() => expect(said).toHaveLength(2));
+      // The backend is asked for it by its place, and says only that.
+      expect(speak).toHaveBeenCalledWith(session.id, 1);
+      expect(said[1].text).toBe("No, it isn't.");
+      expect(no).toHaveClass("is-saying");
+      expect(screen.getByRole("button", { name: "Hear “Yes, it is.”" })).not.toHaveClass("is-saying");
+      await finish(said[1]);
+      expect(no).not.toHaveClass("is-saying");
+    } finally {
+      delete (bridge as { speakGuessStarter?: unknown }).speakGuessStarter;
+    }
+  });
+
+  it("shows no starters to anyone the game offers none", async () => {
+    await openGuess({ phase: "ask", step: 1, asked: 1 }, "Does it live in water?");
+    expect(screen.queryByRole("group", { name: "You could start with" })).not.toBeInTheDocument();
+    expect(document.querySelector(".talk-hints")).not.toHaveClass("has-starters");
+  });
+
+  it("never opens the mic on Space while the game's buttons show", async () => {
+    const mic = fakeMic();
+    const said = linesSaid();
+    await openGuess({ phase: "guess", step: 1, asked: 4, guess: "cat" }, "Is it a cat?");
+    await finish(said[0]);
+    fireEvent.keyDown(window, { code: "Space" });
+    expect(mic.start).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Yes, that's it!" })).toBeInTheDocument();
+  });
+
+  it("answers Ella's guess with Yes and No, never the mic", async () => {
+    const mic = fakeMic();
+    const said = linesSaid();
+    const session = await openGuess({ phase: "guess", step: 1, asked: 4, guess: "cat" }, "Is it a cat?");
+    const send = vi
+      .spyOn(bridge, "sendTextTurn")
+      .mockResolvedValue(turn(session, "Yes, that's it!", "Yes! A cat! I knew it.", { phase: "end", step: 1, asked: 4, result: "got", word: "cat", score: { you: 0, ella: 1 }, next: "you" }));
+    finish(said[0]);
+    expect(mic.start).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, that's it!" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(session.id, "Yes, that's it!", true));
+    // The game's end: her line on its card, and the score.
+    const end = await screen.findByTestId("guess-end");
+    expect(end).toHaveTextContent("Ella got it in 4");
+    expect(end).toHaveTextContent("Yes! A cat! I knew it.");
+    expect(screen.getByLabelText("Score: you 0, Ella 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Now you guess" })).toBeInTheDocument();
+    // The stage closes up round the tall card, but only at a game's end.
+    expect(document.querySelector(".talk-copy")).toHaveClass("is-guess-end");
+    expect(document.querySelector(".talk-copy")).not.toHaveClass("is-guess-play");
+  });
+
+  // On a laptop with no mic too: the game must not wait there for a send
+  // that never comes, with only "End talk" left to press.
+  it.each([
+    ["with a mic", true],
+    ["with no mic", false],
+  ])("sends what was written by itself once Ella has given up, %s", async (_, mic) => {
+    fakeMic(mic);
+    const said = linesSaid();
+    const session = await openGuess({ phase: "write" });
+    finish(said[0]);
+    fireEvent.change(screen.getByLabelText("Your thing"), { target: { value: "tiger" } });
+    // As though "I've got one" had taken the game to her last guess.
+    vi.spyOn(bridge, "guessNext").mockResolvedValue({
+      ella_message: { id: "q12", speaker: "ella", content: "Is it a lion?", turn: 11, created_at: "now" },
+      guess: { ...SHOWN, phase: "guess", step: 1, asked: 12, guess: "lion" },
+      spoken: { audio: null, speech_words: [], streamed_segments: 0 },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "I've got one" }));
+    await waitFor(() => expect(said).toHaveLength(2));
+    finish(said[1]);
+    const send = vi
+      .spyOn(bridge, "sendTextTurn")
+      .mockResolvedValueOnce(turn(session, "No, it isn't.", "I give up! What was it?", { phase: "reveal", step: 1, asked: 12 }))
+      .mockResolvedValueOnce(
+        turn(session, "tiger", "A tiger? I didn't think of that!", {
+          phase: "end",
+          step: 1,
+          asked: 12,
+          result: "stumped",
+          word: "tiger",
+          fit: true,
+          note: "A tiger is an animal. Good pick!",
+          score: { you: 1, ella: 0 },
+        }),
+      );
+    fireEvent.click(screen.getByRole("button", { name: "No" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(session.id, "No, it isn't.", true));
+    // "I give up! What was it?", said; once she has said it, the thing goes.
+    await waitFor(() => expect(said).toHaveLength(3));
+    expect(said[2].text).toBe("I give up! What was it?");
+    expect(send).toHaveBeenCalledTimes(1);
+    finish(said[2]);
+    await waitFor(() => expect(send).toHaveBeenLastCalledWith(session.id, "tiger", true));
+    const end = await screen.findByTestId("guess-end");
+    expect(end).toHaveTextContent("You stumped Ella!");
+    expect(end).toHaveTextContent("A tiger is an animal. Good pick!");
+  });
+
+  // Hidden while she says "I give up!", her line never plays to its end, so
+  // nothing sends the thing by itself: "Show my thing" must be there to press.
+  it("offers Show my thing when the window hid while Ella gave up", async () => {
+    type TrayBridge = {
+      onWindowHidden?: (handler: () => void) => Promise<() => void>;
+      onWindowShown?: (handler: () => void) => Promise<() => void>;
+    };
+    let hide = () => {};
+    Object.assign(bridge as TrayBridge, {
+      onWindowHidden: async (handler: () => void) => {
+        hide = handler;
+        return () => {};
+      },
+      onWindowShown: async () => () => {},
+    });
+    try {
+      fakeMic(true);
+      const said = linesSaid();
+      const session = await openGuess({ phase: "write" });
+      finish(said[0]);
+      fireEvent.change(screen.getByLabelText("Your thing"), { target: { value: "tiger" } });
+      vi.spyOn(bridge, "guessNext").mockResolvedValue({
+        ella_message: { id: "q12", speaker: "ella", content: "Is it a lion?", turn: 11, created_at: "now" },
+        guess: { ...SHOWN, phase: "guess", step: 1, asked: 12, guess: "lion" },
+        spoken: { audio: null, speech_words: [], streamed_segments: 0 },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "I've got one" }));
+      await waitFor(() => expect(said).toHaveLength(2));
+      finish(said[1]);
+      const send = vi
+        .spyOn(bridge, "sendTextTurn")
+        .mockResolvedValueOnce(turn(session, "No, it isn't.", "I give up! What was it?", { phase: "reveal", step: 1, asked: 12 }))
+        .mockResolvedValueOnce(
+          turn(session, "tiger", "A tiger? I didn't think of that!", {
+            phase: "end",
+            step: 1,
+            asked: 12,
+            result: "stumped",
+            word: "tiger",
+            fit: true,
+            score: { you: 1, ella: 0 },
+          }),
+        );
+      fireEvent.click(screen.getByRole("button", { name: "No" }));
+      await waitFor(() => expect(said).toHaveLength(3));
+      // The window hides before her line ends.
+      act(() => hide());
+      await act(async () => new Promise((settled) => setTimeout(settled, 50)));
+      expect(send).toHaveBeenCalledTimes(1);
+      fireEvent.click(await screen.findByRole("button", { name: "Show my thing" }));
+      await waitFor(() => expect(send).toHaveBeenLastCalledWith(session.id, "tiger", true));
+      expect(await screen.findByTestId("guess-end")).toHaveTextContent("You stumped Ella!");
+    } finally {
+      delete (bridge as TrayBridge).onWindowHidden;
+      delete (bridge as TrayBridge).onWindowShown;
+    }
+  });
+
+  it("ends the talk on Done at a game's end", async () => {
+    linesSaid();
+    const onComplete = vi.fn();
+    const opened = await bridge.startSession("street-food");
+    const session: Session = { ...opened, guess: { ...SHOWN, phase: "end", result: "found", word: "mango", next: "ella" } };
+    const complete = vi.spyOn(bridge, "completeSession").mockResolvedValue({ session_id: session.id } as SessionSummary);
+    render(<TalkScreen session={session} onSessionChange={vi.fn()} onComplete={onComplete} />);
+    expect(screen.getByRole("button", { name: "Play again" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(complete).toHaveBeenCalledWith(session.id));
+    expect(onComplete).toHaveBeenCalled();
+  });
+});

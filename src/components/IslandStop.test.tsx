@@ -111,6 +111,9 @@ describe("the learner's stop on the island map, as Mobile's", () => {
     expect(goLabel("current", undefined).tag).toBeNull();
     expect(goLabel("ready", undefined)).toEqual({ tag: "Start the lesson", label: "Start the lesson with Ella" });
     expect(goLabel("waiting", 2)).toEqual({ tag: "Start talking", label: "Start talking" });
+    // Waiting with only the island's game left: it is played from here.
+    expect(goLabel("waiting", 2, false, true)).toEqual({ tag: "Play Guess it", label: "Play Guess it" });
+    expect(goLabel("waiting", undefined, true, true).tag).toBe("Play Guess it");
     // Waiting on the goals with a lesson ready, the stop starts that.
     expect(goLabel("waiting", undefined, true)).toEqual({ tag: "Start the lesson", label: "Start the lesson" });
   });
