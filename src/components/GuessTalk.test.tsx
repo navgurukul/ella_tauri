@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { answeredOf, DailyGuessCard, endPill, GuessProgress, guessButtons, GuessStarters, questionOn } from "./GuessTalk";
+import { answeredOf, DailyGuessCard, endPill, GuessEnd, GuessProgress, guessButtons, GuessStarters, questionOn } from "./GuessTalk";
 import type { GuessShown } from "../types";
 
 const SHOWN: GuessShown = {
@@ -82,5 +82,35 @@ describe("GuessStarters", () => {
   it("can't be heard while Ella is busy", () => {
     render(<GuessStarters starters={["Yes, it is."]} saying={null} disabled onHear={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Hear “Yes, it is.”" })).toBeDisabled();
+  });
+});
+
+describe("GuessEnd's note", () => {
+  const ended = (fit: boolean | null, note: string): GuessShown => ({
+    ...SHOWN,
+    phase: "end",
+    result: fit === false ? "nofit" : "stumped",
+    word: "car",
+    fit,
+    note,
+    score: { you: fit === false ? 0 : 1, ella: 0 },
+  });
+
+  it("says whether the thing fits only when it was judged", () => {
+    const { container, unmount } = render(<GuessEnd shown={ended(true, "A car fits. Good pick!")} line="" />);
+    expect(container.querySelector(".guess-note")).toHaveClass("is-fit");
+    expect(container.querySelector(".guess-note__mark")).toHaveTextContent("✓");
+    unmount();
+    render(<GuessEnd shown={ended(false, "A car isn't a fruit.")} line="" />);
+    expect(document.querySelector(".guess-note")).toHaveClass("is-nofit");
+  });
+
+  it("claims neither, with no mark, when nothing judged it", () => {
+    render(<GuessEnd shown={ended(null, "Ella couldn't check your word this time.")} line="A car? I didn't think of that!" />);
+    const note = document.querySelector(".guess-note");
+    expect(note).toHaveClass("is-unjudged");
+    expect(note).toHaveTextContent("Ella couldn't check your word this time.");
+    expect(document.querySelector(".guess-note__mark")).toBeNull();
+    expect(screen.getByLabelText("Score: you 1, Ella 0")).toBeInTheDocument();
   });
 });

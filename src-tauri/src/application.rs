@@ -3005,10 +3005,10 @@ impl AppService {
         let after = match talk.phase {
             Phase::Reveal => {
                 let word = (!flagged && !guess::forgotten(clean)).then_some(clean);
-                let fit = word.map(|word| {
+                // With no judgement from the model, the end makes no claim.
+                let fit = word.and_then(|word| {
                     ask_cloud(guess_prompt::fit_messages(&talk, word), "guess_fit")
                         .and_then(|value| guess_prompt::read_fit(&value))
-                        .unwrap_or_else(|| guess::scripted_fit(word))
                 });
                 guess::revealed(&talk, word, fit.as_ref(), flagged)
             }

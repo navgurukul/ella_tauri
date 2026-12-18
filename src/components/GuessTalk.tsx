@@ -179,7 +179,8 @@ export function GuessProgress({ shown, written }: { shown: GuessShown; written: 
 export function GuessEnd({ shown, line }: { shown: GuessShown; line: string }) {
   const note = shown.note.trim();
   const noted = note !== "" && (shown.result === "stumped" || shown.result === "nofit");
-  const fits = shown.fit === true;
+  // Judged, the note says whether the thing fits; not judged, it claims neither.
+  const judged = shown.fit === true ? "is-fit" : shown.fit === false ? "is-nofit" : "is-unjudged";
   return (
     <section className="guess-end" data-testid="guess-end">
       <span className="guess-end__pill">{endPill(shown.result, shown.asked)}</span>
@@ -187,10 +188,12 @@ export function GuessEnd({ shown, line }: { shown: GuessShown; line: string }) {
       {shown.word && <p className="display guess-end__word">{shown.word}</p>}
       {line && <p className="guess-end__line">{line}</p>}
       {noted && (
-        <p className={`guess-note ${fits ? "is-fit" : "is-nofit"}`}>
-          <span className="guess-note__mark" aria-hidden="true">
-            {fits ? "✓" : "!"}
-          </span>
+        <p className={`guess-note ${judged}`}>
+          {judged !== "is-unjudged" && (
+            <span className="guess-note__mark" aria-hidden="true">
+              {judged === "is-fit" ? "✓" : "!"}
+            </span>
+          )}
           {note}
         </p>
       )}

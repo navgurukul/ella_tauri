@@ -7,7 +7,8 @@
 //! learner's question in theirs, and judges whether a written thing fits the
 //! game's scene. Each answers in JSON, read here; anything unusable is
 //! `None`, and the talk says its fixed line instead (`guess::scripted_ask`,
-//! `guess::scripted_answer`, `guess::scripted_fit`).
+//! `guess::scripted_answer`), or, for the fit, ends with no claim either way
+//! (`guess::UNJUDGED_NOTE`).
 
 use std::sync::OnceLock;
 

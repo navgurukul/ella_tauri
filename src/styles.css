@@ -5219,6 +5219,7 @@ button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, 
 }
 .guess-note.is-fit { background: #e7f4d6; color: #2f5a00; }
 .guess-note.is-nofit { background: #fff1c9; color: #6b4a00; }
+.guess-note.is-unjudged { background: var(--ink-10); color: var(--ink-62); }
 .guess-note__mark {
   flex: none;
   display: inline-grid;

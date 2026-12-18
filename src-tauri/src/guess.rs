@@ -644,18 +644,30 @@ pub struct Fit {
     pub fits: bool,
 }
 
-/// With no model, a written thing fits.
-pub fn scripted_fit(word: &str) -> Fit {
-    Fit { english: word.into(), fits: true }
-}
+/// The end card's note when nothing judged the written thing: no claim that
+/// it fits the scene, or that it does not.
+pub const UNJUDGED_NOTE: &str = "Ella couldn't check your word this time.";
 
 /// Ella's game as it ends after she ran out: `word` is what the learner
-/// wrote, and `fit` the model's judgement of it; both None when the safety
-/// check would not take it (`screened`) or the window had nothing to send. A
-/// thing that fits the scene wins the learner the game; one that does not
-/// earns no one a point, with a note on why, and so does one not shown.
+/// wrote, and `fit` the model's judgement of it. `word` is None when the
+/// safety check would not take it (`screened`) or the window had nothing to
+/// send; `fit` is None too when the model could not judge it. A thing that
+/// fits the scene wins the learner the game; one that does not earns no one
+/// a point, with a note on why, and so does one not shown. One nothing
+/// judged still wins it, since she ran out, but makes no claim either way.
 pub fn revealed(talk: &GuessTalk, word: Option<&str>, fit: Option<&Fit>, screened: bool) -> GuessTalk {
     let scene = scene_of(&talk.scene);
+    if let (Some(word), None) = (word, fit) {
+        return finish(
+            talk,
+            Ending::Stumped,
+            Some(word.into()),
+            None,
+            UNJUDGED_NOTE,
+            format!("{}? I didn't think of that!", named(word).upper),
+            Score { ella: 0, you: 1 },
+        );
+    }
     let (Some(word), Some(fit)) = (word, fit) else {
         return finish(
             talk,
@@ -1034,6 +1046,12 @@ mod tests {
         let none = revealed(&talk, None, None, false);
         assert_eq!((none.phase, none.result, none.word.as_deref(), none.note.as_str()), (Phase::End, Some(Ending::Nofit), None, ""));
         assert_eq!(revealed(&talk, None, None, true).note, SCREENED_NOTE);
+
+        // Nothing to judge it with: no claim either way, and Ella still ran out.
+        let unjudged = revealed(&talk, Some("car"), None, false);
+        assert_eq!((unjudged.result, unjudged.fit, unjudged.score), (Some(Ending::Stumped), None, Score { you: 1, ella: 0 }));
+        assert_eq!(unjudged.note, UNJUDGED_NOTE);
+        assert_eq!(unjudged.line, "A car? I didn't think of that!");
     }
 
     #[test]
