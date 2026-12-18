@@ -7238,7 +7238,8 @@ mod curriculum_flow_tests {
         assert_eq!(service.island_crossing(&last).unwrap(), Some(crossed.clone()));
         let next = path();
         assert_eq!((next.island, next.walked, next.part, next.ready), (1, 0, 0, false));
-        assert!(next.goals.iter().all(|goal| goal.kind != "guess"), "no game on the Maldives here");
+        assert!(next.goals.iter().all(|goal| goal.kind != "guess"), "Guess it is Sri Lanka's alone");
+        assert_eq!(next.goals[2], islands::GoalView { kind: "chain".into(), have: 0, need: 1 }, "the Maldives' game, last");
         assert_eq!(next.islands[0].crossed.as_ref(), Some(&crossed.stats));
         assert_eq!(next.goals[1], islands::GoalView { kind: "word".into(), have: 0, need: 2 }, "talks count afresh");
         assert_eq!(next.goals[0].have, yours, "words still count from every talk");

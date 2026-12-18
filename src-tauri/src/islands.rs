@@ -1,6 +1,4 @@
-//! The island map: Ella Mobile's `islands.ts`, rule for rule, but without
-//! Word chain, the Maldives' game there, which is not on the laptop yet: the
-//! Maldives crosses here as an island with no game.
+//! The island map: Ella Mobile's `islands.ts`, rule for rule.
 //!
 //! - The learner walks a path of stops across each island. A stop is two
 //!   successful talks and then Ella's lesson, by her own count
@@ -10,8 +8,9 @@
 //!   Word builder or News talk, since they stepped on.
 //! - It is crossed once the path is walked and every goal met, by the talk
 //!   whose end made it so. The next island is stepped onto at once.
-//! - Sri Lanka ends in a game, Guess it: its last goal, open once the rest
-//!   is done, and only a talk of it crosses the island.
+//! - Sri Lanka ends in a game, Guess it, and the Maldives in Word chain:
+//!   the island's last goal, open once the rest is done, and only a talk of
+//!   it crosses the island.
 //! - The last island, Andaman, repeats: each lap is its path again, with ten
 //!   new words of the learner's own and its talks.
 //! - Islands are apart from levels: a learner can be on any island at any
@@ -94,7 +93,7 @@ pub const REPEAT_WORDS: u32 = 10;
 /// Every island, in the order the route crosses them.
 pub const ISLANDS: [Island; 17] = [
     with_game(island(0, "Sri Lanka", 4, 10, Mode::Word, 1), GUESS_KIND),
-    island(1, "Maldives", 4, 25, Mode::Word, 2),
+    with_game(island(1, "Maldives", 4, 25, Mode::Word, 2), CHAIN_KIND),
     island(2, "Mauritius", 5, 50, Mode::News, 1),
     island(3, "Madagascar", 5, 80, Mode::Word, 3),
     island(4, "Venice", 5, 100, Mode::Word, 4),
@@ -118,6 +117,7 @@ pub const PLACEMENT_KIND: &str = "placement";
 pub const WORD_KIND: &str = "word";
 pub const NEWS_KIND: &str = "news";
 pub const GUESS_KIND: &str = "guess";
+pub const CHAIN_KIND: &str = "chain";
 /// The goal of words made the learner's own.
 pub const WORDS_GOAL: &str = "words";
 
@@ -185,8 +185,9 @@ pub struct Crossing {
     /// On Andaman, the lap just finished, from 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lap: Option<u32>,
-    /// The game crossing it put on Home, by its kind: Guess it, after Sri
-    /// Lanka (Mobile's `unlocks`). Absent for an island with none.
+    /// The game crossing it put on Home, by its kind: Guess it after Sri
+    /// Lanka, Word chain after the Maldives (Mobile's `unlocks`). Absent for
+    /// an island with none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unlocks: Option<String>,
 }
@@ -606,19 +607,27 @@ mod tests {
     }
 
     #[test]
-    fn the_last_lesson_of_a_path_crosses_an_island_once_every_goal_is_met() {
+    fn the_maldives_is_crossed_by_word_chain_once_every_other_goal_is_met() {
         let rows = [row(0, true), row(1, false)];
         let had = talks(&[("lesson", 4, 4, 60_000), ("word", 2, 0, 60_000), ("talk", 2, 2, 60_000), ("placement", 1, 0, 0)]);
+        // Every other goal met: the last lesson, a word talk or a talk cannot cross it.
+        for ended in ["lesson", "word", "talk", "guess"] {
+            assert!(!walked_and_talked(&rows, &had, Offered::default(), ended), "{ended}");
+            assert!(crossing(&rows, 25, &had, Offered::default(), ended).is_none(), "{ended}");
+        }
+        // Its game, last: none counts before the talk that crosses.
+        let goals = path(&rows, 25, &had, WAITING, Offered::default()).unwrap().goals;
+        assert_eq!(goals[2], GoalView { kind: "chain".into(), have: 0, need: 1 });
         // Short of words: not yet.
-        assert!(crossing(&rows, 24, &had, Offered::default(), "lesson").is_none());
+        assert!(crossing(&rows, 24, &had, Offered::default(), "chain").is_none());
         // Short of a lesson: not yet, words or no.
         let short = talks(&[("lesson", 4, 3, 0), ("word", 2, 0, 0)]);
-        assert!(!walked_and_talked(&rows, &short, Offered::default(), "lesson"));
-        assert!(crossing(&rows, 99, &short, Offered::default(), "lesson").is_none());
+        assert!(!walked_and_talked(&rows, &short, Offered::default(), "chain"));
+        assert!(crossing(&rows, 99, &short, Offered::default(), "chain").is_none());
         // Short of Word talks: not yet.
-        assert!(crossing(&rows, 99, &talks(&[("lesson", 4, 4, 0), ("word", 1, 0, 0)]), Offered::default(), "lesson").is_none());
+        assert!(crossing(&rows, 99, &talks(&[("lesson", 4, 4, 0), ("word", 1, 0, 0)]), Offered::default(), "chain").is_none());
 
-        let crossed = crossing(&rows, 25, &had, Offered::default(), "lesson").unwrap();
+        let crossed = crossing(&rows, 25, &had, Offered::default(), "chain").unwrap();
         assert_eq!(
             crossed.crossing,
             Crossing {
@@ -626,12 +635,12 @@ mod tests {
                 name: "Maldives".into(),
                 stats: IslandStats { talks: 4, lessons: 4, words: 25, minutes: 3 },
                 lap: None,
-                unlocks: None,
+                unlocks: Some("chain".into()),
             }
         );
         assert_eq!((crossed.island, crossed.next, crossed.andaman, crossed.yours), (1, Some(2), false, 25));
         // Crossed, it is not crossed again.
-        assert!(crossing(&[row(0, true), row(1, true)], 25, &had, Offered::default(), "lesson").is_none());
+        assert!(crossing(&[row(0, true), row(1, true)], 25, &had, Offered::default(), "chain").is_none());
     }
 
     #[test]
@@ -655,9 +664,9 @@ mod tests {
         assert_eq!((crossed.crossing.name.as_str(), crossed.next), ("Sri Lanka", Some(1)));
         assert_eq!(crossed.crossing.unlocks.as_deref(), Some("guess"), "Guess it joins Home");
         assert_eq!(crossed.crossing.stats.talks, 3, "the games count among its talks");
-        // The Maldives has no game here: Word chain is not on the laptop yet.
-        assert_eq!(ISLANDS[1].game, None);
-        assert!(ISLANDS[1..].iter().all(|island| island.game.is_none()));
+        // The Maldives ends in Word chain; no island after it has a game.
+        assert_eq!(ISLANDS[1].game, Some("chain"));
+        assert!(ISLANDS[2..].iter().all(|island| island.game.is_none()));
     }
 
     #[test]

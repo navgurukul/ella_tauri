@@ -283,6 +283,35 @@ describe("the island map on screen", () => {
     expect(gameOpen(path({ walked: 4, goals: [words, word] }))).toBe(false);
   });
 
+  it("keeps the Maldives' Word chain grey till the rest is done, then plays it from the map's buttons", () => {
+    const words = { kind: "words", have: 25, need: 25 };
+    const word = { kind: "word", have: 2, need: 2 };
+    const game = { kind: "chain", have: 0, need: 1 };
+    const onChain = vi.fn();
+    const onGuess = vi.fn();
+    const props = { busy: false, onLesson: vi.fn(), onTalk: vi.fn(), onWord: vi.fn(), wordToday: false, onNews: vi.fn(), newsToday: false, onGuess, onChain };
+    const walking = path({ island: 1, goals: [words, word, game] });
+    expect([gameOpen(walking), waits(walking, game)]).toEqual([false, true]);
+    const { container, rerender } = render(<IslandMapScreen path={walking} {...props} />);
+    const row = () => container.querySelector('.island-goal[data-kind="chain"]')!;
+    expect(row().textContent).toContain("Word chain");
+    expect(row().textContent).toContain("Unlocks when the rest is done.");
+    expect(row().querySelector(".goal-tile")).toHaveClass("is-locked");
+    expect(row().querySelector(".goal-art--chain")).not.toBeNull();
+
+    const open = path({ island: 1, walked: 4, part: 0, goals: [words, word, game] });
+    expect([gameOpen(open), waits(open, game)]).toEqual([true, false]);
+    rerender(<IslandMapScreen path={open} {...props} />);
+    expect(row().textContent).toContain("Play one game of Word chain with Ella.");
+    expect(row().querySelector(".goal-tile")).not.toHaveClass("is-locked");
+    expect(container.querySelector(".island-panel .btn--talk")?.textContent).toBe("Play Word chain");
+    fireEvent.click(container.querySelector(".island-panel .btn--talk")!);
+    fireEvent.click(container.querySelector(".island-stop .island-go")!);
+    expect(container.querySelector(".island-stop .island-go")?.getAttribute("aria-label")).toBe("Play Word chain");
+    expect(onChain).toHaveBeenCalledTimes(2);
+    expect(onGuess).not.toHaveBeenCalled();
+  });
+
   it("lists every island, those crossed with what they took", () => {
     const crossed = path({
       island: 1,

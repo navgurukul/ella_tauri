@@ -1034,6 +1034,7 @@ export default function App() {
             onNews={() => void handleNews()}
             newsToday={Boolean(snapshot.news)}
             onGuess={() => void handleGuess()}
+            onChain={() => void handleChain()}
             avatar={avatar}
             arrival={crossed && !crossed.played ? crossed.crossing : null}
             onArrived={() => setCrossed((current) => current && { ...current, played: true })}
