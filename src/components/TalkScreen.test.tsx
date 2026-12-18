@@ -483,6 +483,16 @@ describe("Guess it on the talk screen", () => {
     expect(document.querySelector(".talk-hints")).not.toHaveClass("has-starters");
   });
 
+  it("never opens the mic on Space while the game's buttons show", async () => {
+    const mic = fakeMic();
+    const said = linesSaid();
+    await openGuess({ phase: "guess", step: 1, asked: 4, guess: "cat" }, "Is it a cat?");
+    await finish(said[0]);
+    fireEvent.keyDown(window, { code: "Space" });
+    expect(mic.start).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Yes, that's it!" })).toBeInTheDocument();
+  });
+
   it("answers Ella's guess with Yes and No, never the mic", async () => {
     const mic = fakeMic();
     const said = linesSaid();

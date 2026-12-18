@@ -1035,6 +1035,10 @@ export function TalkScreen({
   useEffect(() => {
     spaceAction.current = () => {
       if (typing || interactionLocked) return;
+      // While Guess it shows its buttons there is no mic to press: Space
+      // would start a stray recording, and once Ella has given up it would
+      // stop her line before what was written could be sent.
+      if (guessButtons(session.guess)) return;
       pressMic();
     };
     pauseForHidden.current = () => {
