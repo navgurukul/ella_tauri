@@ -1646,28 +1646,50 @@ impl Database {
     /// sending (`talk_reviews_since`): nothing from before leaves it. A word
     /// or news talk, or a game of Guess it, nobody answered in, closed on a
     /// later day (`finish_own_talks_before`) or ended at once, has nothing to
-    /// review and is never sent.
+    /// review and is never sent. A game of Word chain is sent only once it
+    /// turned to support (`safety::in_support` over Ella's lines): its words
+    /// were judged as they came, so it is the help Ella gave that a reviewer
+    /// reads it for.
     pub fn talks_to_review(&self, limit: u32) -> EllaResult<Vec<String>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
-            "SELECT s.id
+            "SELECT s.id, COALESCE(s.kind, '') = 'chain'
                FROM sessions s
                JOIN talk_reviews_since since ON since.id = 1
                LEFT JOIN talk_reviews sent ON sent.session_id = s.id
               WHERE s.status = 'complete'
                 AND s.completed_at >= since.since
                 AND (sent.session_id IS NULL OR sent.assessment IS NOT s.assessment)
-                AND COALESCE(s.kind, '') != 'chain'
                 AND (
-                  COALESCE(s.kind, '') NOT IN ('word', 'news', 'guess')
+                  COALESCE(s.kind, '') NOT IN ('word', 'news', 'guess', 'chain')
                   OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner')
                 )
-              ORDER BY s.completed_at
-              LIMIT ?1",
+              ORDER BY s.completed_at",
         )?;
-        let ids = statement
-            .query_map([limit], |row| row.get(0))?
-            .collect::<Result<Vec<String>, _>>()?;
+        let found = statement
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        // The games that never turned to support are left out before the
+        // limit, so they never hold up the talks after them.
+        let mut said = connection.prepare(
+            "SELECT content FROM messages WHERE session_id = ?1 AND speaker = 'ella' ORDER BY rowid",
+        )?;
+        let mut ids = Vec::new();
+        for (id, chain) in found {
+            if ids.len() as u32 >= limit {
+                break;
+            }
+            if chain {
+                let lines = said
+                    .query_map([&id], |row| row.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+                if !super::safety::in_support(&lines) {
+                    continue;
+                }
+            }
+            ids.push(id);
+        }
         Ok(ids)
     }
 

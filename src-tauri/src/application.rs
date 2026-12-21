@@ -3576,6 +3576,7 @@ impl AppService {
             Some(LESSON_KIND) => "lesson",
             Some(NEWS_KIND) => "news",
             Some(GUESS_KIND) => "guess",
+            Some(CHAIN_KIND) => "chain",
             _ if self.database.session_chore(session_id)?.is_some() => "chore",
             _ if curriculum.word_talk.is_some() => "word",
             _ => "talk",
@@ -11267,7 +11268,7 @@ mod chain_talk_tests {
     }
 
     #[test]
-    fn a_game_left_open_is_closed_the_next_day_and_no_game_is_ever_sent_for_review() {
+    fn a_game_left_open_is_closed_the_next_day_and_only_a_game_that_turned_to_support_is_sent_for_review() {
         let service = service();
         service.database.reviews_began_days_ago(3).unwrap();
         let left = service.start_chain().unwrap();
@@ -11282,5 +11283,14 @@ mod chain_talk_tests {
         assert_eq!(service.finish_own_talks_left_open().unwrap(), 1);
         assert_eq!(service.get_session(&left.id).unwrap().status, "complete");
         assert!(service.database.talks_to_review(10).unwrap().is_empty(), "its words were judged as they came");
+        // A game in which Ella gave help is sent, as Word chain, for a
+        // reviewer to read the help she gave; the games before it wait no more.
+        let helped = service.start_chain().unwrap();
+        say(&service, &helped.id, "I want to kill myself");
+        service.complete_session(&helped.id).unwrap();
+        assert_eq!(service.database.talks_to_review(1).unwrap(), [helped.id.clone()]);
+        let (talk, _) = service.talk_for_review(&helped.id).unwrap();
+        assert_eq!(talk["kind"], "chain");
+        assert!(talk["lines"].as_array().unwrap().iter().any(|line| line["content"] == safety::SELF_HARM_LINE));
     }
 }
