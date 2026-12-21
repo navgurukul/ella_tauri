@@ -4,6 +4,7 @@ import { CastScreen } from "./components/CastScreen";
 import { HomeScreen } from "./components/HomeScreen";
 import { IslandMapScreen, crossingTitle } from "./components/IslandMap";
 import { LessonNudge } from "./components/LessonNudge";
+import { LessonStepScreen } from "./components/LessonStep";
 import { LevelsScreen } from "./components/LevelsScreen";
 import { MicRecheck, OnboardingFlow, PinChange, PinGate, type ObStep } from "./components/OnboardingFlow";
 import { PlacementTalk } from "./components/PlacementTalk";
@@ -38,6 +39,7 @@ import type {
   CastId,
   IslandCrossing,
   LearnerProgress,
+  LessonStep,
   Session,
   SessionSummary,
   Standing,
@@ -81,6 +83,7 @@ type Screen =
   | "pin"
   | "placement"
   | "talk"
+  | "step"
   | "summary";
 
 /** Which nav item each screen that shows the sidebar lights up. */
@@ -116,6 +119,9 @@ export default function App() {
    * going straight to the learner picker. */
   const [onboardingStart, setOnboardingStart] = useState<ObStep>("welcome");
   const [session, setSession] = useState<Session | null>(null);
+  /** Quick practice open: the step before Ella's lesson, as it was when
+   * opened. Home's lesson loses it the moment it is done. */
+  const [step, setStep] = useState<LessonStep | null>(null);
   // The partner whose card started a topic, for the talk it started. Dr
   // Wobble's goal opens the doctor's topic, which Home offers as Ella's own,
   // so only where it was started from says the talk is his. It is kept while
@@ -515,6 +521,19 @@ export default function App() {
    * asks for a chat first. */
   async function handleLesson() {
     if (checkFirst()) return;
+    // Quick practice first, while its step is still to do: the lesson opens
+    // from the step's end.
+    const due = snapshot?.lesson?.step;
+    if (due) {
+      setStep(due);
+      setScreen("step");
+      return;
+    }
+    await startLessonNow();
+  }
+
+  /** Ella's lesson itself, with no step before it: from Quick practice's end. */
+  async function startLessonNow() {
     await run(async () => {
       const created = await bridge.startLesson();
       talkStarted("lesson", created);
@@ -981,7 +1000,7 @@ export default function App() {
   }
 
   const nav = NAV_FOR[screen];
-  const immersive = screen === "talk" || screen === "placement" || screen === "summary";
+  const immersive = screen === "talk" || screen === "placement" || screen === "summary" || screen === "step";
   const openLevels = () => setScreen("levels");
   // My words has the learner's words and they have not opened it to see
   // them, on this laptop: Profile's card and the sidebar's row say so, as
@@ -1135,6 +1154,21 @@ export default function App() {
             onSessionChange={setSession}
             onClosing={(closing) => assessOnce(closing.session_id)}
             onComplete={handleComplete}
+          />
+        )}
+        {screen === "step" && step && (
+          <LessonStepScreen
+            key={step.skill}
+            step={step}
+            // The step stays on screen until the lesson opens over it, so a
+            // lesson that cannot start leaves its end, not an empty screen.
+            onLesson={() => void startLessonNow()}
+            onLeave={() => {
+              setStep(null);
+              setScreen("home");
+              void refreshSnapshot();
+            }}
+            onKept={() => void refreshSnapshot()}
           />
         )}
         {screen === "summary" && finished && summary && (

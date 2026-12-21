@@ -252,6 +252,18 @@ pub async fn keep_lesson_step(
     off_main_thread(move || service.keep_lesson_step(&skill, &answers)).await
 }
 
+/// Quick practice: question `index` of the step for `skill` said by Ella,
+/// with its right answer in it.
+#[tauri::command]
+pub async fn speak_lesson_step(
+    state: State<'_, AppState>,
+    skill: String,
+    index: usize,
+) -> Result<SpokenLine, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.speak_lesson_step(&skill, index)).await
+}
+
 /// Word of the day: the talk on today's word, from Home's daily card.
 #[tauri::command]
 pub async fn start_word(state: State<'_, AppState>) -> Result<Session, String> {

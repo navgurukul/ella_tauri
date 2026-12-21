@@ -961,6 +961,30 @@ impl AppService {
         Ok(KeptStep { done: true })
     }
 
+    /// Quick practice: question `index` of the written step for `skill`,
+    /// read out by Ella once it is answered right, with its right answer in
+    /// it (`lesson_steps::spoken`). Said by its place, never by text the
+    /// window sends.
+    pub fn speak_lesson_step(&self, skill: &str, index: usize) -> EllaResult<SpokenLine> {
+        if !self.island_map {
+            return Err(EllaError::NotFound("Quick practice comes with the island map.".into()));
+        }
+        let Some(lesson_steps::LessonStep::Written(step)) = lesson_steps::step_for(skill.trim()) else {
+            return Err(EllaError::NotFound("Ella does not know that step.".into()));
+        };
+        let question = step
+            .questions
+            .get(index)
+            .ok_or_else(|| EllaError::NotFound("That step has no such question.".into()))?;
+        let synthesized = self.engine.speak(&lesson_steps::spoken(question), None)?;
+        Ok(SpokenLine {
+            streamed_segments: synthesized.segments,
+            audio: synthesized.audio,
+            speech_words: synthesized.words,
+            speech_phonemes: synthesized.phonemes,
+        })
+    }
+
     /// `lesson::plan` for a learner at `position`, from what the database
     /// keeps.
     fn lesson_plan(&self, position: &Position) -> EllaResult<Option<LessonPlan>> {
@@ -7810,6 +7834,19 @@ mod curriculum_flow_tests {
             panic!("a step before the next lesson");
         };
         assert_eq!(on, skill);
+    }
+
+    #[test]
+    fn ella_reads_a_steps_question_out_by_its_place_only_with_the_map_on() {
+        let skill = curriculum::skill_key("A1", "U1-GRA-01");
+        let off = lesson_ready_on(&skill, false);
+        assert!(matches!(off.speak_lesson_step(&skill, 0), Err(EllaError::NotFound(_))));
+        let service = lesson_ready_on(&skill, true);
+        assert!(service.speak_lesson_step(&skill, 0).is_ok());
+        assert!(service.speak_lesson_step(&skill, lesson_steps::QUESTIONS_PER_STEP - 1).is_ok());
+        for (skill, index) in [(skill.as_str(), lesson_steps::QUESTIONS_PER_STEP), ("A1:U1-FLU-01", 0), ("Z9:U1-VOC-01", 0)] {
+            assert!(matches!(service.speak_lesson_step(skill, index), Err(EllaError::NotFound(_))), "{skill} {index}");
+        }
     }
 
     #[test]

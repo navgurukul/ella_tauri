@@ -369,6 +369,30 @@ fn the_answers_the_window_sends_are_read_back_by_where_each_was_shown() {
 }
 
 #[test]
+fn ella_reads_out_the_sentence_with_its_right_answer_in_it() {
+    let question = |text: &str| StepQuestion {
+        text: text.into(),
+        options: ["was cooking".into(), "cook".into(), "am cooking".into()],
+        why: "Why.".into(),
+    };
+    assert_eq!(
+        spoken(&question("While I ___ dinner, the lights went out.")),
+        "While I was cooking dinner, the lights went out."
+    );
+    // A question with no blank: what it asks is answered.
+    assert_eq!(spoken(&question("What does it mean to break the ice?")), "was cooking");
+    // A line to say back: the line it is said to.
+    assert_eq!(spoken(&question("Hi! How are you?  ")), "was cooking");
+    assert_eq!(spoken(&question("I am new here.")), "I am new here.");
+    // Every written step's: never a blank left in it.
+    for (key, step) in written() {
+        for question in &step.questions {
+            assert!(!spoken(question).contains(BLANK), "{key}: {}", question.text);
+        }
+    }
+}
+
+#[test]
 fn a_step_is_to_do_until_done_since_the_last_lesson_or_a_lesson_is_begun() {
     let step = step_for(PRESENT_PERFECT).unwrap();
     assert!(still_to_do(PRESENT_PERFECT, step, &StepState::default()));

@@ -191,6 +191,21 @@ pub fn step_view(key: &str, step: &LessonStep) -> Option<StepView> {
     })
 }
 
+/// What Ella reads out once a question is answered right, as Ella Mobile's
+/// `StepQuestion.spoken` has it: the sentence with the right answer in its
+/// blank. With no blank, the answer itself where the question asks
+/// something ("What does this sentence mean?"), else the sentence.
+pub fn spoken(question: &StepQuestion) -> String {
+    let right = &question.options[0];
+    if question.text.contains(BLANK) {
+        question.text.replacen(BLANK, right, 1)
+    } else if question.text.trim_end().ends_with('?') {
+        right.clone()
+    } else {
+        question.text.clone()
+    }
+}
+
 /// What keeping a step's answers came to: `done` once every question has
 /// its answer, and the lesson is then the learner's to start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
