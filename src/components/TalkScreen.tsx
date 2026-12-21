@@ -839,9 +839,11 @@ export function TalkScreen({
       setState("resting");
       // A recording with no words at all is not a failure worth a text toast
       // or falling back to typing — Ella just says she missed it, and the
-      // mic is ready to try again exactly as it was before this turn.
+      // mic is ready to try again exactly as it was before this turn. Not
+      // once a Word chain turn's time is up: the turn is over, and the
+      // time-up effect tells Ella so by itself once the mic is resting.
       if (errorMessage(reason).includes("NO_SPEECH_DETECTED")) {
-        speakRetryPrompt();
+        if (!(chainShown?.phase === "turn" && chainClock.timeUp)) speakRetryPrompt();
       } else {
         flashReaction("error", 1800);
         setError(errorMessage(reason));
@@ -933,6 +935,7 @@ export function TalkScreen({
     setSending(true);
     setError(null);
     setReaction(null);
+    setRetryPrompt(null);
     try {
       const moved = await bridge.chainNext(session.id, shown.step);
       if (!mounted.current) return;

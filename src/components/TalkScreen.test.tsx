@@ -742,6 +742,24 @@ describe("Word chain on the talk screen", () => {
     expect(await screen.findByTestId("chain-end")).toBeInTheDocument();
   });
 
+  it("says nothing of a silent mic once the time is up: the time-up line follows, on screen alone", async () => {
+    fakeMic();
+    const said = linesSaid();
+    const send = vi.spyOn(bridge, "sendVoiceTurn").mockRejectedValue(new Error("NO_SPEECH_DETECTED"));
+    const chainNext = vi
+      .spyOn(bridge, "chainNext")
+      .mockResolvedValue(moved("late", "Time's up! You could say tiger.", { phase: "end", step: 1, result: "late", letter: null, round: 0, could: "tiger" }));
+    const { session } = await openChain({});
+    finish(said[0]);
+    await screen.findByRole("button", { name: "Stop and send" });
+    await waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({ sessionId: session.id })));
+    await waitFor(() => expect(chainNext).toHaveBeenCalledWith(session.id, 0));
+    await waitFor(() => expect(said.map((line) => line.text)).toContain("Time's up! You could say tiger."));
+    expect(said.map((line) => line.text)).not.toContain("I couldn't quite hear that, could you try again?");
+    expect(screen.queryByText(/couldn't quite hear/)).not.toBeInTheDocument();
+    expect(chainNext).toHaveBeenCalledOnce();
+  });
+
   it("ends a game on its chain, Ella's words a click from what they mean, then Try again or Done", async () => {
     const mic = fakeMic();
     const said = linesSaid();
