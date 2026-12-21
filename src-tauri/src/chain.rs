@@ -38,7 +38,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{chain_words::CHAIN_WORDS, curriculum, domain::Topic, vocab, words};
+use crate::{chain_words::CHAIN_WORDS, curriculum, domain::Topic, infrastructure::safety, vocab, words};
 
 /// The rounds in a game: one of Ella's words and one of the learner's each.
 pub const ROUNDS: usize = 5;
@@ -407,6 +407,23 @@ pub fn answer_words(said: &str) -> Vec<AnswerWord> {
         words.push(AnswerWord { word, sentence });
     }
     words
+}
+
+/// Whether the content filter declines what the learner said as a turn of
+/// the game: flagged as said, and still flagged once the words said around
+/// an answer are left out, as [`answer_words`] leaves them out (the sentence
+/// words and those shorter than three letters). The filter reads "My word is
+/// hat" as a swear across "is hat"; "hat" alone is a word that may fit. A
+/// swear stays in, so "My word is shit" is still declined.
+pub fn flagged(said: &str) -> bool {
+    if !safety::flagged(said) {
+        return false;
+    }
+    let rest: Vec<String> = tokens_of(said)
+        .into_iter()
+        .filter(|token| token.len() >= SHORTEST && !SENTENCE_WORDS.contains(&token.as_str()))
+        .collect();
+    safety::flagged(&rest.join(" "))
 }
 
 /// What the learner's answer is ([`judge`]).

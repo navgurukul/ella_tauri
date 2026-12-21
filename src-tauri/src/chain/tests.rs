@@ -385,3 +385,16 @@ fn a_game_stopped_for_ellas_help_keeps_its_words_and_waits_for_play_again() {
     let again = stopped(&stopped_talk, "Help line.");
     assert_eq!((again.played.len(), again.line.as_str()), (1, "Help line."));
 }
+
+#[test]
+fn an_answer_is_declined_only_if_still_flagged_without_the_words_said_around_it() {
+    // The filter reads "is hat" as a swear across the space.
+    assert!(safety::flagged("My word is hat"), "the case this is for");
+    assert!(!flagged("My word is hat"));
+    assert!(!flagged("hat"));
+    assert!(!flagged("My word is horse"));
+    // A swear stays a swear, in a sentence or alone.
+    assert!(flagged("My word is shit"));
+    assert!(flagged("shit"));
+    assert!(flagged("Okay, fuck this game"));
+}

@@ -3262,7 +3262,8 @@ impl AppService {
             .filter(|message| message.speaker == Speaker::Ella)
             .map(|message| message.content.as_str())
             .collect();
-        let flagged = safety::flagged(clean);
+        // Flagged as a word of the game: "My word is hat" is no swear.
+        let flagged = chain::flagged(clean);
         let (after, reply) = if let Some(distress) = safety::screen(clean, &said_before) {
             trace_note_concern();
             let line = safety::screened_line(distress, &said_before, learner.age);
@@ -11276,6 +11277,21 @@ mod chain_talk_tests {
         // Someone hurting them gets that help, though a game is over.
         let hurt = say(&service, &session.id, "My uncle molested me");
         assert_eq!(hurt.ella_message.content, safety::BEING_HURT_LINE);
+    }
+
+    #[test]
+    fn a_word_in_a_sentence_the_filter_misreads_is_judged_not_declined() {
+        let service = service();
+        let session = service.start_chain().unwrap();
+        // "is hat" reads as a swear to the filter; the game takes "hat".
+        let turn = say(&service, &session.id, "My word is hat");
+        assert_ne!(turn.ella_message.content, safety::redirect_reply(Some(chain::ANOTHER)));
+        assert_ne!(turn.ella_message.content, safety::REPEAT_LINE);
+        assert!(turn.learner_message.content.contains("hat"), "kept as said");
+        // A swear in the same sentence is still declined.
+        let session = service.start_chain().unwrap();
+        let rude = say(&service, &session.id, "My word is shit");
+        assert_eq!(rude.ella_message.content, safety::redirect_reply(Some(chain::ANOTHER)));
     }
 
     /// A spoken word, as the mic heard it.
