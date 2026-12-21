@@ -761,7 +761,9 @@ export function TalkScreen({
       setTyping(true);
       setState("resting");
       flashReaction("error", 1800);
-      setError(`I could not open the microphone (${errorMessage(reason).toLowerCase().replace(/\.$/, "")}). Type your answer instead.`);
+      // Word chain is spoken only, with no box to type in: it says so.
+      const instead = chainShown ? "Word chain needs the microphone." : "Type your answer instead.";
+      setError(`I could not open the microphone (${errorMessage(reason).toLowerCase().replace(/\.$/, "")}). ${instead}`);
     } finally {
       if (mounted.current && operation === micOperation.current) setMicStarting(false);
     }

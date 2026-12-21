@@ -760,6 +760,17 @@ describe("Word chain on the talk screen", () => {
     expect(chainNext).toHaveBeenCalledOnce();
   });
 
+  it("says the game needs the microphone when it cannot open, not to type", async () => {
+    const mic = fakeMic();
+    vi.mocked(mic.start).mockRejectedValue(new Error("Permission denied."));
+    const said = linesSaid();
+    await openChain({});
+    finish(said[0]);
+    expect(await screen.findByText("I could not open the microphone (permission denied). Word chain needs the microphone.")).toBeInTheDocument();
+    expect(screen.queryByText(/Type your answer instead/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
   it("ends a game on its chain, Ella's words a click from what they mean, then Try again or Done", async () => {
     const mic = fakeMic();
     const said = linesSaid();
