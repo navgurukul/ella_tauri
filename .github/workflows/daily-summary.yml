@@ -1,0 +1,27 @@
+# Every morning, one Slack message on where Ella Desktop's release stands, from NavGurukul's release gate
+# (navgurukul/technical-os) reading it without changing anything: what it would do next, what it waits for,
+# the health check, and any freeze or hold. What needs a person still comes when it happens.
+name: Daily summary
+
+on:
+  # 10:05 IST.
+  schedule:
+    - cron: "35 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  summary:
+    permissions:
+      contents: read
+      issues: read
+      actions: read
+      deployments: write
+    uses: navgurukul/technical-os/.github/workflows/daily-summary.yml@v1
+    with:
+      frozen: ${{ vars.RELEASE_FREEZE == 'true' }}
+      held: ${{ vars.RELEASE_HOLD }}
+      environment: ""
+    secrets: inherit

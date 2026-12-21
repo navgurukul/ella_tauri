@@ -1,6 +1,9 @@
 # Builds the Windows installer, the Apple Silicon Mac app and the Intel Mac app,
-# each on its own runner, and publishes all three to one release, together with
-# the signed `latest.json` that installed copies poll for updates.
+# each on its own runner, into one draft release, together with the signed
+# `latest.json` that installed copies poll for updates. NavGurukul's shared
+# Technical OS (navgurukul/technical-os) then scans every file of it for secrets
+# and publishes it as a prerelease; its release gate (release-gate.yml) makes
+# it the latest release once testers have had it with no blocker.
 #
 # A development Mac cannot cross-compile the MSVC target, so this workflow is
 # the only way a Windows build gets made.
@@ -12,14 +15,19 @@
 #   # and src-tauri/tauri.conf.json on the same version
 #   git tag v0.1.1 && git push origin main --tags
 #
-# The tag triggers the build and publishes the release immediately, so every
-# installed copy picks it up on its next launch. That is right while the
-# testers are the team and a fast loop matters more than a gate.
-#
-# Before Ella goes to people who are not us, put the gate back: set
-# `releaseDraft: true` below. A draft is not "latest", so `latest.json` keeps
-# pointing at the previous version until a human publishes — which is the only
-# thing standing between a bad build and every installed copy.
+# The tag triggers the build. Installed copies only ever see the latest
+# release, and a draft or a prerelease is never that, so a new version
+# reaches them in three steps:
+#   1. draft:       the builds upload into a draft no one sees;
+#   2. prerelease:  once every file passes the secret scan, the draft is
+#                   published as a prerelease, and the testers' feed (the
+#                   `testers` release's latest.json) offers it at once;
+#   3. latest:      the release gate makes it the latest release after its
+#                   tester hours with no issue labelled `blocker` (limits:
+#                   Ella Desktop's row in technical-os's registry/apps.toml). While
+#                   that row's mode is "dry-run", publish it by hand: Releases →
+#                   the version → Edit → untick "Set as a pre-release" and tick
+#                   "Set as the latest release".
 name: Release
 
 # The llama.cpp build every installer ships. A talk's instructions are kept on
@@ -52,7 +60,64 @@ on:
         default: all
 
 jobs:
+  # The draft's body: what the update card shows under "What's new", from
+  # shared/whats-new.json (scripts/release-notes.mjs).
+  notes:
+    runs-on: ubuntu-latest
+    outputs:
+      body: ${{ steps.notes.outputs.body }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - id: notes
+        run: |
+          {
+            echo 'body<<ELLA_RELEASE_NOTES'
+            node scripts/release-notes.mjs
+            echo 'ELLA_RELEASE_NOTES'
+          } >> "$GITHUB_OUTPUT"
+
+  # The release the three builds upload into, as a draft; a tag that already
+  # has a release (a platform added to it later) reuses it.
+  draft:
+    needs: notes
+    permissions:
+      contents: write
+    uses: navgurukul/technical-os/.github/workflows/desktop-draft.yml@v1
+    with:
+      tag: ${{ github.event.inputs.tag || github.ref_name }}
+      name: Ella ${{ github.event.inputs.tag || github.ref_name }}
+      body: ${{ needs.notes.outputs.body }}
+
+  # The web app every installer embeds, scanned for secrets before anything is
+  # published: a key in the frontend ends up compressed inside the binary,
+  # where the scan of the installers can't read it.
+  frontend-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: navgurukul/technical-os
+          ref: v1
+          path: .technical-os
+          persist-credentials: false
+      - uses: ./.technical-os/actions/setup
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: ./.technical-os/actions/scan-build
+        with:
+          paths: dist
+
   windows:
+    needs: draft
     if: github.event_name == 'push' || inputs.platforms != 'macos'
     runs-on: windows-latest
     permissions:
@@ -115,13 +180,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.event.inputs.tag || github.ref_name }}
-          releaseName: "Ella __VERSION__"
+          # The draft the draft job opened; the kit publishes it after the scan.
+          releaseId: ${{ needs.draft.outputs.release_id }}
           releaseBody: ${{ steps.notes.outputs.body }}
-          # Publishing on tag: see the note at the top before widening the
-          # audience beyond the team.
-          releaseDraft: false
-          prerelease: false
           uploadUpdaterJson: true
           # latest.json must point at the NSIS installer: the MSI cannot
           # update a per-user install without elevation.
@@ -133,11 +194,11 @@ jobs:
     # the release's one latest.json, and two jobs rewriting it at the same
     # moment can drop the other's entry. It also means the release, and its
     # body above, already exist by the time this uploads into it.
-    needs: windows
+    needs: [draft, windows]
     # Runs when Windows succeeded, or was deliberately skipped by a macos-only
     # dispatch; a job whose dependency was skipped is otherwise skipped too.
     if: >-
-      !cancelled() && needs.windows.result != 'failure' &&
+      !cancelled() && needs.draft.result == 'success' && needs.windows.result != 'failure' &&
       (github.event_name == 'push' || inputs.platforms != 'windows')
     # GitHub retired the macos-14 image (v0.1.28's Apple Silicon job was
     # cancelled: 'macos-14-arm64-us-default' is not supported). macos-15 is
@@ -195,11 +256,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.event.inputs.tag || github.ref_name }}
-          releaseName: "Ella __VERSION__"
+          # The draft the draft job opened; the kit publishes it after the scan.
+          releaseId: ${{ needs.draft.outputs.release_id }}
           releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
-          prerelease: false
           uploadUpdaterJson: true
           args: --target aarch64-apple-darwin
 
@@ -208,9 +267,9 @@ jobs:
     # after it for the same latest.json reason. An Intel Mac cannot run the
     # arm64 build at all, and the updater only offers what latest.json lists
     # for the platform asking.
-    needs: macos
+    needs: [draft, macos]
     if: >-
-      !cancelled() && needs.macos.result != 'failure' &&
+      !cancelled() && needs.draft.result == 'success' && needs.macos.result != 'failure' &&
       (github.event_name == 'push' || inputs.platforms != 'windows')
     runs-on: macos-15-intel
     permissions:
@@ -263,10 +322,22 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.event.inputs.tag || github.ref_name }}
-          releaseName: "Ella __VERSION__"
+          # The draft the draft job opened; the kit publishes it after the scan.
+          releaseId: ${{ needs.draft.outputs.release_id }}
           releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
-          prerelease: false
           uploadUpdaterJson: true
           args: --target x86_64-apple-darwin
+
+  # Scans every file of the release for secrets, then publishes it as a
+  # prerelease and points the testers' feed at it. A finding leaves it a draft.
+  # Waits for all three builds, so a release is never published with a
+  # platform still uploading into it.
+  publish:
+    needs: [draft, frontend-scan, windows, macos, macos-intel]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
+    permissions:
+      contents: write
+    uses: navgurukul/technical-os/.github/workflows/desktop-publish.yml@v1
+    with:
+      release-id: ${{ needs.draft.outputs.release_id }}
+      tester-feed: testers
