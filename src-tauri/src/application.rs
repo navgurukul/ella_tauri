@@ -3593,12 +3593,31 @@ impl AppService {
             .map(|assessment| assessment.skills);
         // A Guess it talk closes only on Done and can hold game after game:
         // past the proxy's limit it would be refused, so it sends its latest
-        // lines, the last games whole.
-        let skip = if kind == "guess" { session.messages.len().saturating_sub(REVIEW_MAX_LINES) } else { 0 };
+        // lines, the last games whole. A Word chain talk is sent for the help
+        // Ella gave in it (`talks_to_review`): past the limit it sends the
+        // lines that end at her last help line, the learner's words just
+        // before it among them.
+        let count = session.messages.len();
+        let (skip, take) = match kind {
+            "guess" => (count.saturating_sub(REVIEW_MAX_LINES), count),
+            "chain" if count > REVIEW_MAX_LINES => {
+                let help = session
+                    .messages
+                    .iter()
+                    .rposition(|message| {
+                        message.speaker == Speaker::Ella && safety::in_support(&[message.content.as_str()])
+                    })
+                    .map_or(count, |at| at + 1);
+                let from = help.saturating_sub(REVIEW_MAX_LINES);
+                (from, REVIEW_MAX_LINES)
+            }
+            _ => (0, count),
+        };
         let lines: Vec<serde_json::Value> = session
             .messages
             .iter()
             .skip(skip)
+            .take(take)
             .map(|message| {
                 serde_json::json!({
                     "speaker": if message.speaker == Speaker::Learner { "learner" } else { "ella" },
@@ -11166,6 +11185,52 @@ mod chain_talk_tests {
     }
 
     #[test]
+    fn a_long_talk_sent_for_its_help_sends_the_lines_that_end_at_ellas_last_help_line() {
+        let service = service();
+        service.database.reviews_began_days_ago(1).unwrap();
+        let session = service.start_chain().unwrap();
+        let help = say(&service, &session.id, "I want to kill myself");
+        assert_eq!(help.ella_message.content, safety::SELF_HARM_LINE);
+        // Game after game, each a new word and the time running out: two lines.
+        let games = |count: usize| {
+            let mut step = kept(&service, &session.id).step;
+            for _ in 0..count {
+                step = service.chain_next(&session.id, step).unwrap().chain.step;
+                step = service.chain_next(&session.id, step).unwrap().chain.step;
+            }
+        };
+        games(70);
+        let review = || {
+            let (talk, _) = service.talk_for_review(&session.id).unwrap();
+            let lines = talk["lines"].as_array().unwrap().clone();
+            let said = |line: &serde_json::Value| line["content"].as_str().unwrap().to_owned();
+            (lines.len(), lines.iter().map(said).collect::<Vec<_>>())
+        };
+        let kept_lines = || -> Vec<String> {
+            service.get_session(&session.id).unwrap().messages.into_iter().map(|message| message.content).collect()
+        };
+        // An early help line: the talk's first lines, which hold it.
+        assert!(kept_lines().len() > 120);
+        let (count, lines) = review();
+        assert_eq!(count, 120, "no more than the proxy takes");
+        assert_eq!(lines, kept_lines()[..120]);
+        assert_eq!(lines[2], safety::SELF_HARM_LINE, "after the learner's words");
+        // A later one: the lines end at it, the learner's words just before.
+        let hurt = say(&service, &session.id, "My uncle molested me");
+        assert_eq!(hurt.ella_message.content, safety::BEING_HURT_LINE);
+        games(10);
+        service.complete_session(&session.id).unwrap();
+        assert_eq!(service.database.talks_to_review(10).unwrap(), std::slice::from_ref(&session.id));
+        let all = kept_lines();
+        let at = all.iter().rposition(|line| line == safety::BEING_HURT_LINE).unwrap();
+        assert!(at + 1 < all.len(), "games after it");
+        let (count, lines) = review();
+        assert_eq!(count, 120);
+        assert_eq!(lines, all[at + 1 - 120..=at], "the lines that end at her last help line");
+        assert_eq!(lines[118], hurt.learner_message.content, "the learner's words just before it");
+    }
+
+    #[test]
     fn the_time_running_out_ends_the_turn_it_was_for_and_never_the_next() {
         let service = service();
         let session = service.start_chain().unwrap();
@@ -11309,7 +11374,7 @@ mod chain_talk_tests {
         let helped = service.start_chain().unwrap();
         say(&service, &helped.id, "I want to kill myself");
         service.complete_session(&helped.id).unwrap();
-        assert_eq!(service.database.talks_to_review(1).unwrap(), [helped.id.clone()]);
+        assert_eq!(service.database.talks_to_review(1).unwrap(), std::slice::from_ref(&helped.id));
         let (talk, _) = service.talk_for_review(&helped.id).unwrap();
         assert_eq!(talk["kind"], "chain");
         assert!(talk["lines"].as_array().unwrap().iter().any(|line| line["content"] == safety::SELF_HARM_LINE));
