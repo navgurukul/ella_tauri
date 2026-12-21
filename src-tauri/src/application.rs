@@ -668,7 +668,8 @@ impl AppService {
         if self.database.island_crossing(session_id)?.is_some() {
             return Ok(());
         }
-        if !may_cross_island(&self.database.session(session_id)?) {
+        let chain_talk = self.chain_talk_of(session_id)?;
+        if !may_cross_island(&self.database.session(session_id)?, chain_talk.as_ref()) {
             return Ok(());
         }
         let rows = self.database.islands()?;
@@ -4640,8 +4641,11 @@ fn placement_assessment(
 /// asks (`spoke && !support && recheck === null`): the learner said
 /// something, Ella never turned it to support, and it is not the level check.
 /// A first placement chat may; the check, which only moves a learner already
-/// placed, may not.
-fn may_cross_island(session: &Session) -> bool {
+/// placed, may not. A game of Word chain, `chain` its game as kept, crosses
+/// only once a game got going (`chain::recap_of`), as its goal says: "Play one
+/// game of Word chain with Ella." Every turn of it keeps a line, an "umm" or
+/// a word declined among them, which on its own crosses nothing.
+fn may_cross_island(session: &Session, chain: Option<&ChainTalk>) -> bool {
     let spoke = session.messages.iter().any(|message| message.speaker == Speaker::Learner);
     let said: Vec<&str> = session
         .messages
@@ -4650,7 +4654,8 @@ fn may_cross_island(session: &Session) -> bool {
         .map(|message| message.content.as_str())
         .collect();
     let recheck = session.topic_id == PLACEMENT_TOPIC_ID && session.topic_label == RECHECK_LABEL;
-    spoke && !safety::in_support(&said) && !recheck
+    let played = chain.is_none_or(|talk| chain::recap_of(talk).is_some());
+    spoke && !safety::in_support(&said) && !recheck && played
 }
 
 fn first_name(name: &str) -> &str {
@@ -7474,17 +7479,17 @@ mod curriculum_flow_tests {
             chain: None,
         };
         let spoken = || vec![message(Speaker::Ella, "Hello!"), message(Speaker::Learner, "I like cricket")];
-        assert!(may_cross_island(&session("street-food", "Street food", spoken())));
-        assert!(!may_cross_island(&session("street-food", "Street food", vec![message(Speaker::Ella, "Hello!")])));
+        assert!(may_cross_island(&session("street-food", "Street food", spoken()), None));
+        assert!(!may_cross_island(&session("street-food", "Street food", vec![message(Speaker::Ella, "Hello!")]), None));
         let mut support = spoken();
         support.push(message(Speaker::Ella, safety::CONCERN_LINE));
-        assert!(!may_cross_island(&session("street-food", "Street food", support)));
+        assert!(!may_cross_island(&session("street-food", "Street food", support), None));
         let mut adult = spoken();
         adult.push(message(Speaker::Ella, safety::ADULT_CONCERN_LINE));
-        assert!(!may_cross_island(&session("street-food", "Street food", adult)));
+        assert!(!may_cross_island(&session("street-food", "Street food", adult), None));
         // A first placement chat may cross; the level check may not.
-        assert!(may_cross_island(&session(PLACEMENT_TOPIC_ID, PLACEMENT_LABEL, spoken())));
-        assert!(!may_cross_island(&session(PLACEMENT_TOPIC_ID, RECHECK_LABEL, spoken())));
+        assert!(may_cross_island(&session(PLACEMENT_TOPIC_ID, PLACEMENT_LABEL, spoken()), None));
+        assert!(!may_cross_island(&session(PLACEMENT_TOPIC_ID, RECHECK_LABEL, spoken()), None));
     }
 
     #[test]
@@ -11254,6 +11259,22 @@ mod chain_talk_tests {
         assert_eq!(after.days.len(), 1, "the day counts, for the streak");
         assert_eq!(after.days[0].talks, 0, "but no talk that day");
         assert!(!service.database.recent_topics(10).unwrap().contains(&chain::CHAIN_TOPIC_ID.to_owned()));
+    }
+
+    #[test]
+    fn a_game_of_word_chain_crosses_an_island_only_once_a_game_got_going() {
+        let service = service();
+        let session = service.start_chain().unwrap();
+        // An "umm" keeps a line, but no game has a word of theirs yet.
+        say(&service, &session.id, "umm");
+        let talk = || service.chain_talk_of(&session.id).unwrap().unwrap();
+        let now = || service.get_session(&session.id).unwrap();
+        assert!(chain::recap_of(&talk()).is_none());
+        assert!(!may_cross_island(&now(), Some(&talk())), "a line, but no game");
+        // A word of theirs in the chain: the game got going.
+        let word = fitting(&service, &session.id);
+        say(&service, &session.id, word);
+        assert!(may_cross_island(&now(), Some(&talk())));
     }
 
     #[test]
