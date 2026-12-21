@@ -152,6 +152,8 @@ export interface Session {
   news?: NewsShown | null;
   /** On a Guess it talk, where its game stands; absent otherwise. */
   guess?: GuessShown | null;
+  /** On a Word chain talk, where its game stands; absent otherwise. */
+  chain?: ChainShown | null;
 }
 
 /** A day's story, as Home's news card and a News talk's card show it
@@ -188,6 +190,50 @@ export interface GuessShown {
   next: GuessGame | null;
   /** Words a beginner may start with while someone asks; absent for others. */
   starters?: string[];
+}
+
+/** Where a game of Word chain stands: the learner's word is wanted, or it is over. */
+export type ChainPhase = "turn" | "end";
+/** How a game of Word chain ended: five words in a row (`won`), the time
+ * running out (`late`), a word with another first letter, a word already
+ * said (`again`), or Ella's help in place of the game (`stopped`). */
+export type ChainResult = "won" | "late" | "letter" | "again" | "stopped";
+
+/** One word of the chain: Ella's comes with what it means. */
+export interface ChainLink {
+  by: "ella" | "you";
+  word: string;
+  meaning?: string | null;
+}
+
+/** A Word chain talk as the window is shown it (`chain.rs`, `ChainShown`). */
+export interface ChainShown {
+  phase: ChainPhase;
+  /** The moves so far, which `chain_next` is sent. */
+  step: number;
+  /** The round, from 1, while it is the learner's turn; their words once it is over. */
+  round: number;
+  rounds: number;
+  /** A turn's time. */
+  seconds: number;
+  /** The letter the learner's word must start with, on their turn. */
+  letter: string | null;
+  links: ChainLink[];
+  /** A word heard that is no word, to be said again. */
+  heard: string | null;
+  result: ChainResult | null;
+  /** The word of the learner's that ended the game. */
+  missed: string | null;
+  /** A word that would have fit, when time ran out or the letter was wrong. */
+  could: string | null;
+}
+
+/** A Word chain talk moved on with no word: the time ran out, or Try again
+ * or Play again. Ella's line, the game, and her line said. */
+export interface ChainMoved {
+  ella_message: Message;
+  chain: ChainShown;
+  spoken: SpokenLine;
 }
 
 /** A Guess it talk moved on by a button: Ella's line, the game, and her line said. */
@@ -338,6 +384,9 @@ export interface AppSnapshot {
   /** Whether Home offers Guess it: once Sri Lanka, the island whose game it
    * is, is crossed, with the map on. */
   guess?: boolean;
+  /** Whether Home offers Word chain: once the Maldives, the island whose
+   * game it is, is crossed, with the map on. */
+  chain?: boolean;
   /** How far the learner is through their level's words, for Home's Word
    * builder card and My words. Null when signed out. */
   word_builder?: WordBuilder | null;
@@ -705,6 +754,8 @@ export interface TurnResult {
   word?: WordShown | null;
   /** On a Guess it talk, where its game stands after this turn. */
   guess?: GuessShown | null;
+  /** On a Word chain talk, where its game stands after this turn. */
+  chain?: ChainShown | null;
   /** When each word of the whole reply is spoken, from the start of `audio`. */
   speech_words: WordSpan[];
   /** Every token of the whole reply, from the start of `audio`. */
@@ -761,6 +812,19 @@ export interface SessionSummary {
   new_words?: TalkWords | null;
   /** On a Guess it talk in which a game ended, its card (`guess::GuessCard`). */
   guess?: GuessCard | null;
+  /** On a Word chain talk in which a game got a word or ended, its card
+   * (`chain::ChainCard`). */
+  chain?: ChainCard | null;
+}
+
+/** Word chain's recap card: the talk's best game, a win first, then the
+ * most words of the learner's, in a line and in its words. */
+export interface ChainCard {
+  headline: string;
+  won: boolean;
+  links: ChainLink[];
+  /** The games played in the talk, the one left part way included. */
+  games: number;
 }
 
 /** A finished game of Guess it, kept for the recap (`guess::Played`). */
@@ -849,6 +913,11 @@ export interface EllaBridge {
   startGuess(): Promise<Session>;
   /** Moves a Guess it talk on a button, from the step the window has. */
   guessNext(sessionId: string, after: number): Promise<GuessMoved>;
+  /** Word chain, from its card on Home. */
+  startChain(): Promise<Session>;
+  /** Moves a Word chain talk with no word, from the step the window has:
+   * the time ran out, or Try again or Play again. */
+  chainNext(sessionId: string, after: number): Promise<ChainMoved>;
   /** The placement chat: a friendly first talk that ends once Ella has heard
    * enough to read a level, between five answers and twelve. Its last turn
    * closes the session, as a conversation's last turn does. */

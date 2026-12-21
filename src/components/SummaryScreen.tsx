@@ -6,6 +6,7 @@ import { EllaMascot } from "./EllaMascot";
 import { FlameGlyph } from "./Sidebar";
 import { IslandCrossedCard } from "./IslandMap";
 import { GoalTile } from "./IslandGoalArt";
+import { CHAIN_CLICK_NOTE, ChainWords } from "./ChainTalk";
 import { bridge } from "../lib/bridge";
 import { levelTone } from "../lib/curriculum";
 import {
@@ -20,6 +21,7 @@ import {
 import { speakText } from "../lib/speech";
 import type {
   Assessment,
+  ChainCard,
   GuessCard,
   CastId,
   ChoreRecap,
@@ -123,7 +125,10 @@ export function SummaryScreen({
   const noticeSpan = Math.max(1, 4 - tiles.length);
   const newWords = summary.new_words ?? null;
   // The game crossing the island put on Home, said beside the new words.
-  const unlocked = crossing && recapShowsCrossing(summary) && crossing.unlocks === "guess";
+  const unlocked =
+    crossing && recapShowsCrossing(summary) && (crossing.unlocks === "guess" || crossing.unlocks === "chain")
+      ? crossing.unlocks
+      : null;
   const columns =
     tiles.reduce((sum, tile) => sum + (isNotice(tile) ? noticeSpan : 1), 1) +
     // The new words and a new badge share one column, so the streak keeps room.
@@ -173,6 +178,8 @@ export function SummaryScreen({
                 aim ? <TryNext aim={aim} /> : <SkillsGrew skills={assessment?.skills ?? null} />
               ) : tile === "guess" && summary.guess ? (
                 <GuessTile card={summary.guess} />
+              ) : tile === "chain" && summary.chain ? (
+                <ChainTile card={summary.chain} />
               ) : tile === "word" && summary.words_recap ? (
                 <WordsRecapTile recap={summary.words_recap} />
               ) : tile === "word" && summary.word ? (
@@ -194,7 +201,7 @@ export function SummaryScreen({
           ))}
           {(newWords || badgesEarned.length > 0 || unlocked) && (
             <div className="recap-extras">
-              {unlocked && <UnlockedTile alone={!newWords && badgesEarned.length === 0} />}
+              {unlocked && <UnlockedTile game={unlocked} alone={!newWords && badgesEarned.length === 0} />}
               {newWords && <NewWordsTile words={newWords} />}
               {badgesEarned.length > 0 && <BadgeTile badges={badgesEarned} />}
             </div>
@@ -400,7 +407,7 @@ export function recapShowsCrossing(summary: SessionSummary): boolean {
 
 /* ------------------------------------------------------------ the tiles --- */
 
-type TileKey = "word" | "guess" | "well" | "fix" | "skills" | "notice" | "failed";
+type TileKey = "word" | "guess" | "chain" | "well" | "fix" | "skills" | "notice" | "failed";
 
 function isNotice(tile: TileKey | "streak") {
   return tile === "notice" || tile === "failed";
@@ -418,6 +425,9 @@ function tilesFor(
   error: string | null,
   fixPending: boolean,
 ): TileKey[] {
+  // Word chain has no notes, as on Mobile: its words were judged as they
+  // came, so its own card, the talk's best game, stands in their place.
+  if (summary.chain) return ["chain"];
   // Word of the day leads with its word, and Guess it with its game.
   const word: TileKey[] = summary.word ? ["word"] : summary.guess ? ["guess"] : [];
   const grew: TileKey[] = assessment && assessment.skills.length > 0 ? ["skills"] : [];
@@ -440,6 +450,7 @@ function aimToTry(assessment: Assessment | null): SkillAim | null {
 const TILE_LABEL: Record<TileKey, string> = {
   word: "Today’s word",
   guess: "Guess it",
+  chain: "Word chain",
   well: "Went well",
   fix: "One fix",
   skills: "Skills grew",
@@ -824,18 +835,38 @@ function GuessTile({ card }: { card: GuessCard }) {
   );
 }
 
+/** Word chain's tile (Mobile's `ChainRecapCard`): "WORD CHAIN" over the
+ * talk's best game in a line, and that game's words on a white panel,
+ * Ella's a click from what they mean. */
+function ChainTile({ card }: { card: ChainCard }) {
+  return (
+    <>
+      <p className="chain-label">Word chain</p>
+      <p className="display recap-chain__headline">{card.headline}</p>
+      {card.links.length > 0 && (
+        <div className="recap-chain__panel" data-testid="recap-chain-words">
+          <p className="chain-label">Your chain</p>
+          <ChainWords links={card.links} />
+          <p className="recap-chain__line">{CHAIN_CLICK_NOTE}</p>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** The game crossing the island put on Home (Mobile's `GuessUnlockedCard`,
- * "New in Practice" there): its tile as the map's goals show it, its name,
- * and that it can be played any time now. Beside the talk's new words or a
- * badge, a card above them; `alone` in its column, a tile as tall as the
- * others, its picture larger and everything centred. */
-function UnlockedTile({ alone }: { alone: boolean }) {
+ * "New in Practice" there), Guess it or the Maldives' Word chain: its tile
+ * as the map's goals show it, its name, and that it can be played any time
+ * now. Beside the talk's new words or a badge, a card above them; `alone`
+ * in its column, a tile as tall as the others, its picture larger and
+ * everything centred. */
+function UnlockedTile({ game, alone }: { game: "guess" | "chain"; alone: boolean }) {
   return (
     <section className={`recap-tile recap-tile--unlocked${alone ? " is-alone" : ""}`} aria-label="New on Home">
-      <GoalTile kind="guess" met={false} size={alone ? 96 : 60} />
+      <GoalTile kind={game} met={false} size={alone ? 96 : 60} />
       <div className="recap-unlocked__text">
         <p className="recap-badge__label">New on Home</p>
-        <p className="display recap-badge__name">Guess it</p>
+        <p className="display recap-badge__name">{game === "chain" ? "Word chain" : "Guess it"}</p>
         <p className="recap-badge__line">Play it any time now.</p>
       </div>
     </section>

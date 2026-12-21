@@ -26,6 +26,7 @@ import type {
   IslandCrossing,
   LevelView,
   Message,
+  ChainMoved,
   GuessMoved,
   Session,
   SessionSummary,
@@ -179,6 +180,8 @@ class TauriBridge implements EllaBridge {
   startNews = () => invoke<Session>("start_news");
   startGuess = () => invoke<Session>("start_guess");
   guessNext = (sessionId: string, after: number) => invoke<GuessMoved>("guess_next", { sessionId, after });
+  startChain = () => invoke<Session>("start_chain");
+  chainNext = (sessionId: string, after: number) => invoke<ChainMoved>("chain_next", { sessionId, after });
   startPlacement = () => invoke<Session>("start_placement");
   /** The scores come back early on a channel of this call's own. */
   assessSession = (sessionId: string, onScored?: (scored: Assessment) => void) =>
@@ -761,6 +764,12 @@ export function createBrowserBridge(storage: StorageLike = window.localStorage):
     },
     async guessNext() {
       throw new Error("Guess it needs the Ella app.");
+    },
+    async startChain() {
+      throw new Error("Word chain needs the Ella app.");
+    },
+    async chainNext() {
+      throw new Error("Word chain needs the Ella app.");
     },
     async startChore(choreId) {
       const state = read();

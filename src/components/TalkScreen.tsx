@@ -7,6 +7,7 @@ import {
   type EllaState,
 } from "./EllaMascot";
 import { PartnerFigure } from "./CastScreen";
+import { ChainControls, ChainEndCard, ChainRing, ChainTurnCard, useChainClock } from "./ChainTalk";
 import { MicGlyph } from "./HomeScreen";
 import {
   GUESS_FORGOT,
@@ -176,6 +177,8 @@ export function TalkScreen({
   /** When a press was held back, while the mic is still waiting to hear. */
   const heldPressAt = useRef<number | null>(null);
   const [holdingForAnswer, setHoldingForAnswer] = useState(false);
+  /** The window is hidden in the tray: Word chain's clock waits. */
+  const [away, setAway] = useState(false);
 
   const voice = useRef(createVoiceCapture());
   const voiceStreamId = useRef<string | null>(null);
@@ -201,6 +204,17 @@ export function TalkScreen({
   const spaceAction = useRef<() => void>(() => undefined);
 
   const latestElla = [...session.messages].reverse().find((message) => message.speaker === "ella");
+  // Word chain: the game as it stands, and its turn's clock, which runs only
+  // while the mic is the learner's, and the window is in sight. Its answers
+  // are spoken only, so it never shows the typing box.
+  const chainShown = session.chain ?? null;
+  const chainClock = useChainClock(
+    chainShown,
+    !away && !sending && (state === "resting" || state === "listening"),
+  );
+  const typed = typing && !chainShown;
+  /** The step whose time up was sent by itself. */
+  const chainLateSent = useRef<number | null>(null);
   // Who the learner is talking with, for every line that names them.
   const speaker = partner ? castName(partner) : "Ella";
   const playbackError = partner
@@ -286,12 +300,14 @@ export function TalkScreen({
     keep(
       bridge.onWindowHidden?.(() => {
         hidden.current = true;
+        setAway(true);
         pauseForHidden.current();
       }),
     );
     keep(
       bridge.onWindowShown?.(() => {
         hidden.current = false;
+        setAway(false);
       }),
     );
     return () => {
@@ -301,11 +317,11 @@ export function TalkScreen({
   }, []);
 
   useEffect(() => {
-    if (!typing && focusMicAfterModeSwitch.current) {
+    if (!typed && focusMicAfterModeSwitch.current) {
       focusMicAfterModeSwitch.current = false;
       micButton.current?.focus();
     }
-  }, [typing]);
+  }, [typed]);
 
   // Space works the mic from anywhere on the stage, as the hint under it says,
   // except where Space already means something: in a text field, or on a
@@ -361,6 +377,12 @@ export function TalkScreen({
 
   /** The mic button, or Space. */
   function pressMic() {
+    // Once a Word chain turn's time is up, the mic tells Ella so, as when
+    // that went wrong by itself; it opens no mic.
+    if (chainShown?.phase === "turn" && chainClock.timeUp && state !== "listening") {
+      void moveChain();
+      return;
+    }
     if (state !== "listening") {
       void beginListening();
       return;
@@ -551,11 +573,28 @@ export function TalkScreen({
       if (session.guess?.phase === "reveal" && !revealSent) void showThing();
       return;
     }
-    if (typing || pendingSummary || hidden.current || !voice.current.supported) return;
+    // In Word chain, a game's end is buttons, and once a turn's time is up
+    // the mic stays shut: the clock ends the turn.
+    if (chainShown && (chainShown.phase === "end" || chainClock.timeUp)) return;
+    if (typed || pendingSummary || hidden.current || !voice.current.supported) return;
     llog("mic:auto-open", `${speaker} finished speaking; opening the mic for the answer`);
     void beginListening(true);
     // beginListening is redeclared every render; the state it reads is fresh.
-  }, [answerDue, sending, micStarting, state, typing, pendingSummary]);
+  }, [answerDue, sending, micStarting, state, typed, pendingSummary]);
+
+  // A Word chain turn's time is up: a word being said goes as the turn's
+  // answer, and with none, Ella is told the time ran out, once by itself.
+  // Anything else waits for the mic: Ella's line, or a turn on its way.
+  useEffect(() => {
+    if (!chainShown || chainShown.phase !== "turn" || !chainClock.timeUp || sending || micStarting) return;
+    if (state === "listening") {
+      void finishListening();
+    } else if (state === "resting" && chainLateSent.current !== chainShown.step) {
+      chainLateSent.current = chainShown.step;
+      void moveChain();
+    }
+    // finishListening and moveChain are redeclared every render; the state they read is fresh.
+  }, [chainClock.timeUp, chainShown?.phase, chainShown?.step, state, sending, micStarting]);
 
   function queueCallbacks(generation: number, label: string): SpeechQueueCallbacks {
     const live = (): boolean => mounted.current && playbackGeneration.current === generation;
@@ -722,7 +761,9 @@ export function TalkScreen({
       setTyping(true);
       setState("resting");
       flashReaction("error", 1800);
-      setError(`I could not open the microphone (${errorMessage(reason).toLowerCase().replace(/\.$/, "")}). Type your answer instead.`);
+      // Word chain is spoken only, with no box to type in: it says so.
+      const instead = chainShown ? "Word chain needs the microphone." : "Type your answer instead.";
+      setError(`I could not open the microphone (${errorMessage(reason).toLowerCase().replace(/\.$/, "")}). ${instead}`);
     } finally {
       if (mounted.current && operation === micOperation.current) setMicStarting(false);
     }
@@ -800,9 +841,11 @@ export function TalkScreen({
       setState("resting");
       // A recording with no words at all is not a failure worth a text toast
       // or falling back to typing — Ella just says she missed it, and the
-      // mic is ready to try again exactly as it was before this turn.
+      // mic is ready to try again exactly as it was before this turn. Not
+      // once a Word chain turn's time is up: the turn is over, and the
+      // time-up effect tells Ella so by itself once the mic is resting.
       if (errorMessage(reason).includes("NO_SPEECH_DETECTED")) {
-        speakRetryPrompt();
+        if (!(chainShown?.phase === "turn" && chainClock.timeUp)) speakRetryPrompt();
       } else {
         flashReaction("error", 1800);
         setError(errorMessage(reason));
@@ -885,6 +928,37 @@ export function TalkScreen({
     }
   }
 
+  /** Word chain moved on with no word: the turn's time ran out, or Try
+   * again or Play again. Ella's line joins the talk and she says it. A
+   * request the game had already moved past gets it as it is, unsaid. */
+  async function moveChain() {
+    const shown = session.chain;
+    if (!shown || sending) return;
+    setSending(true);
+    setError(null);
+    setReaction(null);
+    setRetryPrompt(null);
+    try {
+      const moved = await bridge.chainNext(session.id, shown.step);
+      if (!mounted.current) return;
+      const known = session.messages.some((message) => message.id === moved.ella_message.id);
+      onSessionChange({
+        ...session,
+        messages: known ? session.messages : [...session.messages, moved.ella_message],
+        chain: moved.chain,
+      });
+      if (known) return;
+      setLastTurn(null);
+      setMovedLine(moved.spoken);
+      playElla(moved.ella_message.content, moved.spoken);
+    } catch (reason) {
+      flashReaction("error", 1800);
+      setError(errorMessage(reason));
+    } finally {
+      setSending(false);
+    }
+  }
+
   /** Once Ella has given up, what the learner wrote goes by itself, or that
    * they forgot should nothing be written. */
   async function showThing() {
@@ -899,6 +973,7 @@ export function TalkScreen({
       // A word talk's card moves on with it: to the next word revised.
       ...(result.word ? { word: result.word } : {}),
       ...(result.guess ? { guess: result.guess } : {}),
+      ...(result.chain ? { chain: result.chain } : {}),
     });
     setRetryPrompt(null);
     setMovedLine(null);
@@ -1035,7 +1110,9 @@ export function TalkScreen({
 
   useEffect(() => {
     spaceAction.current = () => {
-      if (typing || interactionLocked) return;
+      if (typed || interactionLocked) return;
+      // At a Word chain game's end its buttons are next, not the mic.
+      if (chainShown?.phase === "end") return;
       // While Guess it shows its buttons there is no mic to press: Space
       // would start a stray recording, and once Ella has given up it would
       // stop her line before what was written could be sent.
@@ -1080,6 +1157,7 @@ export function TalkScreen({
           {session.topic_label}
           {variant === "placement" && <span className="talk-head__tag">Your level</span>}
           {session.guess && <GuessRole shown={session.guess} />}
+          {chainShown && <span className="talk-head__tag chain-role">Playing</span>}
         </span>
         {/* Once the talk has closed itself there is nothing left to end: it
             only waits for Ella to finish her last line. */}
@@ -1103,7 +1181,9 @@ export function TalkScreen({
               ? " is-guess-end"
               : guessShown?.phase === "ask" || guessShown?.phase === "guess"
                 ? " is-guess-play"
-                : ""
+                : chainShown
+                  ? " is-chain"
+                  : ""
           }`}
         >
           {session.word && (
@@ -1119,6 +1199,8 @@ export function TalkScreen({
             <GuessProgress shown={guessShown} written={written} />
           )}
           {guessShown?.phase === "end" && <GuessEnd shown={guessShown} line={latestElla?.content ?? ""} />}
+          {chainShown?.phase === "turn" && <ChainTurnCard shown={chainShown} />}
+          {chainShown?.phase === "end" && <ChainEndCard shown={chainShown} />}
 
           <div className="talk-cue" aria-hidden="true">
             {micStarting ? (
@@ -1227,7 +1309,14 @@ export function TalkScreen({
       </div>
 
       <div className="talk-controls">
-        {guessShown && guessButtons(guessShown) ? (
+        {chainShown?.phase === "end" ? (
+          <ChainControls
+            shown={chainShown}
+            busy={interactionLocked}
+            onNext={() => void moveChain()}
+            onDone={() => void endConversation()}
+          />
+        ) : guessShown && guessButtons(guessShown) ? (
           <GuessControls
             shown={guessShown}
             written={written}
@@ -1239,7 +1328,7 @@ export function TalkScreen({
             onNext={() => void moveGuess()}
             onDone={() => void endConversation()}
           />
-        ) : typing ? (
+        ) : typed ? (
           <form className="composer" onSubmit={submitText}>
             <label className="sr-only" htmlFor="talk-text-input">
               Your answer
@@ -1285,6 +1374,7 @@ export function TalkScreen({
               </span>
             )}
             <div className="mic-wrap">
+              {chainClock.clock && <ChainRing clock={chainClock.clock} />}
               <button
                 ref={micButton}
                 className="mic"
@@ -1309,14 +1399,16 @@ export function TalkScreen({
               {micHint}
               {spaceWorks && <kbd className="key">Space</kbd>}
             </p>
-            <button
-              type="button"
-              className="link-button"
-              disabled={sending || state === "thinking"}
-              onClick={() => void switchToTyping()}
-            >
-              Type instead
-            </button>
+            {!chainShown && (
+              <button
+                type="button"
+                className="link-button"
+                disabled={sending || state === "thinking"}
+                onClick={() => void switchToTyping()}
+              >
+                Type instead
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -8,7 +8,7 @@ use crate::{
     application::AppService,
     desktop_settings::{DesktopSettings, DesktopSettingsStore},
     domain::{
-        AppSnapshot, Assessment, GuessMoved, Learner, LevelView, Session, SessionSummary, SpokenLine,
+        AppSnapshot, Assessment, ChainMoved, GuessMoved, Learner, LevelView, Session, SessionSummary, SpokenLine,
         TurnResult,
     },
     error::EllaResult,
@@ -257,6 +257,25 @@ pub async fn start_news(state: State<'_, AppState>) -> Result<Session, String> {
 pub async fn start_guess(state: State<'_, AppState>) -> Result<Session, String> {
     let service = state.0.clone();
     off_main_thread(move || service.start_guess()).await
+}
+
+/// Word chain: a word game with Ella.
+#[tauri::command]
+pub async fn start_chain(state: State<'_, AppState>) -> Result<Session, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.start_chain()).await
+}
+
+/// A Word chain talk moved on with no word of the learner's: the time ran
+/// out, or Try again or Play again. `after` is the step the window last had.
+#[tauri::command]
+pub async fn chain_next(
+    state: State<'_, AppState>,
+    session_id: String,
+    after: u32,
+) -> Result<ChainMoved, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.chain_next(&session_id, after)).await
 }
 
 /// A Guess it talk moved on by a button: "I've got one", "Now you guess" or

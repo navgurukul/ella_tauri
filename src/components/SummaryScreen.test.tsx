@@ -475,6 +475,46 @@ describe("Guess it's recap", () => {
   });
 });
 
+describe("Word chain's recap", () => {
+  const CARD = {
+    headline: "You beat Ella at Word chain!",
+    won: true,
+    links: [
+      { by: "ella" as const, word: "kite", meaning: "A toy that flies on a string." },
+      { by: "you" as const, word: "egg" },
+      { by: "ella" as const, word: "goat", meaning: "A farm animal with horns." },
+    ],
+    games: 2,
+  };
+  const MALDIVES = { island: 1, name: "Maldives", talks: 25, lessons: 7, words: 2410, minutes: 80, unlocks: "chain" };
+
+  it("shows its best game in place of notes, Ella's words a click from what they mean", () => {
+    renderRecap({ summary: summaryOf({ topic_label: "Word chain", unscored: true, chain: CARD }) });
+    const tile = screen.getByRole("region", { name: "Word chain" });
+    expect(tile).toHaveClass("recap-tile--chain");
+    expect(tile).toHaveTextContent("You beat Ella at Word chain!");
+    const panel = within(tile).getByTestId("recap-chain-words");
+    expect(panel).toHaveTextContent("Your chain");
+    expect(panel).toHaveTextContent("Click Ella's words to see what they mean.");
+    expect(document.querySelector(".recap__tiles > .recap-tile")).toBe(tile);
+    expect(document.querySelector(".recap-tile--notice")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Went well" })).not.toBeInTheDocument();
+    expect(screen.queryByText("No notes for this talk.")).not.toBeInTheDocument();
+    expect(screen.queryByText("A farm animal with horns.")).not.toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: /goat/ }));
+    expect(screen.getByText("A farm animal with horns.")).toBeInTheDocument();
+  });
+
+  it("says Word chain is on Home now after the game that crossed the Maldives", () => {
+    renderRecap({ summary: summaryOf({ unscored: true, chain: CARD }), crossing: MALDIVES, onIslands: vi.fn() });
+    const unlocked = screen.getByRole("region", { name: "New on Home" });
+    expect(unlocked).toHaveTextContent("Word chain");
+    expect(unlocked).toHaveTextContent("Play it any time now.");
+    expect(unlocked.querySelector('.goal-tile[data-kind="chain"]')).not.toBeNull();
+    expect(screen.getByTestId("island-crossed")).toHaveTextContent("Maldives");
+  });
+});
+
 describe("Word of the day's recap", () => {
   const BRAVE = {
     text: "brave",
