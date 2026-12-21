@@ -11135,6 +11135,9 @@ mod chain_talk_tests {
     }
 
     /// One of Word chain's own words for the letter wanted now, not yet said in the game.
+    /// A word of Mobile's list that fits the turn, and that no answer the
+    /// tests give with it is flagged for: rustrict reads "My word is hat" as
+    /// a swear across the space, and would decline the turn.
     fn fitting(service: &AppService, session_id: &str) -> &'static str {
         let talk = kept(service, session_id);
         let letter = chain::chain_view(&talk).letter.unwrap();
@@ -11142,6 +11145,7 @@ mod chain_talk_tests {
         CHAIN_WORDS
             .iter()
             .map(|(word, _)| *word)
+            .filter(|word| !safety::flagged(word) && !safety::flagged(&format!("My word is {word}")))
             .find(|word| word.starts_with(&letter) && !used.iter().any(|said| chain::same_word(said, word)))
             .unwrap()
     }
