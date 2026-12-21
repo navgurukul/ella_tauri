@@ -1,0 +1,26 @@
+# Every hour, NavGurukul's health check (navgurukul/technical-os) checks what Ella Desktop needs to work, as its
+# row in technical-os's registry/apps.toml lists (`health`): the addresses that must answer, and secrets
+# about to run out. A red run holds every release step until it passes; Slack hears when it turns bad,
+# every six hours while it stays bad, and when it passes again.
+#
+# Secrets that run out: list them in the repository variable SECRET_EXPIRY, one NAME=YYYY-MM-DD a line.
+# The release gate looks for this workflow by its file name, health.yml.
+name: Health check
+
+on:
+  schedule:
+    - cron: "15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    permissions:
+      contents: read
+      actions: read
+    uses: navgurukul/technical-os/.github/workflows/health.yml@v1
+    with:
+      secret-expiry: ${{ vars.SECRET_EXPIRY }}
+    secrets: inherit

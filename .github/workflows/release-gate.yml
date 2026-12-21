@@ -4,8 +4,9 @@
 # updated stay on the one before. The limits are Ella Desktop's row in technical-os's registry/apps.toml;
 # while its mode there is "dry-run", the gate only says what it would do.
 #
-# To hold a release: open an issue labelled `blocker`. To freeze releases: set the repository variable
-# RELEASE_FREEZE to true. Halts still go.
+# To stop a release: open an issue labelled `blocker`. To hold one build: add it to the repository variable
+# RELEASE_HOLD (a comma list). To freeze releases: set the repository variable RELEASE_FREEZE to true.
+# Halts still go.
 name: Release gate
 
 on:
@@ -21,8 +22,10 @@ jobs:
     permissions:
       contents: write
       issues: read
+      actions: read
       deployments: write
     uses: navgurukul/technical-os/.github/workflows/desktop-gate.yml@v1
     with:
       frozen: ${{ vars.RELEASE_FREEZE == 'true' }}
+      held: ${{ vars.RELEASE_HOLD }}
     secrets: inherit
