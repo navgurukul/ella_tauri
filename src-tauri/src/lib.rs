@@ -12,6 +12,7 @@ pub mod infrastructure;
 mod install;
 pub mod islands;
 pub mod lesson;
+pub mod lesson_steps;
 mod ipc;
 mod machine;
 pub mod news;
