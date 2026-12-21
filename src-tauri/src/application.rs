@@ -40,6 +40,7 @@ use crate::{
     },
     islands,
     lesson::{self, LessonCadence, LessonPlan},
+    lesson_steps::{self, KeptStep},
     placement_recheck,
     vocab,
     notes,
@@ -570,6 +571,7 @@ impl AppService {
                 detail: lesson::detail(&plan),
                 topic,
                 overdue: plan.overdue,
+                step: self.lesson_step(&plan),
             });
         }
         let profiles = self.profiles().unwrap_or_else(|error| {
@@ -901,6 +903,62 @@ impl AppService {
     /// talk had while it waits does not make it overdue.
     fn lesson_waiting(&self, position: &Position) -> EllaResult<bool> {
         Ok(self.engine.teaches_lessons() && self.lesson_plan(position)?.is_some())
+    }
+
+    /// Quick practice: the step still to do before the lesson `plan` is, as
+    /// the window is sent it, with the island map on (`crate::lesson_steps`).
+    /// `None` when there is none, and when it cannot be worked out: the step
+    /// is an extra, so the lesson is offered without it rather than not at
+    /// all.
+    fn lesson_step(&self, plan: &LessonPlan) -> Option<lesson_steps::StepView> {
+        if !self.island_map {
+            return None;
+        }
+        let key = plan.target.key.as_str();
+        let step = lesson_steps::step_for(key)?;
+        let state = self.database.lesson_step_state().unwrap_or_else(|error| {
+            eprintln!("[lesson] could not tell whether the step before the lesson is done: {error}");
+            lesson_steps::StepState { begun: true, ..Default::default() }
+        });
+        lesson_steps::still_to_do(key, step, &state).then(|| lesson_steps::step_view(key, step)).flatten()
+    }
+
+    /// Keeps the learner's answers to Quick practice, the written step before
+    /// Ella's lesson on `skill` (`crate::lesson_steps`), and answers `done`:
+    /// the lesson is then theirs to start. `answers` has one character for
+    /// each question, the place of the answer picked as shown, or `-` for
+    /// none. Only a step answered to its end is done: with a question left
+    /// out, nothing is kept and `done` is false. Sent again, or for a step no
+    /// longer waiting, it adds nothing and says `done` all the same, as on
+    /// Ella Mobile.
+    pub fn keep_lesson_step(&self, skill: &str, answers: &str) -> EllaResult<KeptStep> {
+        if !self.island_map {
+            return Err(EllaError::NotFound("Quick practice comes with the island map.".into()));
+        }
+        let key = skill.trim();
+        if !matches!(lesson_steps::step_for(key), Some(lesson_steps::LessonStep::Written(_))) {
+            return Err(EllaError::Validation("Ella does not know that step.".into()));
+        }
+        let Some(kept) = lesson_steps::read_answers(key, answers.trim()) else {
+            return Err(EllaError::Validation("Say which answer was picked for each question.".into()));
+        };
+        if kept.iter().any(Option::is_none) {
+            return Ok(KeptStep { done: false });
+        }
+        // Only the step that is waiting is kept: one sent late, after its
+        // lesson was taken or moved to another skill, must not stand for the
+        // next one.
+        let (position, _) = self.placement()?;
+        if let Some(plan) = self.lesson_plan(&position)? {
+            if plan.target.key == key {
+                let state = self.database.lesson_step_state()?;
+                let step = lesson_steps::step_for(key).expect("a written step, checked above");
+                if lesson_steps::still_to_do(key, step, &state) {
+                    self.database.keep_lesson_step(key, &serde_json::to_string(&kept)?, &now())?;
+                }
+            }
+        }
+        Ok(KeptStep { done: true })
     }
 
     /// `lesson::plan` for a learner at `position`, from what the database
@@ -7643,6 +7701,123 @@ mod curriculum_flow_tests {
         let after = service.database.skill_progress(&[stuck.clone()]).unwrap();
         assert_eq!(after[0].misses, 0, "taught, not gone past");
         assert!(service.bootstrap().unwrap().lesson.is_none());
+    }
+
+    /// A learner at A1's first step with Ella's lesson ready on `skill`, as
+    /// a stuck skill leaves it, with the island map on or off.
+    fn lesson_ready_on(skill: &str, map: bool) -> AppService {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge { confidence: 0.0, ..Judge::new(&heard) }).with_island_map(map);
+        place_at(&service, "A1", 1);
+        give(&service, vec![SkillProgress { misses: 2, ..SkillProgress::fresh(skill) }]);
+        service
+    }
+
+    /// The written step Home sends with the lesson, and its answers picked as
+    /// shown: every one right.
+    fn step_and_right_picks(service: &AppService) -> (lesson_steps::StepView, String) {
+        let step = service.bootstrap().unwrap().lesson.expect("a lesson ready").step.expect("its step");
+        let lesson_steps::StepView::Written { questions, .. } = &step;
+        let picks = questions.iter().map(|question| question.answer.to_string()).collect();
+        (step, picks)
+    }
+
+    #[test]
+    fn quick_practice_comes_with_the_lesson_on_the_map_until_its_step_is_answered_to_its_end() {
+        let skill = curriculum::skill_key("A1", "U1-GRA-01");
+        // Without the map, the lesson comes as it always has.
+        let off = lesson_ready_on(&skill, false);
+        let lesson = off.bootstrap().unwrap().lesson.expect("a stuck skill is enough");
+        assert_eq!(lesson.step, None);
+        assert!(matches!(off.keep_lesson_step(&skill, "00000"), Err(EllaError::NotFound(_))));
+
+        let service = lesson_ready_on(&skill, true);
+        let (step, picks) = step_and_right_picks(&service);
+        let lesson_steps::StepView::Written { skill: on, questions, .. } = &step;
+        assert_eq!(on, &skill);
+        assert_eq!(questions.len(), lesson_steps::QUESTIONS_PER_STEP);
+        assert_eq!(Some(step.clone()), lesson_steps::step_view(&skill, lesson_steps::step_for(&skill).unwrap()));
+
+        // What the window could send wrong is refused, and nothing is kept.
+        for (bad_skill, bad_picks) in [
+            (skill.as_str(), "0000"),
+            (skill.as_str(), "9----"),
+            ("A1:U1-FLU-01", "00000"),
+            ("Z9:U1-VOC-01", "00000"),
+        ] {
+            assert!(
+                matches!(service.keep_lesson_step(bad_skill, bad_picks), Err(EllaError::Validation(_))),
+                "{bad_skill} {bad_picks}"
+            );
+        }
+        // A question left out keeps nothing: the step is still to do.
+        let partial = format!("-{}", &picks[1..]);
+        assert_eq!(service.keep_lesson_step(&skill, &partial).unwrap(), KeptStep { done: false });
+        assert_eq!(service.bootstrap().unwrap().lesson.unwrap().step, Some(step));
+        assert!(service.database.lesson_step_state().unwrap().written.is_empty());
+
+        // Answered to its end, right or not, it is done, and the lesson is
+        // offered without it.
+        let mixed = format!("{}{}", (picks.as_bytes()[0] - b'0' + 1) % 3, &picks[1..]);
+        assert_eq!(service.keep_lesson_step(&skill, &mixed).unwrap(), KeptStep { done: true });
+        let after = service.bootstrap().unwrap().lesson.expect("the lesson waits");
+        assert_eq!(after.step, None);
+        assert_eq!(after.title, curriculum::skill_at(&skill).unwrap().2.label);
+        assert_eq!(service.database.lesson_step_state().unwrap().written, HashSet::from([skill.clone()]));
+        // Sent again, it adds nothing and says done all the same.
+        assert_eq!(service.keep_lesson_step(&skill, &picks).unwrap(), KeptStep { done: true });
+        assert_eq!(service.database.lesson_step_state().unwrap().written.len(), 1);
+        // The lesson opens on its skill, as it always has.
+        let session = service.start_lesson().unwrap();
+        let meta = service.database.session_curriculum(&session.id).unwrap();
+        assert_eq!(meta.target_skill.as_deref(), Some(skill.as_str()));
+    }
+
+    #[test]
+    fn a_step_sent_for_a_lesson_not_waiting_stands_for_nothing_and_a_begun_lesson_has_none() {
+        let skill = curriculum::skill_key("A1", "U1-GRA-01");
+        let service = lesson_ready_on(&skill, true);
+        // Another skill's step, answered late or early, is not this lesson's.
+        let other = curriculum::skill_key("A1", "U1-VOC-01");
+        assert_eq!(service.keep_lesson_step(&other, "00000").unwrap(), KeptStep { done: true });
+        assert!(service.database.lesson_step_state().unwrap().written.is_empty());
+        let (step, picks) = step_and_right_picks(&service);
+
+        // A lesson once begun has no step: one left part way never sends the
+        // learner back to it, and one sent now is not kept.
+        let session = service.start_lesson().unwrap();
+        service.send_text_turn(&session.id, "I walked to school yesterday").unwrap();
+        let lesson = service.bootstrap().unwrap().lesson.expect("still ready: not yet taken");
+        assert_eq!(lesson.step, None, "was {step:?}");
+        assert_eq!(service.keep_lesson_step(&skill, &picks).unwrap(), KeptStep { done: true });
+        assert!(service.database.lesson_step_state().unwrap().written.is_empty());
+    }
+
+    #[test]
+    fn each_lesson_has_its_own_step_counted_since_the_last_lesson_taken() {
+        let skill = curriculum::skill_key("A1", "U1-GRA-01");
+        let service = lesson_ready_on(&skill, true);
+        let (_, picks) = step_and_right_picks(&service);
+        assert_eq!(service.keep_lesson_step(&skill, &picks).unwrap(), KeptStep { done: true });
+        take_lesson(&service);
+        assert_eq!(service.database.lesson_step_state().unwrap(), lesson_steps::StepState::default());
+
+        // The next lesson's step is the learner's to do, even on a skill
+        // whose step they did before the last one.
+        give(&service, vec![SkillProgress { misses: 2, ..SkillProgress::fresh(&skill) }]);
+        let next = service.bootstrap().unwrap().lesson.expect("a stuck skill again");
+        let Some(lesson_steps::StepView::Written { skill: on, .. }) = next.step else {
+            panic!("a step before the next lesson");
+        };
+        assert_eq!(on, skill);
+    }
+
+    #[test]
+    fn a_lesson_whose_step_is_a_talk_desktop_has_not_got_comes_with_no_step() {
+        // Describing places is a Picture talk on Ella Mobile.
+        let service = lesson_ready_on(&curriculum::skill_key("A1", "U1-FLU-01"), true);
+        let lesson = service.bootstrap().unwrap().lesson.expect("a stuck skill is enough");
+        assert_eq!(lesson.step, None);
     }
 
     #[test]

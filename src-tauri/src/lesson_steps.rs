@@ -145,7 +145,7 @@ pub fn shown_order(key: &str, index: usize) -> [usize; 3] {
 
 /// A written question as the window is sent it: its answers as shown, and
 /// which one is right.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionView {
     pub text: String,
     pub options: Vec<String>,
@@ -156,7 +156,7 @@ pub struct QuestionView {
 
 /// A step as the window is sent it, with the skill of the lesson it is
 /// before. Only a written step is ever sent: Desktop has none of the modes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum StepView {
     Written { title: String, skill: String, ask: String, questions: Vec<QuestionView> },
@@ -189,6 +189,13 @@ pub fn step_view(key: &str, step: &LessonStep) -> Option<StepView> {
             })
             .collect(),
     })
+}
+
+/// What keeping a step's answers came to: `done` once every question has
+/// its answer, and the lesson is then the learner's to start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptStep {
+    pub done: bool,
 }
 
 /// What a learner picked for one question of a written step, as it is kept.

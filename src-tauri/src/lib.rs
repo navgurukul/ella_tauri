@@ -246,6 +246,7 @@ pub fn run() {
             ipc::guess_next,
             ipc::start_chain,
             ipc::chain_next,
+            ipc::keep_lesson_step,
             ipc::speak_guess_starter,
             ipc::start_placement,
             ipc::start_chore,
