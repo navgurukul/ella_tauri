@@ -116,6 +116,14 @@ describe("the learner's stop on the island map, as Mobile's", () => {
     expect(goLabel("waiting", undefined, true, "Play Word chain").tag).toBe("Play Word chain");
     // Waiting on the goals with a lesson ready, the stop starts that.
     expect(goLabel("waiting", undefined, true)).toEqual({ tag: "Start the lesson", label: "Start the lesson" });
+    // A step before her lesson: the tag names it, in place of a count of none.
+    expect(goLabel("current", undefined, true, null, "Quick practice")).toEqual({
+      tag: "Quick practice",
+      label: "Start quick practice",
+    });
+    expect(goLabel("waiting", undefined, true, null, "Quick practice").tag).toBe("Quick practice");
+    // The island's game still comes first.
+    expect(goLabel("waiting", undefined, true, "Play Word chain", "Quick practice").tag).toBe("Play Word chain");
   });
 
   it("keeps every island's tag clear of its stop's button and on the map, on every stop", () => {
@@ -125,9 +133,16 @@ describe("the learner's stop on the island map, as Mobile's", () => {
       const points = trail.seats(look, count).map((seat) => trail.at(seat));
       expect(look.tagOffsets, look.name).toHaveLength(count);
       points.forEach(([x], k) => {
-        for (const [state, ready] of [["current", false], ["ready", true], ["waiting", false], ["waiting", true]] as Array<[StopState, boolean]>) {
-          const [dx, dy] = tagOffset(look, points, k, state, ready);
-          // A waiting stop's tag saying "Start the lesson" is as wide as Ella's.
+        for (const [state, ready, step] of [
+          ["current", false, false],
+          ["ready", true, false],
+          ["waiting", false, false],
+          ["waiting", true, false],
+          ["current", true, true],
+        ] as Array<[StopState, boolean, boolean]>) {
+          const [dx, dy] = tagOffset(look, points, k, state, ready, step);
+          // A waiting stop's tag saying "Start the lesson" is as wide as
+          // Ella's, and so is "Quick practice".
           const w = StopButton.tagSize(ready ? "ready" : state)[0];
           const h = StopButton.tagSize(state)[1];
           const box: [number, number, number, number] = [dx - w / 2, dy - h / 2, dx + w / 2, dy + h / 2];

@@ -2707,7 +2707,13 @@ describe("Ella's lessons", () => {
       render(<App />);
       await screen.findByText("Namaste, Asha!");
       const today = document.querySelector(".today__card") as HTMLElement;
-      fireEvent.click(within(today).getByRole("button", { name: /start the lesson/i }));
+      // Home offers the step, as Mobile's does: on the lesson's topic, its
+      // button bare of the mic, as nothing in it is said.
+      expect(within(today).getByText("Quick practice")).toBeInTheDocument();
+      expect(within(today).getByRole("heading", { name: (await read()).topics[0].label })).toBeInTheDocument();
+      const start = within(today).getByRole("button", { name: "Start quick practice" });
+      expect(start.querySelector("svg")).toBeNull();
+      fireEvent.click(start);
       // The step, on a screen of its own: no lesson yet.
       expect(await screen.findByText("Pick the word")).toBeInTheDocument();
       expect(document.querySelector("[data-screen='step']")).not.toBeNull();

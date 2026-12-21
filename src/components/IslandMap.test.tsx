@@ -1,10 +1,32 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { IslandCrossedCard, IslandMapScreen, IslandStrip, gameOpen, islandStatsLine, litTo, stopState, waits } from "./IslandMap";
+import {
+  IslandCrossedCard,
+  IslandMapScreen,
+  IslandStrip,
+  QUICK_PRACTICE,
+  gameOpen,
+  islandStatsLine,
+  litTo,
+  partsOf,
+  stepNext,
+  stopState,
+  waits,
+  withStep,
+} from "./IslandMap";
 import { Sidebar } from "./Sidebar";
 import { DEFAULT_AVATAR } from "../lib/avatar";
 import { LOOKS, Trail } from "../lib/islandLook";
-import type { PathView } from "../types";
+import type { LessonStep, MentorLesson, PathView, Topic } from "../types";
+
+const TOPIC = { id: "work-life", label: "Work and life", blurb: "", tone: "green" } as unknown as Topic;
+const STEP: LessonStep = {
+  kind: "written",
+  title: "Fill in the blanks",
+  skill: "B2:U5-GRA-01",
+  ask: "Tap what fits in the blank.",
+  questions: [],
+};
 
 /** The route as the backend sends it (`islands::ISLANDS`), in its order. */
 const ROUTE = [
@@ -80,6 +102,26 @@ describe("a stop on the trail", () => {
     expect(stopState(path({ walked: 1, ready: true }), 4, 1)).toBe("ready");
   });
 
+  it("stays the learner's while Quick practice comes before Ella's lesson, its ring shared three ways, as Mobile's", () => {
+    const lesson: MentorLesson = { title: "Self-correcting", detail: "", topic: TOPIC, overdue: false, step: STEP };
+    const ready = withStep(path({ walked: 1, part: 2, ready: true, talks_left: undefined }), lesson);
+    expect(ready.step).toBe(QUICK_PRACTICE);
+    expect(stepNext(ready)).toBe("Quick practice");
+    expect(stopState(ready, 4, 1)).toBe("current");
+    expect(partsOf(ready)).toBe(3);
+    // Its step done, the lesson holds none, and Ella has the stop.
+    const after = withStep(ready, { ...lesson, step: undefined });
+    expect(after.step).toBeUndefined();
+    expect(stopState(after, 4, 1)).toBe("ready");
+    expect(partsOf(after)).toBe(2);
+    // Before her lesson is ready there is no word of a step: two talks a stop.
+    const walking = withStep(path(), null);
+    expect(stepNext({ ...walking, step: QUICK_PRACTICE })).toBeUndefined();
+    expect(partsOf({ ...walking, step: QUICK_PRACTICE })).toBe(2);
+    // A path given nothing new is the same path.
+    expect(withStep(ready, lesson)).toBe(ready);
+  });
+
   it("waits on the last stop once the path is walked, and is cleared once crossed", () => {
     expect([0, 1, 2, 3].map((k) => stopState(path({ walked: 4 }), 4, k))).toEqual([
       "cleared",
@@ -130,6 +172,27 @@ describe("the island map on screen", () => {
     expect(screen.getByText("Start the lesson", { selector: ".island-tag__pill" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Start the lesson" }));
     expect(onLesson).toHaveBeenCalled();
+  });
+
+  it("offers Quick practice from the learner's stop and the panel while it comes before Ella's lesson", () => {
+    const onLesson = vi.fn();
+    const onTalk = vi.fn();
+    const props = { busy: false, onLesson, onTalk, onWord: vi.fn(), wordToday: false, onNews: vi.fn(), newsToday: false };
+    const ready = path({ ready: true, part: 2, talks_left: undefined, step: QUICK_PRACTICE });
+    const { container } = render(<IslandMapScreen path={ready} {...props} />);
+    const stop = container.querySelector(".island-drawing .island-stop")!;
+    // The learner's own button, not Ella: its two talks had, the step to come.
+    expect(stop.getAttribute("data-state")).toBe("current");
+    expect(screen.getByText("Quick practice", { selector: ".island-tag__pill" })).toBeTruthy();
+    expect(stop.querySelector(".island-go")!.getAttribute("aria-label")).toBe("Start quick practice");
+    const ring = stop.querySelector(".island-go__ring")!.getAttribute("stroke-dasharray")!.split(" ").map(Number);
+    expect(ring[0] / ring[1]).toBeCloseTo(2 / 3);
+    // The panel's button names it; both start Ella's lesson, whose step comes first.
+    fireEvent.click(screen.getByRole("button", { name: "Quick practice" }));
+    fireEvent.click(stop.querySelector(".island-go")!);
+    expect(onLesson).toHaveBeenCalledTimes(2);
+    expect(onTalk).not.toHaveBeenCalled();
+    expect(screen.queryByText("Start the lesson")).toBeNull();
   });
 
   it("has a stop waiting on the goals start Ella's lesson when one is ready, and say so", () => {

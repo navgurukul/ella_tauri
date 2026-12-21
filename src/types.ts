@@ -445,6 +445,10 @@ export interface PathView {
   done: boolean;
   /** On Andaman, the lap they are on, from 1. */
   lap?: number;
+  /** The step to do before her lesson, "Quick practice", while there is one:
+   * the app's own word, from the lesson it holds (`withStep`), as on Ella
+   * Mobile. The backend sends the path without it. */
+  step?: string;
 }
 
 /** An island a talk crossed, for the recap's card. */

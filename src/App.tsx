@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { CircleCheck, LoaderCircle, X } from "lucide-react";
 import { CastScreen } from "./components/CastScreen";
 import { HomeScreen } from "./components/HomeScreen";
-import { IslandMapScreen, crossingTitle } from "./components/IslandMap";
+import { IslandMapScreen, crossingTitle, withStep } from "./components/IslandMap";
 import { LessonNudge } from "./components/LessonNudge";
 import { LessonStepScreen } from "./components/LessonStep";
 import { LevelsScreen } from "./components/LevelsScreen";
@@ -1044,7 +1044,7 @@ export default function App() {
         )}
         {screen === "islands" && snapshot.path && (
           <IslandMapScreen
-            path={snapshot.path}
+            path={withStep(snapshot.path, snapshot.lesson)}
             busy={busy}
             onLesson={() => void handleLesson()}
             onTalk={() => throughEllaFirst(topicLabel(null), () => void handleStartTopic(null))}
