@@ -302,6 +302,14 @@ pub struct AppSnapshot {
     /// worked out: the map is an extra, and Home loads without it.
     #[serde(default)]
     pub path: Option<crate::islands::PathView>,
+    /// The day's quests and their chest (`crate::quests`), with the island
+    /// map on. `None` while it is off, when signed out, and when they cannot
+    /// be worked out: they are an extra, and Home loads without them.
+    #[serde(default)]
+    pub quests: Option<crate::quests::QuestsView>,
+    /// Every shell the learner has earned, with the island map on.
+    #[serde(default)]
+    pub shells: Option<u32>,
     pub engine_status: EngineStatus,
 }
 

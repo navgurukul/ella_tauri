@@ -264,6 +264,8 @@ pub fn run() {
             ipc::assess_session,
             ipc::levels,
             ipc::island_crossing,
+            ipc::talk_quests,
+            ipc::open_quest_chest,
             ipc::fit_page_zoom,
             ipc::record_update,
             ipc::send_analytics,

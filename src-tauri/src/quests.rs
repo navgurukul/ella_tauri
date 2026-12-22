@@ -67,7 +67,7 @@ pub struct Quest {
 
 /// A quest as the window is sent it: how far the learner is, and whether it
 /// is done.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestView {
     pub kind: QuestKind,
     pub need: u32,
@@ -79,7 +79,7 @@ pub struct QuestView {
 
 /// The day's chest: `locked` until all three quests are done, then `ready`
 /// to open, and `open` once opened, with the shells it held.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ChestState {
     Locked,
@@ -87,7 +87,7 @@ pub enum ChestState {
     Open,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Chest {
     pub state: ChestState,
     /// What it held, once open.
@@ -96,7 +96,7 @@ pub struct Chest {
 }
 
 /// The learner's quests today, as Home and a talk's end send them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestsView {
     /// The day they are for, `YYYY-MM-DD`, which opening the chest names.
     pub day: String,
@@ -374,8 +374,18 @@ pub fn chest_still_open(day: &str, today: &str) -> bool {
     day == today || day_before(today).as_deref() == Some(day)
 }
 
+/// What opening the day's chest answers: the shells it held, all the
+/// learner has now, and the day's quests after, when the chest was today's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChestOpened {
+    pub shells: u32,
+    pub total: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quests: Option<QuestsView>,
+}
+
 /// What crossing an island hands over, out of the chest on its card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IslandChest {
     /// The shells the crossing earns.
     pub shells: u32,

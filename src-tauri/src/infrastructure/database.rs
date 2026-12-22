@@ -293,6 +293,7 @@ fn migrate_connection(connection: &Connection) -> EllaResult<()> {
     add_talk_reviews(connection)?;
     add_learner_pin(connection)?;
     add_islands(connection)?;
+    add_quests(connection)?;
     Ok(())
 }
 
@@ -1005,6 +1006,124 @@ impl Database {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
+    }
+
+    /// The quests kept for `day` (`crate::quests`), as JSON, and when all of
+    /// them were first seen done; `None` before the day's were chosen.
+    pub fn day_quests(&self, day: &str) -> EllaResult<Option<(String, Option<String>)>> {
+        let connection = self.connection()?;
+        Ok(connection
+            .query_row("SELECT quests, done_at FROM daily_quests WHERE day = ?1", [day], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?)
+    }
+
+    /// Keeps `quests`, as JSON, as the quests for `day`, unless the day has
+    /// its quests already: what is kept for the day either way, and when all
+    /// of them were first seen done.
+    pub fn keep_day_quests(&self, day: &str, quests: &str, chosen_at: &str) -> EllaResult<(String, Option<String>)> {
+        let connection = self.connection()?;
+        connection.execute(
+            "INSERT OR IGNORE INTO daily_quests (day, quests, chosen_at) VALUES (?1, ?2, ?3)",
+            params![day, quests, chosen_at],
+        )?;
+        Ok(connection.query_row("SELECT quests, done_at FROM daily_quests WHERE day = ?1", [day], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?)
+    }
+
+    /// Keeps that all of `day`'s quests were seen done `at`, the first time.
+    pub fn quests_done(&self, day: &str, at: &str) -> EllaResult<()> {
+        self.connection()?.execute(
+            "UPDATE daily_quests SET done_at = ?2 WHERE day = ?1 AND done_at IS NULL",
+            params![day, at],
+        )?;
+        Ok(())
+    }
+
+    /// The talk `session_id`'s place among the learner's talks, its rowid,
+    /// and the laptop's day it began on, `YYYY-MM-DD`; `None` for no such talk.
+    pub fn talk_place(&self, session_id: &str) -> EllaResult<Option<(i64, String)>> {
+        let connection = self.connection()?;
+        Ok(connection
+            .query_row(
+                "SELECT rowid, date(started_at, 'localtime') FROM sessions WHERE id = ?1",
+                [session_id],
+                |row| Ok((row.get(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .optional()?
+            .and_then(|(rowid, day)| day.map(|day| (rowid, day))))
+    }
+
+    /// The talks the learner spoke in that began on `day`, the laptop's own,
+    /// by the kind each is kept as, in the order they began; only those up
+    /// to the talk at rowid `upto`. What the day's quests count
+    /// (`crate::quests::have_of`), as Mobile's `talksToday` counts them: a
+    /// talk counts once the learner has said something in it.
+    pub fn day_talks(&self, day: &str, upto: i64) -> EllaResult<Vec<crate::quests::DayTalk>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT s.kind FROM sessions s
+             WHERE date(s.started_at, 'localtime') = ?1 AND s.rowid <= ?2
+               AND EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner')
+             ORDER BY s.rowid",
+        )?;
+        let talks = statement
+            .query_map(params![day, upto], |row| Ok(crate::quests::DayTalk { kind: row.get(0)? }))?
+            .collect::<Result<_, _>>()?;
+        Ok(talks)
+    }
+
+    /// The XP the learner earned on `day`, the laptop's own, as `progress`
+    /// works out today's (`crate::xp::tally`): what that day's answers added
+    /// to the total, counting only answers in talks up to the talk at rowid
+    /// `upto`.
+    pub fn xp_on(&self, day: &str, upto: i64) -> EllaResult<u32> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT m.spoken_ms, m.content, date(m.created_at, 'localtime') = ?1
+             FROM messages m JOIN sessions s ON s.id = m.session_id
+             WHERE m.speaker = 'learner' AND m.spoken_ms IS NOT NULL AND s.rowid <= ?2
+               AND date(m.created_at, 'localtime') <= ?1",
+        )?;
+        let spoken = statement
+            .query_map(params![day, upto], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?.max(0) as u64,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<bool>>(2)?.unwrap_or(false),
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let xp = crate::xp::tally(spoken.iter().map(|(ms, text, on_day)| (Some(*ms), text.as_str(), *on_day)));
+        Ok(u32::try_from(xp.today).unwrap_or(u32::MAX))
+    }
+
+    /// Keeps `shells` earned for `reason` and `of` (`crate::quests`), once:
+    /// false when they were kept already, and then nothing is added.
+    pub fn keep_shells(&self, reason: &str, of: &str, shells: u32, at: &str) -> EllaResult<bool> {
+        let added = self.connection()?.execute(
+            "INSERT OR IGNORE INTO shells (reason, ref, shells, earned_at) VALUES (?1, ?2, ?3, ?4)",
+            params![reason, of, shells, at],
+        )?;
+        Ok(added == 1)
+    }
+
+    /// The shells kept for `reason` and `of`; `None` before any were.
+    pub fn kept_shells(&self, reason: &str, of: &str) -> EllaResult<Option<u32>> {
+        let connection = self.connection()?;
+        Ok(connection
+            .query_row("SELECT shells FROM shells WHERE reason = ?1 AND ref = ?2", params![reason, of], |row| {
+                row.get(0)
+            })
+            .optional()?)
+    }
+
+    /// Every shell the learner has earned.
+    pub fn shells_total(&self) -> EllaResult<u32> {
+        let total: i64 = self.connection()?.query_row("SELECT COALESCE(SUM(shells), 0) FROM shells", [], |row| row.get(0))?;
+        Ok(u32::try_from(total.max(0)).unwrap_or(u32::MAX))
     }
 
     /// Keeps the crossing talk `session_id` made (`crate::islands::crossing`),
@@ -2099,6 +2218,38 @@ fn add_islands(connection: &Connection) -> EllaResult<()> {
            lap INTEGER,
            stats TEXT NOT NULL,
            crossed_at TEXT NOT NULL
+         );",
+    )?;
+    Ok(())
+}
+
+/// Daily quests and chests (`crate::quests`):
+///
+/// - `daily_quests`: a row for each day the learner was shown their quests,
+///   the three chosen for it, as JSON, kept as first chosen so they hold
+///   still through the day; and when all three were first seen done, which
+///   lets yesterday's chest still open.
+/// - `shells`: every shell earned, a row for each thing that earned them, by
+///   its reason and what it was for (`quest` by the day, `island` and `chest`
+///   by the island), so each is earned once. What the learner has is their
+///   sum. Nothing spends them yet: the pet's closet will.
+///
+/// New tables, so an older release can still open the database. Nothing is
+/// written to them unless the learner is shown the map.
+fn add_quests(connection: &Connection) -> EllaResult<()> {
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS daily_quests (
+           day TEXT PRIMARY KEY,
+           quests TEXT NOT NULL,
+           chosen_at TEXT NOT NULL,
+           done_at TEXT
+         );
+         CREATE TABLE IF NOT EXISTS shells (
+           reason TEXT NOT NULL,
+           ref TEXT NOT NULL,
+           shells INTEGER NOT NULL,
+           earned_at TEXT NOT NULL,
+           PRIMARY KEY (reason, ref)
          );",
     )?;
     Ok(())
@@ -3534,8 +3685,9 @@ mod tests {
                 .iter()
                 .filter(|line| !old_schema.contains(line))
                 .collect::<Vec<_>>();
-            // Six, and the island map's two (`add_islands`).
-            assert_eq!(changed.len(), 8, "{changed:?}");
+            // Six, the island map's two (`add_islands`) and the daily quests'
+            // two (`add_quests`).
+            assert_eq!(changed.len(), 10, "{changed:?}");
             assert!(
                 changed.iter().any(|line| line.contains("\"learner\"")
                     && line.contains(
@@ -3558,13 +3710,21 @@ mod tests {
                     && line.contains(", spoken_ms INTEGER, skill_used INTEGER")),
                 "{changed:?}"
             );
-            for table in ["skill_mastery", "talk_reviews", "talk_reviews_since", "islands", "island_crossings"] {
+            for table in [
+                "skill_mastery",
+                "talk_reviews",
+                "talk_reviews_since",
+                "islands",
+                "island_crossings",
+                "daily_quests",
+                "shells",
+            ] {
                 assert!(
                     changed.iter().any(|line| line.contains(&format!("\"{table}\""))),
                     "{table}: {changed:?}"
                 );
             }
-            assert_eq!(fresh.len(), old_schema.len() + 5, "five tables added, none taken away");
+            assert_eq!(fresh.len(), old_schema.len() + 7, "seven tables added, none taken away");
         }
         assert_eq!(database.learner().unwrap(), None);
         assert_eq!(database.signed_in_learner().unwrap(), None);
@@ -3640,16 +3800,16 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(
                 changed.len(),
-                8,
-                "the learner, sessions and messages grow, and five tables are new: {changed:?}"
+                10,
+                "the learner, sessions and messages grow, and seven tables are new: {changed:?}"
             );
             assert!(changed.iter().any(|line| line.contains("\"learner\"")), "{changed:?}");
             assert!(changed.iter().any(|line| line.contains("\"sessions\"")), "{changed:?}");
             assert!(changed.iter().any(|line| line.contains("\"messages\"")), "{changed:?}");
-            for table in ["skill_mastery", "talk_reviews", "talk_reviews_since", "islands", "island_crossings"] {
+            for table in ["skill_mastery", "talk_reviews", "talk_reviews_since", "islands", "island_crossings", "daily_quests", "shells"] {
                 assert!(changed.iter().any(|line| line.contains(&format!("\"{table}\""))), "{table}: {changed:?}");
             }
-            assert_eq!(schema_after.len(), schema_before.len() + 5);
+            assert_eq!(schema_after.len(), schema_before.len() + 7);
             assert!(learner_is_pinned(&connection).unwrap());
             assert!(!has_table(&connection, "device_state").unwrap());
             assert_sound(&connection);
@@ -4179,6 +4339,7 @@ mod tests {
                 stats: IslandStats { talks: 2, lessons: 4, words: 10, minutes: 1 },
                 lap: None,
                 unlocks: Some("guess".into()),
+                chest: None,
             },
             island: 0,
             laps: 0,

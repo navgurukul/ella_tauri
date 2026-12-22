@@ -41,6 +41,7 @@ use crate::{
     islands,
     lesson::{self, LessonCadence, LessonPlan},
     placement_recheck,
+    quests,
     vocab,
     notes,
     progress::{self, ProgressMap, SkillProgress},
@@ -532,10 +533,20 @@ impl AppService {
         let mut words = None;
         let mut placement_recheck_due = false;
         let mut path = None;
+        let mut quests = None;
+        let mut shells = None;
         if let Some(learner) = &learner {
             if self.island_map {
                 path = self.island_path(learner).unwrap_or_else(|error| {
                     eprintln!("[islands] could not work out the island path: {error}");
+                    None
+                });
+                quests = self.quests_today(learner).unwrap_or_else(|error| {
+                    eprintln!("[quests] could not work out the day's quests: {error}");
+                    None
+                });
+                shells = self.database.shells_total().map(Some).unwrap_or_else(|error| {
+                    eprintln!("[quests] could not count the learner's shells: {error}");
                     None
                 });
             }
@@ -597,6 +608,8 @@ impl AppService {
             guess,
             chain,
             path,
+            quests,
+            shells,
             engine_status: self.engine.status(),
         })
     }
@@ -686,9 +699,173 @@ impl AppService {
         }
         let yours = vocab::yours_count(&self.database.spoken_turns()?, first_name(&learner.name));
         if let Some(cross) = islands::crossing(&rows, yours, &talks, offered, &ended) {
-            self.database.cross_island(session_id, &cross)?;
+            if self.database.cross_island(session_id, &cross)? && cross.crossing.lap.unwrap_or(1) <= 1 {
+                self.keep_island_chest(cross.island);
+            }
         }
         Ok(())
+    }
+
+    /// The chest on the card of the island with id `island`, crossed for the
+    /// first time (`quests::island_chest`): its shells and a bonus at random,
+    /// kept by the island, so each is earned once. A lap of Andaman after the
+    /// first opens none, as on Mobile. A failure costs the chest, never the
+    /// crossing.
+    fn keep_island_chest(&self, island: u32) {
+        let chest = quests::island_chest(roll());
+        let now = chrono::Utc::now().to_rfc3339();
+        let of = island.to_string();
+        let kept = self
+            .database
+            .keep_shells(quests::ISLAND_REASON, &of, chest.shells, &now)
+            .and_then(|_| self.database.keep_shells(quests::CHEST_REASON, &of, chest.bonus, &now));
+        if let Err(error) = kept {
+            eprintln!("[quests] could not keep the island's chest: {error}");
+        }
+    }
+
+    /// What the chest on the card of the island with id `island` held, as
+    /// kept when it was crossed; `None` for a crossing that opened none.
+    fn island_chest_of(&self, island: u32) -> EllaResult<Option<quests::IslandChest>> {
+        let of = island.to_string();
+        let shells = self.database.kept_shells(quests::ISLAND_REASON, &of)?;
+        let bonus = self.database.kept_shells(quests::CHEST_REASON, &of)?;
+        Ok(shells.map(|shells| quests::IslandChest { shells, bonus: bonus.unwrap_or(0) }))
+    }
+
+    /// What the learner can do today, which their quests are chosen from
+    /// (`quests::choose_quests`): XP, which every learner sees; Today's word,
+    /// always there, and always Word builder, which revises; and News talk
+    /// where it opens for them, as Home's card asks.
+    fn quests_able(&self) -> EllaResult<quests::Able> {
+        let (position, _) = self.placement()?;
+        Ok(quests::Able { xp: true, word: true, revises: true, news: news::opens_for(&position.level) })
+    }
+
+    /// `learner`'s quests for `day`: those kept, or, the first time the day
+    /// is asked about, three chosen now and kept. The dice are the learner's
+    /// by when they joined, which never changes: Desktop's learners have no
+    /// id of their own. With when all were first seen done.
+    fn day_quests(&self, learner: &Learner, day: &str) -> EllaResult<(Vec<quests::Quest>, Option<String>)> {
+        let (kept, done) = match self.database.day_quests(day)? {
+            Some(kept) => kept,
+            None => {
+                let chosen =
+                    quests::choose_quests(self.quests_able()?, &mut quests::dice_for(&learner.created_at, day));
+                let text = serde_json::to_string(&chosen)
+                    .map_err(|error| EllaError::Conflict(format!("could not keep the day's quests: {error}")))?;
+                self.database.keep_day_quests(day, &text, &chrono::Utc::now().to_rfc3339())?
+            }
+        };
+        Ok((quests::read_quests(&kept), done))
+    }
+
+    /// `day`'s quests as the talks up to rowid `upto` leave them, and its
+    /// chest: open once its shells are kept, else ready once all are done,
+    /// which is kept the first time it is seen, so yesterday's can still be
+    /// opened.
+    fn quests_standing(
+        &self,
+        learner: &Learner,
+        day: &str,
+        upto: i64,
+    ) -> EllaResult<(quests::QuestsView, Vec<quests::Quest>)> {
+        let (kept, done) = self.day_quests(learner, day)?;
+        let talks = self.database.day_talks(day, upto)?;
+        let xp = self.database.xp_on(day, upto)?;
+        let opened = self.database.kept_shells(quests::QUEST_REASON, day)?;
+        let view = quests::standing(day, &kept, &talks, xp, opened);
+        if view.chest.state == quests::ChestState::Ready && done.is_none() {
+            self.database.quests_done(day, &chrono::Utc::now().to_rfc3339())?;
+        }
+        Ok((view, kept))
+    }
+
+    /// Home's quests today, with the island map on; `None` signed out, and
+    /// while the map is switched off.
+    fn quests_today(&self, learner: &Learner) -> EllaResult<Option<quests::QuestsView>> {
+        if !self.island_map {
+            return Ok(None);
+        }
+        Ok(Some(self.quests_standing(learner, &today(), i64::MAX)?.0))
+    }
+
+    /// The day's quests as the talk `session_id` left them, and the ones it
+    /// finished, for its recap: those done with it and not without it,
+    /// counting the talks and XP of the day it began on up to it. Worked out
+    /// again each time from what is kept, so asked again it says the same, as
+    /// Mobile's, kept with the talk's end, does. `None` with the map off, for
+    /// a level check, and for a talk the learner never spoke in.
+    pub fn talk_quests(&self, session_id: &str) -> EllaResult<Option<quests::QuestsAfterTalk>> {
+        if !self.island_map {
+            return Ok(None);
+        }
+        let Some(learner) = self.database.signed_in_learner()? else {
+            return Ok(None);
+        };
+        let Some((rowid, day)) = self.database.talk_place(session_id)? else {
+            return Ok(None);
+        };
+        let before = self.database.day_talks(&day, rowid - 1)?;
+        let after = self.database.day_talks(&day, rowid)?;
+        let ended = self.database.session_curriculum(session_id)?.kind;
+        if after.len() == before.len() || ended.as_deref() == Some(PLACEMENT_KIND) {
+            return Ok(None);
+        }
+        let (view, kept) = self.quests_standing(&learner, &day, rowid)?;
+        let finished = quests::finished_by(
+            &kept,
+            &before,
+            self.database.xp_on(&day, rowid - 1)?,
+            &after,
+            self.database.xp_on(&day, rowid)?,
+        );
+        Ok(Some(quests::QuestsAfterTalk { view, finished }))
+    }
+
+    /// Opens the chest of `day`'s quests, once they are all done: its
+    /// shells, rolled now and kept by the day, so opened again it holds what
+    /// it held the first time. Today's, or yesterday's for a learner whose
+    /// day ended as they tapped it; one from before that has gone. Refused,
+    /// with what to do, while a quest is still to do.
+    pub fn open_quest_chest(&self, day: &str) -> EllaResult<quests::ChestOpened> {
+        if !self.island_map {
+            return Err(EllaError::NotFound("There are no daily quests here yet.".into()));
+        }
+        let learner = self
+            .database
+            .signed_in_learner()?
+            .ok_or_else(|| EllaError::Conflict("Tell Ella your name first.".into()))?;
+        let today = today();
+        if !quests::chest_still_open(day, &today) {
+            return Err(EllaError::Conflict("That chest has gone: quests start again each day.".into()));
+        }
+        let finish_first = || EllaError::Conflict("Finish all three quests first.".into());
+        let Some((_, done_at)) = self.database.day_quests(day)? else {
+            return Err(finish_first());
+        };
+        let mut done = done_at.is_some();
+        let mut view = None;
+        if day == today {
+            let (now, _) = self.quests_standing(&learner, day, i64::MAX)?;
+            done |= now.chest.state != quests::ChestState::Locked;
+            view = Some(now);
+        }
+        if !done {
+            return Err(finish_first());
+        }
+        self.database.keep_shells(
+            quests::QUEST_REASON,
+            day,
+            quests::daily_chest_shells(roll()),
+            &chrono::Utc::now().to_rfc3339(),
+        )?;
+        let shells = self.database.kept_shells(quests::QUEST_REASON, day)?.ok_or_else(finish_first)?;
+        let quests = view.map(|view| quests::QuestsView {
+            chest: quests::Chest { state: quests::ChestState::Open, shells: Some(shells) },
+            ..view
+        });
+        Ok(quests::ChestOpened { shells, total: self.database.shells_total()?, quests })
     }
 
     /// The island the talk `session_id` crossed, for the recap's card; `None`
@@ -709,6 +886,8 @@ impl AppService {
             stats: islands::kept_stats(Some(&stats)),
             lap,
             unlocks: islands::ISLANDS[index].game.map(str::to_owned),
+            // A later lap of Andaman shows no chest: its shells were the first's.
+            chest: if lap.unwrap_or(1) <= 1 { self.island_chest_of(id)? } else { None },
         }))
     }
 
@@ -4624,6 +4803,13 @@ fn today() -> String {
     Local::now().format("%Y-%m-%d").to_string()
 }
 
+/// A roll of the dice for a chest's bonus, from 0 up to but not 1.
+fn roll() -> f64 {
+    // 53 of a random UUID's low 62 bits, which are all random (its version
+    // and variant are fixed, above them): as many as an f64 holds exactly.
+    (Uuid::new_v4().as_u128() & ((1u128 << 53) - 1)) as f64 / (1u64 << 53) as f64
+}
+
 /// What Ella ends a placement chat on: the model's own closing when it read
 /// a level and gave one, else a warm line of her own.
 fn placement_closing(learner: &Learner, reading: Option<&PlacementReading>) -> String {
@@ -5652,8 +5838,10 @@ mod tests {
             "placement_recheck_due",
             "profiles",
             "progress",
+            "quests",
             "recent_sessions",
             "saved_learner",
+            "shells",
             "standing",
             "talks_to_lesson",
             "tomorrow_topic",
@@ -5668,6 +5856,8 @@ mod tests {
         assert_eq!(fresh["learner"], serde_json::Value::Null);
         assert_eq!(fresh["lesson"], serde_json::Value::Null);
         assert_eq!(fresh["path"], serde_json::Value::Null, "signed out: no island map");
+        assert_eq!(fresh["quests"], serde_json::Value::Null, "signed out: no quests");
+        assert_eq!(fresh["shells"], serde_json::Value::Null, "signed out: no shells");
         assert_eq!(fresh["talks_to_lesson"], serde_json::Value::Null, "signed out: nothing to count down");
         assert_eq!(fresh["saved_learner"], serde_json::Value::Null);
         assert_eq!(fresh["placement_recheck_due"], false, "signed out: no level check owed");
@@ -7510,6 +7700,168 @@ mod curriculum_flow_tests {
         // A first placement chat may cross; the level check may not.
         assert!(may_cross_island(&session(PLACEMENT_TOPIC_ID, PLACEMENT_LABEL, spoken()), None));
         assert!(!may_cross_island(&session(PLACEMENT_TOPIC_ID, RECHECK_LABEL, spoken()), None));
+    }
+
+    /// Keeps `quests` as the learner's for `day`, as if they had been chosen.
+    fn keep_quests(service: &AppService, day: &str, quests: &[(quests::QuestKind, u32, &str)]) {
+        let quests: Vec<quests::Quest> = quests
+            .iter()
+            .map(|&(kind, need, title)| quests::Quest { kind, need, title: title.into() })
+            .collect();
+        let text = serde_json::to_string(&quests).unwrap();
+        service.database.keep_day_quests(day, &text, "2026-12-22T00:00:00Z").unwrap();
+    }
+
+    /// The day before `day`, both `YYYY-MM-DD`.
+    fn day_before(day: &str, days: i64) -> String {
+        let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").unwrap();
+        (date - chrono::Duration::days(days)).format("%Y-%m-%d").to_string()
+    }
+
+    const TALK_QUEST: (quests::QuestKind, u32, &str) = (quests::QuestKind::Talks, 1, "Have a talk with Ella");
+    const XP_QUEST: (quests::QuestKind, u32, &str) = (quests::QuestKind::Xp, 1, "Earn 1 XP");
+    const WORD_QUEST: (quests::QuestKind, u32, &str) = (quests::QuestKind::Word, 1, "Revise today's words");
+
+    #[test]
+    fn the_days_quests_come_only_with_the_island_map_chosen_once_and_holding_still() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let off = judged(Judge::new(&heard)).with_island_map(false);
+        let snapshot = off.bootstrap().unwrap();
+        assert_eq!((snapshot.quests, snapshot.shells), (None, None));
+        assert!(off.open_quest_chest(&today()).is_err());
+        assert!(off.database.day_quests(&today()).unwrap().is_none(), "nothing kept unseen");
+
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        place_at(&service, "A1", 1);
+        let first = service.bootstrap().unwrap().quests.expect("quests, with the map on");
+        assert_eq!(first.day, today());
+        assert_eq!(first.chest, quests::Chest { state: quests::ChestState::Locked, shells: None });
+        assert!(first.quests.iter().all(|quest| quest.have == 0 && !quest.done));
+        // As Mobile would choose them for this learner today: A1 has no News
+        // talk, and Today's word is Word builder.
+        let learner = service.database.signed_in_learner().unwrap().unwrap();
+        let able = quests::Able { xp: true, word: true, revises: true, news: false };
+        let chosen = quests::choose_quests(able, &mut quests::dice_for(&learner.created_at, &today()));
+        assert_eq!(
+            first.quests.iter().map(|quest| (quest.kind, quest.need, quest.title.as_str())).collect::<Vec<_>>(),
+            chosen.iter().map(|quest| (quest.kind, quest.need, quest.title.as_str())).collect::<Vec<_>>()
+        );
+        assert_eq!(chosen.len(), 3);
+        // Read again, the same, as kept, whatever would be chosen now.
+        place_at(&service, "B2", 1);
+        assert_eq!(service.bootstrap().unwrap().quests, Some(first));
+        assert_eq!(service.bootstrap().unwrap().shells, Some(0));
+    }
+
+    #[test]
+    fn talks_tick_the_days_quests_off_each_talk_says_which_and_all_three_open_a_chest_once() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        let today = today();
+        keep_quests(&service, &today, &[TALK_QUEST, XP_QUEST, WORD_QUEST]);
+
+        // Twelve seconds of audio for four words: one XP.
+        let first = service.start_session("street-food").unwrap();
+        service.send_voice_turn(&first.id, vec![0; 192_000], 16_000, Some("I ate poha today".into())).unwrap();
+        service.complete_session(&first.id).unwrap();
+        let after = service.talk_quests(&first.id).unwrap().expect("the quests after it");
+        assert_eq!(after.finished, [quests::QuestKind::Talks, quests::QuestKind::Xp]);
+        assert_eq!(
+            after.view.quests.iter().map(|quest| (quest.have, quest.done)).collect::<Vec<_>>(),
+            [(1, true), (1, true), (0, false)]
+        );
+        assert_eq!(after.view.chest.state, quests::ChestState::Locked);
+        let early = service.open_quest_chest(&today).unwrap_err();
+        assert_eq!(early.to_string(), "Finish all three quests first.");
+
+        // Today's word, the last of the three.
+        let word = service.start_word().unwrap();
+        service.send_text_turn(&word.id, "I do not know it").unwrap();
+        service.complete_session(&word.id).unwrap();
+        let after = service.talk_quests(&word.id).unwrap().unwrap();
+        assert_eq!(after.finished, [quests::QuestKind::Word]);
+        assert_eq!(after.view.chest.state, quests::ChestState::Ready);
+        assert_eq!(service.bootstrap().unwrap().quests.unwrap().chest.state, quests::ChestState::Ready);
+        assert!(service.database.day_quests(&today).unwrap().unwrap().1.is_some(), "seen done, and kept so");
+        // A talk after it finishes nothing more; the first, asked again, says the same.
+        let more = service.start_session("booking-a-cab").unwrap();
+        service.send_text_turn(&more.id, "My cousin plays cricket").unwrap();
+        assert_eq!(service.talk_quests(&more.id).unwrap().unwrap().finished, []);
+        assert_eq!(
+            service.talk_quests(&first.id).unwrap().unwrap().finished,
+            [quests::QuestKind::Talks, quests::QuestKind::Xp]
+        );
+
+        // Opened: ten shells, and up to ten more.
+        let opened = service.open_quest_chest(&today).unwrap();
+        assert!((quests::CHEST_SHELLS..=quests::CHEST_SHELLS + quests::CHEST_BONUS).contains(&opened.shells));
+        assert_eq!(opened.total, opened.shells);
+        let open = quests::Chest { state: quests::ChestState::Open, shells: Some(opened.shells) };
+        assert_eq!(opened.quests.unwrap().chest, open);
+        // Opened again, it holds what it held, and nothing more is earned.
+        let again = service.open_quest_chest(&today).unwrap();
+        assert_eq!((again.shells, again.total), (opened.shells, opened.shells));
+        let snapshot = service.bootstrap().unwrap();
+        assert_eq!((snapshot.quests.unwrap().chest, snapshot.shells), (open, Some(opened.shells)));
+    }
+
+    #[test]
+    fn a_talk_never_spoken_in_and_the_level_check_tick_no_quest() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        keep_quests(&service, &today(), &[TALK_QUEST]);
+        let silent = service.start_session("street-food").unwrap();
+        assert!(service.talk_quests(&silent.id).unwrap().is_none());
+        let placement = service.start_placement().unwrap();
+        service.send_text_turn(&placement.id, "I am from Pune and I like cricket").unwrap();
+        assert!(service.talk_quests(&placement.id).unwrap().is_none());
+        let have = service.bootstrap().unwrap().quests.unwrap().quests[0].have;
+        assert_eq!(have, 0, "neither counts as a talk");
+        assert!(service.talk_quests("no-such-talk").unwrap().is_none());
+    }
+
+    #[test]
+    fn yesterdays_chest_still_opens_once_its_quests_were_done_and_none_from_before() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        let yesterday = day_before(&today(), 1);
+        keep_quests(&service, &yesterday, &[TALK_QUEST]);
+        let error = service.open_quest_chest(&yesterday).unwrap_err();
+        assert_eq!(error.to_string(), "Finish all three quests first.", "not seen done");
+        service.database.quests_done(&yesterday, "2026-12-21T20:00:00Z").unwrap();
+        let opened = service.open_quest_chest(&yesterday).unwrap();
+        assert!(opened.quests.is_none(), "today's quests are not yesterday's");
+        assert_eq!(opened.total, opened.shells);
+
+        let before = day_before(&today(), 2);
+        keep_quests(&service, &before, &[TALK_QUEST]);
+        service.database.quests_done(&before, "2026-12-20T20:00:00Z").unwrap();
+        let gone = service.open_quest_chest(&before).unwrap_err();
+        assert_eq!(gone.to_string(), "That chest has gone: quests start again each day.");
+        assert_eq!(
+            service.open_quest_chest(&today()).unwrap_err().to_string(),
+            "Finish all three quests first.",
+            "today's, not chosen yet"
+        );
+    }
+
+    #[test]
+    fn crossing_an_island_opens_its_chest_once_and_its_shells_are_the_learners() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        place_at(&service, "A1", 1);
+        walk_sri_lanka_to_its_last_lesson(&service);
+        take_lesson(&service);
+        let last = play_guess(&service);
+        let crossed = service.island_crossing(&last).unwrap().expect("Guess it crosses Sri Lanka");
+        let chest = crossed.chest.expect("its chest");
+        assert_eq!(chest.shells, quests::ISLAND_SHELLS);
+        assert!(chest.bonus <= quests::ISLAND_CHEST_BONUS);
+        assert_eq!(service.bootstrap().unwrap().shells, Some(chest.shells + chest.bonus));
+        // Asked again, the same chest, and nothing more earned.
+        service.assess_session(&last).unwrap();
+        assert_eq!(service.island_crossing(&last).unwrap().unwrap().chest, Some(chest));
+        assert_eq!(service.database.shells_total().unwrap(), chest.shells + chest.bonus);
     }
 
     #[test]
