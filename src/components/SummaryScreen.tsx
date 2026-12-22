@@ -5,6 +5,7 @@ import { PartnerFigure } from "./CastScreen";
 import { EllaMascot } from "./EllaMascot";
 import { FlameGlyph } from "./Sidebar";
 import { IslandCrossedCard } from "./IslandMap";
+import { IslandChestTile, RecapQuestsTile } from "./Quests";
 import { GoalTile } from "./IslandGoalArt";
 import { CHAIN_CLICK_NOTE, ChainWords } from "./ChainTalk";
 import { bridge } from "../lib/bridge";
@@ -29,6 +30,7 @@ import type {
   IslandCrossing,
   LearnerBadge,
   LearnerProgress,
+  QuestsAfterTalk,
   SessionSummary,
   SkillAim,
   SkillGrowth,
@@ -74,11 +76,15 @@ export function SummaryScreen({
   onLevels,
   crossing = null,
   onIslands,
+  quests = null,
 }: {
   /** The island this talk crossed, once the backend says so: shown in a
    * talk's band, never a role's (`recapShowsCrossing`). */
   crossing?: IslandCrossing | null;
   onIslands?: () => void;
+  /** The day's quests after this talk (`talkQuests`): shown when it
+   * finished one, as Mobile's recap shows them. */
+  quests?: QuestsAfterTalk | null;
   summary: SessionSummary;
   /** Null until the backend has answered. */
   assessment: Assessment | null;
@@ -129,10 +135,15 @@ export function SummaryScreen({
     crossing && recapShowsCrossing(summary) && (crossing.unlocks === "guess" || crossing.unlocks === "chain")
       ? crossing.unlocks
       : null;
+  // The chest of an island crossed for the first time, and the day's quests
+  // after a talk that finished one (#433): beside the new words.
+  const islandChest = crossing?.chest && recapShowsCrossing(summary) ? crossing : null;
+  const questsDone = quests && quests.finished.length > 0 ? quests : null;
+  const extras = badgesEarned.length > 0 || newWords || unlocked || islandChest || questsDone;
   const columns =
     tiles.reduce((sum, tile) => sum + (isNotice(tile) ? noticeSpan : 1), 1) +
     // The new words and a new badge share one column, so the streak keeps room.
-    (badgesEarned.length > 0 || newWords || unlocked ? 1 : 0);
+    (extras ? 1 : 0);
 
   // A crossed island goes in a talk's band, beside "Step complete!". A
   // role's band has no room for it: the app's toast says it (`recapShowsCrossing`).
@@ -199,9 +210,11 @@ export function SummaryScreen({
               )}
             </Tile>
           ))}
-          {(newWords || badgesEarned.length > 0 || unlocked) && (
+          {extras && (
             <div className="recap-extras">
-              {unlocked && <UnlockedTile game={unlocked} alone={!newWords && badgesEarned.length === 0} />}
+              {islandChest && <IslandChestTile crossing={islandChest} />}
+              {questsDone && <RecapQuestsTile quests={questsDone} />}
+              {unlocked && <UnlockedTile game={unlocked} alone={!newWords && badgesEarned.length === 0 && !islandChest && !questsDone} />}
               {newWords && <NewWordsTile words={newWords} />}
               {badgesEarned.length > 0 && <BadgeTile badges={badgesEarned} />}
             </div>

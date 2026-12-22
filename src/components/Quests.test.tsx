@@ -2,14 +2,18 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ChestCelebration,
+  IslandChestTile,
   QuestsBadge,
   QuestsSheet,
   nextChestAt,
   nextChestShort,
   nextChestWords,
   questsWords,
+  recapQuestsHeadline,
+  recapQuestsLine,
+  RecapQuestsTile,
 } from "./Quests";
-import type { ChestOpened, DailyQuests, QuestKind } from "../types";
+import type { ChestOpened, DailyQuests, QuestKind, QuestsAfterTalk } from "../types";
 
 /** A day's quests as the backend sends them: one talk, 20 XP, today's word. */
 function quests(over: Partial<DailyQuests> = {}): DailyQuests {
@@ -55,7 +59,7 @@ describe("the quests' words", () => {
   it("say a ready chest is to be opened, and an open one what it held and when the next comes", () => {
     expect(questsWords(quests({ quests: ALL_DONE, chest: { state: "ready" } }))).toEqual([
       "Your chest is ready!",
-      "All three done. Tap to open it!",
+      "All three done. Click to open it!",
     ]);
     const open = quests({ quests: ALL_DONE, chest: { state: "open", shells: 14 } });
     expect(questsWords(open, 5 * 3_600_000, true)).toEqual(["Quests done for today", "+14 shells. New chest in 5h."]);
@@ -163,5 +167,53 @@ describe("ChestCelebration", () => {
     await act(async () => vi.advanceTimersByTime(1100));
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Chest opened!")).not.toBeInTheDocument();
+  });
+});
+
+describe("the recap's quests", () => {
+  function after(finished: QuestsAfterTalk["finished"], over: Partial<DailyQuests> = {}): QuestsAfterTalk {
+    return { ...quests(over), finished };
+  }
+
+  it("say what the talk did, as Mobile's card does", () => {
+    expect(recapQuestsHeadline(after(["talks"]))).toBe("Quest done!");
+    expect(recapQuestsLine(after(["talks"]))).toBe("1 of 3 done today.");
+    const two = quests().quests.map((quest, k) => (k < 2 ? { ...quest, have: quest.need, done: true } : quest));
+    expect(recapQuestsHeadline(after(["talks", "xp"], { quests: two }))).toBe("Quests done!");
+    expect(recapQuestsLine(after(["talks", "xp"], { quests: two }))).toBe("One more for the chest!");
+    const all = after(["word"], { quests: ALL_DONE, chest: { state: "ready" } });
+    expect(recapQuestsHeadline(all)).toBe("All quests done!");
+    expect(recapQuestsLine(all)).toBe("Your chest is waiting on Home.");
+  });
+
+  it("tick the quest the talk did in green, the others done or still to do", () => {
+    render(<RecapQuestsTile quests={after(["talks"])} />);
+    const tile = screen.getByRole("region", { name: "Today's quests" });
+    expect(tile).toHaveTextContent("Quest done!");
+    expect(screen.getByTestId("recap-quest-talks")).toHaveClass("is-just-done");
+    expect(screen.getByTestId("recap-quest-talks")).toHaveAccessibleName("Have a talk: done just now");
+    expect(screen.getByTestId("recap-quest-xp")).toHaveAccessibleName("Earn 20 XP: 8 of 20");
+    expect(screen.getByTestId("recap-quest-xp")).not.toHaveClass("is-just-done");
+  });
+});
+
+describe("IslandChestTile", () => {
+  const crossing = { island: 0, name: "Sri Lanka", talks: 12, lessons: 6, words: 140, minutes: 55 };
+
+  it("opens once clicked, out come the stamp and the shells with the bonus", () => {
+    render(<IslandChestTile crossing={{ ...crossing, chest: { shells: 30, bonus: 4 } }} />);
+    const tile = screen.getByTestId("recap-island-chest");
+    expect(tile).toHaveAccessibleName("Island chest. Click to open it.");
+    expect(tile).toHaveTextContent("Click to open it!");
+    expect(screen.queryByTestId("recap-island-chest-shells")).not.toBeInTheDocument();
+    fireEvent.click(tile);
+    expect(tile).toHaveAccessibleName("Island chest, opened: the Sri Lanka stamp, 34 shells");
+    expect(screen.getByTestId("recap-island-chest-stamp")).toHaveTextContent("Stamp");
+    expect(screen.getByTestId("recap-island-chest-shells")).toHaveTextContent("+34shells");
+  });
+
+  it("is not there for a crossing with no chest, a lap after the first", () => {
+    const { container } = render(<IslandChestTile crossing={{ ...crossing, lap: 2 }} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

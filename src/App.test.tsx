@@ -1983,6 +1983,33 @@ describe("Ella levels", () => {
     }
   }
 
+  it("asks which of the day's quests a talk did as it ends, and shows them on its recap", async () => {
+    const asked = vi.fn(async (_sessionId: string) => ({
+      day: "2026-12-22",
+      quests: [
+        { kind: "talks" as const, need: 1, title: "Have a talk", have: 1, done: true },
+        { kind: "xp" as const, need: 20, title: "Earn 20 XP", have: 6, done: false },
+        { kind: "lesson" as const, need: 1, title: "Do a lesson", have: 0, done: false },
+      ],
+      chest: { state: "locked" as const },
+      finished: ["talks" as const],
+    }));
+    (bridge as EllaBridge).talkQuests = asked;
+    try {
+      await onboard("Tara");
+      fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+      await screen.findByText("End talk");
+      await typeAnswers(3);
+      fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+      const tile = await screen.findByRole("region", { name: "Today's quests" });
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(tile).toHaveTextContent("Quest done!");
+      expect(tile).toHaveTextContent("1 of 3 done today.");
+    } finally {
+      delete (bridge as EllaBridge).talkQuests;
+    }
+  });
+
   it("tells a learner who left the recap before their island was crossed, once, wherever they are", async () => {
     let answer: ((assessment: Assessment) => void) | undefined;
     const assess = vi.spyOn(bridge, "assessSession").mockImplementation(
@@ -2238,7 +2265,7 @@ describe("Ella levels", () => {
     try {
       render(<App />);
       await screen.findByText("Namaste, Asha!");
-      fireEvent.click(screen.getByRole("button", { name: "Your chest is ready! All three done. Tap to open it!" }));
+      fireEvent.click(screen.getByRole("button", { name: "Your chest is ready! All three done. Click to open it!" }));
       expect(open).toHaveBeenCalledWith("2026-12-22");
       expect(await screen.findByText("Chest opened!", {}, { timeout: 3000 })).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Collect" }));

@@ -475,6 +475,40 @@ describe("Guess it's recap", () => {
   });
 });
 
+describe("the day's quests on the recap", () => {
+  const SRI_LANKA = { island: 0, name: "Sri Lanka", talks: 12, lessons: 6, words: 140, minutes: 55 };
+  const QUESTS = {
+    day: "2026-12-22",
+    quests: [
+      { kind: "talks" as const, need: 1, title: "Have a talk", have: 1, done: true },
+      { kind: "xp" as const, need: 20, title: "Earn 20 XP", have: 8, done: false },
+      { kind: "lesson" as const, need: 1, title: "Do a lesson", have: 0, done: false },
+    ],
+    chest: { state: "locked" as const },
+  };
+
+  it("shows them after a talk that finished one, beside the new words, and not after one that did not", () => {
+    const { unmount } = renderRecap({ quests: { ...QUESTS, finished: ["talks"] } });
+    const tile = screen.getByRole("region", { name: "Today's quests" });
+    expect(tile).toHaveTextContent("Quest done!");
+    expect(tile.parentElement).toHaveClass("recap-extras");
+    unmount();
+    renderRecap({ quests: { ...QUESTS, finished: [] } });
+    expect(screen.queryByRole("region", { name: "Today's quests" })).not.toBeInTheDocument();
+  });
+
+  it("puts the island chest of a first crossing beside them, and Guess it's tile is not alone", () => {
+    renderRecap({
+      summary: summaryOf({ unscored: true }),
+      crossing: { ...SRI_LANKA, unlocks: "guess", chest: { shells: 30, bonus: 2 } },
+      onIslands: vi.fn(),
+    });
+    const chest = screen.getByTestId("recap-island-chest");
+    expect(chest.parentElement).toHaveClass("recap-extras");
+    expect(screen.getByRole("region", { name: "New on Home" })).not.toHaveClass("is-alone");
+  });
+});
+
 describe("Word chain's recap", () => {
   const CARD = {
     headline: "You beat Ella at Word chain!",

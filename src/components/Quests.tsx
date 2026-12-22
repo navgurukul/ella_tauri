@@ -11,8 +11,10 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useSheet } from "./Badges";
+import { IslandStamp } from "./IslandStamp";
+import { lookOf } from "../lib/islandLook";
 import { DAILY_CLOSED, DAILY_OPEN, ISLAND_CLOSED, ISLAND_OPEN, SHELL } from "../lib/rewardArt";
-import type { ChestOpened, DailyQuest, DailyQuests, QuestKind } from "../types";
+import type { ChestOpened, DailyQuest, DailyQuests, IslandCrossing, QuestKind, QuestsAfterTalk } from "../types";
 
 /* ------------------------------------------------------------ the art --- */
 
@@ -174,7 +176,7 @@ function useUntilNextChest(quests: DailyQuests): number | null {
 export function questsWords(quests: DailyQuests, left: number | null = null, short = false): [string, string] {
   switch (quests.chest.state) {
     case "ready":
-      return ["Your chest is ready!", "All three done. Tap to open it!"];
+      return ["Your chest is ready!", "All three done. Click to open it!"];
     case "open": {
       const shells = quests.chest.shells;
       const next =
@@ -457,5 +459,133 @@ export function ChestCelebration({ opening, onDone }: { opening: Promise<ChestOp
       )}
     </div>,
     document.body,
+  );
+}
+
+/* ------------------------------------------------------------ the recap --- */
+
+/** The recap card's headline (Mobile's `RecapQuestsCard.headline`). */
+export function recapQuestsHeadline(quests: QuestsAfterTalk): string {
+  if (quests.quests.every((quest) => quest.done)) return "All quests done!";
+  return quests.finished.length > 1 ? "Quests done!" : "Quest done!";
+}
+
+/** The line under it (Mobile's `RecapQuestsCard.line`). */
+export function recapQuestsLine(quests: QuestsAfterTalk): string {
+  const all = quests.quests.length;
+  const done = quests.quests.filter((quest) => quest.done).length;
+  if (done === all) return "Your chest is waiting on Home.";
+  return all - done === 1 ? "One more for the chest!" : `${done} of ${all} done today.`;
+}
+
+/**
+ * The day's quests on the recap, after a talk that finished one (Mobile's
+ * `RecapQuestsCard`): the chest, which rattles once all three are done,
+ * waiting on Home to be opened; the quest the talk did, its tick popping in
+ * over its glyph; and the others, done or still to do.
+ */
+export function RecapQuestsTile({ quests }: { quests: QuestsAfterTalk }) {
+  const state = quests.chest.state;
+  return (
+    <section className="recap-tile recap-tile--quests" aria-label="Today's quests" data-testid="recap-quests">
+      <span className={`recap-quests__chest ${state === "ready" ? "is-ready" : ""}`}>
+        <ChestArt open={state === "open"} size={64} />
+      </span>
+      <h3 className="display recap-quests__title">{recapQuestsHeadline(quests)}</h3>
+      <p className="recap-quests__line">{recapQuestsLine(quests)}</p>
+      <ul className="recap-quests__list">
+        {quests.quests.map((quest, k) => {
+          const justDone = quests.finished.includes(quest.kind);
+          const look = LOOKS[quest.kind];
+          const count = quest.done ? "Done" : `${quest.have} of ${quest.need}`;
+          return (
+            <li
+              key={quest.kind}
+              className={`recap-quest ${justDone ? "is-just-done" : ""}`}
+              style={{ "--k": k } as CSSProperties}
+              aria-label={`${quest.title}: ${quest.done ? (justDone ? "done just now" : "done") : count}`}
+              data-testid={`recap-quest-${quest.kind}`}
+            >
+              <span className="recap-quest__badge" aria-hidden="true">
+                {!(quest.done && !justDone) && (
+                  <span className="recap-quest__glyph" style={{ background: look.wash }}>
+                    <QuestGlyph kind={quest.kind} done={false} size={18} />
+                  </span>
+                )}
+                {quest.done && (
+                  <span className="recap-quest__tick">
+                    <svg viewBox="0 0 24 24" width={16} height={16}>
+                      <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#fff" strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </span>
+                )}
+              </span>
+              <span className="display recap-quest__title" aria-hidden="true">
+                {quest.title}
+              </span>
+              <span className={`recap-quest__count ${quest.done ? "is-done" : ""}`} aria-hidden="true">
+                {count}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** How long the island chest takes to open and empty (Mobile's own). */
+const ISLAND_CHEST_OPENING_MS = 2000;
+
+/**
+ * The chest of an island crossed for the first time, on the recap (Mobile's
+ * `IslandChestTile`): shut, in the island's colour, rattling now and then
+ * until it is clicked; then open, and out of it come, one by one, the
+ * island's stamp and its shells with the bonus. Its shells were kept as the
+ * talk was scored: the chest only shows them. (The souvenir comes with pets.)
+ */
+export function IslandChestTile({ crossing }: { crossing: IslandCrossing }) {
+  const [opened, setOpened] = useState(false);
+  const chest = crossing.chest;
+  if (!chest) return null;
+  const look = lookOf(crossing.island, crossing.name);
+  const total = chest.shells + chest.bonus;
+  return (
+    <button
+      type="button"
+      className={`recap-tile island-chest ${opened ? "is-open" : "is-shut"}`}
+      style={{ "--island": look.color, "--island-deep": look.deep, "--opening": `${ISLAND_CHEST_OPENING_MS}ms` } as CSSProperties}
+      onClick={() => setOpened(true)}
+      aria-disabled={opened || undefined}
+      aria-label={
+        opened ? `Island chest, opened: the ${crossing.name} stamp, ${total} shells` : "Island chest. Click to open it."
+      }
+      data-testid="recap-island-chest"
+    >
+      <span className="island-chest__art" aria-hidden="true">
+        <ChestArt kind="island" open={opened} size={72} islandColour={look.color} />
+      </span>
+      {opened ? (
+        <span className="island-chest__out" aria-hidden="true">
+          <span className="island-chest__thing" style={{ "--k": 0 } as CSSProperties} data-testid="recap-island-chest-stamp">
+            <span className="island-chest__thing-art">
+              <IslandStamp look={look} height={40} />
+            </span>
+            <span className="island-chest__thing-label">Stamp</span>
+          </span>
+          <span className="island-chest__thing" style={{ "--k": 1 } as CSSProperties} data-testid="recap-island-chest-shells">
+            <span className="island-chest__thing-art display">
+              <ShellGlyph size={22} />+{total}
+            </span>
+            <span className="island-chest__thing-label">{total === 1 ? "shell" : "shells"}</span>
+          </span>
+        </span>
+      ) : (
+        <span className="island-chest__ask" aria-hidden="true">
+          <span className="island-chest__eyebrow">Island chest</span>
+          <span className="display island-chest__go">Click to open it!</span>
+        </span>
+      )}
+    </button>
   );
 }

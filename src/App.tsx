@@ -40,6 +40,7 @@ import type {
   ChestOpened,
   IslandCrossing,
   QuestKind,
+  QuestsAfterTalk,
   LearnerProgress,
   Session,
   SessionSummary,
@@ -152,6 +153,8 @@ export default function App() {
   // The day's quests' sheet, open over the window; and the day's chest being
   // opened over all of it, with what it held on its way.
   const [questsOpen, setQuestsOpen] = useState(false);
+  // The day's quests after the talk just had, for its recap (`talkQuests`).
+  const [afterTalk, setAfterTalk] = useState<{ sessionId: string; quests: QuestsAfterTalk } | null>(null);
   const [chestOpening, setChestOpening] = useState<Promise<ChestOpened | null> | null>(null);
   // A talk the learner picked while Ella's lesson is overdue, held while she
   // asks them to talk to her first: what they picked, and how to open it.
@@ -799,6 +802,20 @@ export default function App() {
     setScreen("summary");
     void refreshSnapshot();
     assessOnce(result.session_id);
+    askQuests(result.session_id);
+  }
+
+  /** Asks which of the day's quests the talk `sessionId` did, for its recap:
+   * all it needs is kept as the talk ends, before it is scored. */
+  function askQuests(sessionId: string) {
+    const signIn = signIns.current;
+    bridge
+      .talkQuests?.(sessionId)
+      .then((quests) => {
+        if (!quests || signIns.current !== signIn) return;
+        setAfterTalk({ sessionId, quests });
+      })
+      .catch(() => undefined);
   }
 
   /** Asks about a finished talk, unless that is already under way: a talk
@@ -898,6 +915,7 @@ export default function App() {
       asked.current = null;
       setMovedOn(null);
       setCrossed(null);
+      setAfterTalk(null);
       setOnboardingStart(start);
       setScreen("onboarding");
     });
@@ -1219,6 +1237,7 @@ export default function App() {
             }
             onLevels={openLevels}
             crossing={crossed?.sessionId === summary.session_id ? crossed.crossing : null}
+            quests={afterTalk?.sessionId === summary.session_id ? afterTalk.quests : null}
             onIslands={snapshot.path ? () => setScreen("islands") : undefined}
           />
         )}
