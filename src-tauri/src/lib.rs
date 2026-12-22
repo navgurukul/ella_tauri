@@ -18,6 +18,7 @@ pub mod news;
 pub mod pin;
 pub mod placement_recheck;
 pub mod profiles;
+pub mod quests;
 pub use ella_prompts::notes;
 pub use ella_prompts::progress;
 mod setup;
