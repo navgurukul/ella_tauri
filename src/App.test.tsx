@@ -2803,6 +2803,54 @@ describe("Ella's lessons", () => {
     }
   });
 
+  it("starts the lesson from Quick practice's end as every lesson starts: another skill's step first", async () => {
+    await saveLearner("Asha", 14);
+    // While the learner works through one skill's step, the lesson moves to
+    // another skill, whose step is still to do.
+    let moved = false;
+    const ready = lessonReadAs(() => ({ step: moved ? oneQuestionStep("A1:U1-GRA-01", "Fill in the blanks") : oneQuestionStep("A1:U1-VOC-01", "Pick the word") }));
+    const lesson = vi.spyOn(bridge, "startLesson");
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      fireEvent.click(within(document.querySelector(".today__card") as HTMLElement).getByRole("button", { name: "Start quick practice" }));
+      await answerTheStep("Pick the word");
+      moved = true;
+      fireEvent.click(screen.getByRole("button", { name: "Start the lesson" }));
+      // The new skill's step, not its lesson without it.
+      expect(await screen.findByText("Fill in the blanks")).toBeInTheDocument();
+      expect(lesson).not.toHaveBeenCalled();
+    } finally {
+      ready.mockRestore();
+      lesson.mockRestore();
+      delete bridge.keepLessonStep;
+    }
+  });
+
+  it("opens the level check from Quick practice's end should it have fallen due meanwhile", async () => {
+    await saveLearner("Asha", 14);
+    let owed = false;
+    const ready = lessonReadAs(
+      () => (owed ? {} : { step: oneQuestionStep("A1:U1-VOC-01", "Pick the word") }),
+      () => owed,
+    );
+    const lesson = vi.spyOn(bridge, "startLesson");
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      fireEvent.click(within(document.querySelector(".today__card") as HTMLElement).getByRole("button", { name: "Start quick practice" }));
+      await answerTheStep("Pick the word");
+      owed = true;
+      fireEvent.click(screen.getByRole("button", { name: "Start the lesson" }));
+      expect(await screen.findByTestId("level-check-intro")).toBeInTheDocument();
+      expect(lesson).not.toHaveBeenCalled();
+    } finally {
+      ready.mockRestore();
+      lesson.mockRestore();
+      delete bridge.keepLessonStep;
+    }
+  });
+
   it("counts down the talks to her next lesson on Home and the mentor card", async () => {
     await saveLearner("Asha", 14);
     const read = bridge.bootstrap.bind(bridge);

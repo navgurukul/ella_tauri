@@ -410,13 +410,16 @@ export default function App() {
    * badges are the backend's own sums over the learner's whole history. If it
    * fails, the screen keeps what it has; if the learner was changed, or logged
    * out or in, while it was on its way, it is stale and dropped. */
-  async function refreshSnapshot() {
+  /** Reads Home again, and answers what it read: `null` when it could not. */
+  async function refreshSnapshot(): Promise<AppSnapshot | null> {
     const edits = learnerEdits.current;
     try {
       const fresh = await bridge.bootstrap();
       if (learnerEdits.current === edits) adopt(fresh);
+      return fresh;
     } catch {
       // The next re-read catches up.
+      return null;
     }
   }
 
@@ -519,17 +522,17 @@ export default function App() {
   /** Ella's lesson, the one she has ready: Home's Today's talk once she has
    * one, the mentor card's "Start the lesson", or "Talk with Ella" when she
    * asks for a chat first. */
-  async function handleLesson() {
-    if (checkFirst()) return;
+  async function handleLesson(from: AppSnapshot | null = snapshot, begin: () => Promise<void> = startLessonNow) {
+    if (checkFirst(from)) return;
     // Quick practice first, while its step is still to do: the lesson opens
     // from the step's end.
-    const due = snapshot?.lesson?.step;
+    const due = from?.lesson?.step;
     if (due) {
       setStep(due);
       setScreen("step");
       return;
     }
-    await startLessonNow();
+    await begin();
   }
 
   /** A lesson is being started: a second press, by Enter or a click, while
@@ -560,6 +563,17 @@ export default function App() {
       setTopicPartner(null);
       setFinished(null);
       setScreen("talk");
+    });
+  }
+
+  /** "Start the lesson" at Quick practice's end: through `handleLesson`, on
+   * Home read again, as every lesson starts. The level check, should it have
+   * fallen due, comes first; and should the lesson have moved to another
+   * skill meanwhile, that skill's step comes before it. */
+  async function lessonFromStep() {
+    await startingOnce(async () => {
+      const fresh = (await refreshSnapshot()) ?? snapshot;
+      await handleLesson(fresh, beginLesson);
     });
   }
 
@@ -733,8 +747,8 @@ export default function App() {
 
   /** Opens the level check in place of a talk while one is owed. True when
    * it did, and the talk asked for waits. */
-  function checkFirst(): boolean {
-    if (!snapshot?.placement_recheck_due) return false;
+  function checkFirst(from: AppSnapshot | null = snapshot): boolean {
+    if (!from?.placement_recheck_due) return false;
     openLevelCheck(false);
     return true;
   }
@@ -1181,7 +1195,7 @@ export default function App() {
             step={step}
             // The step stays on screen until the lesson opens over it, so a
             // lesson that cannot start leaves its end, not an empty screen.
-            onLesson={() => void startLessonNow()}
+            onLesson={() => void lessonFromStep()}
             busy={busy}
             onLeave={() => {
               setStep(null);
