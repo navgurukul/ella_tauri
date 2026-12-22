@@ -1,7 +1,7 @@
-# Every hour, NavGurukul's release gate (navgurukul/technical-os) checks Ella Desktop's releases: it makes
+# Every hour, NavGurukul's release gate (navgurukul/apps-release-pipeline) checks Ella Desktop's releases: it makes
 # the newest prerelease the latest release, which every installed copy updates to, once it has had its
 # tester hours with no blocker; and it puts a new latest release back on a blocker, so copies that haven't
-# updated stay on the one before. The limits are Ella Desktop's row in technical-os's registry/apps.toml;
+# updated stay on the one before. The limits are Ella Desktop's row in apps-release-pipeline's registry/apps.toml;
 # while its mode there is "dry-run", the gate only says what it would do.
 #
 # To stop a release: open an issue labelled `blocker`. To hold one build: add it to the repository variable
@@ -24,7 +24,7 @@ jobs:
       issues: read
       actions: read
       deployments: write
-    uses: navgurukul/technical-os/.github/workflows/desktop-gate.yml@v1
+    uses: navgurukul/apps-release-pipeline/.github/workflows/desktop-gate.yml@v1
     with:
       frozen: ${{ vars.RELEASE_FREEZE == 'true' }}
       held: ${{ vars.RELEASE_HOLD }}
