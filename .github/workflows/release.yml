@@ -1,7 +1,7 @@
 # Builds the Windows installer, the Apple Silicon Mac app and the Intel Mac app,
 # each on its own runner, into one draft release, together with the signed
 # `latest.json` that installed copies poll for updates. NavGurukul's shared
-# Technical OS (navgurukul/technical-os) then scans every file of it for secrets
+# Technical OS (navgurukul/apps-release-pipeline) then scans every file of it for secrets
 # and publishes it as a prerelease; its release gate (release-gate.yml) makes
 # it the latest release once testers have had it with no blocker.
 #
@@ -24,7 +24,7 @@
 #                   `testers` release's latest.json) offers it at once;
 #   3. latest:      the release gate makes it the latest release after its
 #                   tester hours with no issue labelled `blocker` (limits:
-#                   Ella Desktop's row in technical-os's registry/apps.toml). While
+#                   Ella Desktop's row in apps-release-pipeline's registry/apps.toml). While
 #                   that row's mode is "dry-run", publish it by hand: Releases →
 #                   the version → Edit → untick "Set as a pre-release" and tick
 #                   "Set as the latest release".
@@ -85,7 +85,7 @@ jobs:
     needs: notes
     permissions:
       contents: write
-    uses: navgurukul/technical-os/.github/workflows/desktop-draft.yml@v1
+    uses: navgurukul/apps-release-pipeline/.github/workflows/desktop-draft.yml@v1
     with:
       tag: ${{ github.event.inputs.tag || github.ref_name }}
       name: Ella ${{ github.event.inputs.tag || github.ref_name }}
@@ -101,7 +101,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          repository: navgurukul/technical-os
+          repository: navgurukul/apps-release-pipeline
           ref: v1
           path: .technical-os
           persist-credentials: false
@@ -337,7 +337,7 @@ jobs:
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
     permissions:
       contents: write
-    uses: navgurukul/technical-os/.github/workflows/desktop-publish.yml@v1
+    uses: navgurukul/apps-release-pipeline/.github/workflows/desktop-publish.yml@v1
     with:
       release-id: ${{ needs.draft.outputs.release_id }}
       tester-feed: testers
