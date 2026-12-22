@@ -950,8 +950,11 @@ impl Database {
 
     /// How far the learner is with Quick practice since the last lesson they
     /// took (`crate::lesson_steps`): the skills whose step they answered, and
-    /// whether a lesson has been begun since.
-    pub fn lesson_step_state(&self) -> EllaResult<crate::lesson_steps::StepState> {
+    /// whether a lesson on `skill`, the waiting lesson's, has been begun
+    /// since. One begun on another skill and left is no reason to hide the
+    /// step before this one: when the lesson moves to another skill before it
+    /// is taken, the new skill's step is theirs to do.
+    pub fn lesson_step_state(&self, skill: &str) -> EllaResult<crate::lesson_steps::StepState> {
         let connection = self.connection()?;
         let last: i64 = connection.query_row(LAST_LESSON, [], |row| row.get(0))?;
         let mut statement = connection.prepare("SELECT skill FROM lesson_steps WHERE after_seq = ?1")?;
@@ -959,8 +962,8 @@ impl Database {
             .query_map([last], |row| row.get::<_, String>(0))?
             .collect::<Result<_, _>>()?;
         let begun: bool = connection.query_row(
-            "SELECT EXISTS (SELECT 1 FROM sessions WHERE rowid > ?1 AND kind = 'lesson')",
-            [last],
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE rowid > ?1 AND kind = 'lesson' AND target_skill = ?2)",
+            params![last, skill],
             |row| row.get(0),
         )?;
         Ok(crate::lesson_steps::StepState { begun, written })

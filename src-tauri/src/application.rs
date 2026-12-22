@@ -916,7 +916,7 @@ impl AppService {
         }
         let key = plan.target.key.as_str();
         let step = lesson_steps::step_for(key)?;
-        let state = self.database.lesson_step_state().unwrap_or_else(|error| {
+        let state = self.database.lesson_step_state(key).unwrap_or_else(|error| {
             eprintln!("[lesson] could not tell whether the step before the lesson is done: {error}");
             lesson_steps::StepState { begun: true, ..Default::default() }
         });
@@ -951,7 +951,7 @@ impl AppService {
         let (position, _) = self.placement()?;
         if let Some(plan) = self.lesson_plan(&position)? {
             if plan.target.key == key {
-                let state = self.database.lesson_step_state()?;
+                let state = self.database.lesson_step_state(key)?;
                 let step = lesson_steps::step_for(key).expect("a written step, checked above");
                 if lesson_steps::still_to_do(key, step, &state) {
                     self.database.keep_lesson_step(key, &serde_json::to_string(&kept)?, &now())?;
@@ -7778,7 +7778,7 @@ mod curriculum_flow_tests {
         let partial = format!("-{}", &picks[1..]);
         assert_eq!(service.keep_lesson_step(&skill, &partial).unwrap(), KeptStep { done: false });
         assert_eq!(service.bootstrap().unwrap().lesson.unwrap().step, Some(step));
-        assert!(service.database.lesson_step_state().unwrap().written.is_empty());
+        assert!(service.database.lesson_step_state(&skill).unwrap().written.is_empty());
 
         // Answered to its end, right or not, it is done, and the lesson is
         // offered without it.
@@ -7787,10 +7787,10 @@ mod curriculum_flow_tests {
         let after = service.bootstrap().unwrap().lesson.expect("the lesson waits");
         assert_eq!(after.step, None);
         assert_eq!(after.title, curriculum::skill_at(&skill).unwrap().2.label);
-        assert_eq!(service.database.lesson_step_state().unwrap().written, HashSet::from([skill.clone()]));
+        assert_eq!(service.database.lesson_step_state(&skill).unwrap().written, HashSet::from([skill.clone()]));
         // Sent again, it adds nothing and says done all the same.
         assert_eq!(service.keep_lesson_step(&skill, &picks).unwrap(), KeptStep { done: true });
-        assert_eq!(service.database.lesson_step_state().unwrap().written.len(), 1);
+        assert_eq!(service.database.lesson_step_state(&skill).unwrap().written.len(), 1);
         // The lesson opens on its skill, as it always has.
         let session = service.start_lesson().unwrap();
         let meta = service.database.session_curriculum(&session.id).unwrap();
@@ -7804,7 +7804,7 @@ mod curriculum_flow_tests {
         // Another skill's step, answered late or early, is not this lesson's.
         let other = curriculum::skill_key("A1", "U1-VOC-01");
         assert_eq!(service.keep_lesson_step(&other, "00000").unwrap(), KeptStep { done: true });
-        assert!(service.database.lesson_step_state().unwrap().written.is_empty());
+        assert!(service.database.lesson_step_state(&skill).unwrap().written.is_empty());
         let (step, picks) = step_and_right_picks(&service);
 
         // A lesson once begun has no step: one left part way never sends the
@@ -7814,7 +7814,39 @@ mod curriculum_flow_tests {
         let lesson = service.bootstrap().unwrap().lesson.expect("still ready: not yet taken");
         assert_eq!(lesson.step, None, "was {step:?}");
         assert_eq!(service.keep_lesson_step(&skill, &picks).unwrap(), KeptStep { done: true });
-        assert!(service.database.lesson_step_state().unwrap().written.is_empty());
+        assert!(service.database.lesson_step_state(&skill).unwrap().written.is_empty());
+    }
+
+    #[test]
+    fn a_lesson_begun_on_one_skill_and_left_hides_no_step_once_the_lesson_moves_to_another() {
+        // As in review: a lesson ready on one skill, begun and left part way.
+        let skill = curriculum::skill_key("A1", "U1-GRA-01");
+        let service = lesson_ready_on(&skill, true);
+        step_and_right_picks(&service);
+        let session = service.start_lesson().unwrap();
+        service.send_text_turn(&session.id, "I walked to school yesterday").unwrap();
+        assert!(service.database.lesson_step_state(&skill).unwrap().begun);
+
+        // A later assessment clears that skill and leaves another stuck: the
+        // lesson moves to it, and so does Quick practice.
+        let other = curriculum::skill_key("A1", "U1-VOC-01");
+        give(
+            &service,
+            vec![
+                SkillProgress { mastery: 0.9, misses: 0, ..SkillProgress::fresh(&skill) },
+                SkillProgress { misses: 2, ..SkillProgress::fresh(&other) },
+            ],
+        );
+        assert!(!service.database.lesson_step_state(&other).unwrap().begun);
+        let lesson = service.bootstrap().unwrap().lesson.expect("a stuck skill is enough");
+        assert_eq!(lesson.title, curriculum::skill_at(&other).unwrap().2.label);
+        let (step, picks) = step_and_right_picks(&service);
+        let lesson_steps::StepView::Written { skill: on, .. } = &step;
+        assert_eq!(on, &other);
+        // And its answers are kept, as the waiting lesson's step.
+        assert_eq!(service.keep_lesson_step(&other, &picks).unwrap(), KeptStep { done: true });
+        assert_eq!(service.database.lesson_step_state(&other).unwrap().written, HashSet::from([other.clone()]));
+        assert_eq!(service.bootstrap().unwrap().lesson.unwrap().step, None);
     }
 
     #[test]
@@ -7824,7 +7856,7 @@ mod curriculum_flow_tests {
         let (_, picks) = step_and_right_picks(&service);
         assert_eq!(service.keep_lesson_step(&skill, &picks).unwrap(), KeptStep { done: true });
         take_lesson(&service);
-        assert_eq!(service.database.lesson_step_state().unwrap(), lesson_steps::StepState::default());
+        assert_eq!(service.database.lesson_step_state(&skill).unwrap(), lesson_steps::StepState::default());
 
         // The next lesson's step is the learner's to do, even on a skill
         // whose step they did before the last one.
