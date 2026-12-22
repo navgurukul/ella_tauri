@@ -24,6 +24,8 @@ import type {
   Learner,
   LearnerProgress,
   IslandCrossing,
+  QuestsAfterTalk,
+  ChestOpened,
   LevelView,
   Message,
   ChainMoved,
@@ -191,6 +193,8 @@ class TauriBridge implements EllaBridge {
     });
   levels = () => invoke<LevelView[]>("levels");
   islandCrossing = (sessionId: string) => invoke<IslandCrossing | null>("island_crossing", { sessionId });
+  talkQuests = (sessionId: string) => invoke<QuestsAfterTalk | null>("talk_quests", { sessionId });
+  openQuestChest = (day: string) => invoke<ChestOpened>("open_quest_chest", { day });
   startChore = (choreId: string) => invoke<Session>("start_chore", { choreId });
   getSession = (sessionId: string) => invoke<Session>("get_session", { sessionId });
   speakOpening = (sessionId: string) => invoke<SpokenLine>("speak_opening", { sessionId });

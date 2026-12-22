@@ -47,10 +47,14 @@ export function HomeScreen({
   onAllTopics,
   onLevelCheck,
   onIslands,
+  onQuests,
 }: {
   snapshot: AppSnapshot;
   /** The island map, from its card on the rail, while it is switched on. */
   onIslands?: () => void;
+  /** The day's quests, from the chest on the island card: the sheet, or a
+   * ready chest opened. */
+  onQuests?: () => void;
   busy: boolean;
   /** How Ella greets the learner, as on Ella Mobile: eager for the next talk,
    * or happy once they have finished one. */
@@ -195,7 +199,9 @@ export function HomeScreen({
         <aside className="rail">
           {snapshot.standing && <LevelCard standing={snapshot.standing} onOpen={onLevels} />}
 
-          {snapshot.path && onIslands && <IslandStrip path={snapshot.path} onOpen={onIslands} />}
+          {snapshot.path && onIslands && (
+            <IslandStrip path={snapshot.path} onOpen={onIslands} quests={snapshot.quests} onQuests={onQuests} />
+          )}
 
           {unfinished && (
             <section className="card card--resume">

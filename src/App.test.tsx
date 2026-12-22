@@ -2197,6 +2197,64 @@ describe("Ella levels", () => {
     }
   });
 
+  it("opens the day's chest from Home's island card once all three quests are done, and shows it open after", async () => {
+    await saveLearner("Asha", 14);
+    const PATH = {
+      island: 0,
+      islands: [{ name: "Sri Lanka", stops: 4 }],
+      walked: 1,
+      part: 1,
+      ready: false,
+      talks_left: 1,
+      goals: [{ kind: "words", have: 4, need: 10 }],
+      done: false,
+    };
+    const done = [
+      { kind: "talks", need: 1, title: "Have a talk", have: 1, done: true },
+      { kind: "xp", need: 20, title: "Earn 20 XP", have: 20, done: true },
+      { kind: "lesson", need: 1, title: "Do a lesson", have: 1, done: true },
+    ] as const;
+    let opened = false;
+    const read = bridge.bootstrap.bind(bridge);
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      if (!snapshot.learner) return snapshot;
+      return {
+        ...snapshot,
+        news: null,
+        path: PATH,
+        quests: {
+          day: "2026-12-22",
+          quests: [...done],
+          chest: opened ? { state: "open" as const, shells: 14 } : { state: "ready" as const },
+        },
+      };
+    });
+    const open = vi.fn(async () => {
+      opened = true;
+      return { shells: 14, total: 14 };
+    });
+    (bridge as EllaBridge).openQuestChest = open;
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      fireEvent.click(screen.getByRole("button", { name: "Your chest is ready! All three done. Tap to open it!" }));
+      expect(open).toHaveBeenCalledWith("2026-12-22");
+      expect(await screen.findByText("Chest opened!", {}, { timeout: 3000 })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Collect" }));
+      expect(screen.queryByTestId("chest-celebration")).not.toBeInTheDocument();
+      expect(screen.getByTestId("quests-badge")).toHaveClass("is-open");
+
+      // Open, a tap shows the sheet, and never opens the chest again.
+      fireEvent.click(screen.getByTestId("quests-badge"));
+      expect(await screen.findByText("All three done. You got 14 shells.")).toBeInTheDocument();
+      expect(open).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (bridge as EllaBridge).openQuestChest;
+      home.mockRestore();
+    }
+  });
+
   it("shows a placement picked up again from Home as one, and places nobody when it is ended early", async () => {
     await saveLearner("Isha", 13);
     const open = await bridge.startPlacement();
