@@ -149,6 +149,28 @@ describe("Quick practice", () => {
     expect(props.onLeave).toHaveBeenCalledTimes(1);
   });
 
+  it("starts nothing more from its end while the app is busy starting the lesson", async () => {
+    const props = { onLesson: vi.fn(), onLeave: vi.fn(), onKept: vi.fn() };
+    const { rerender } = render(<LessonStepScreen step={STEP} {...props} />);
+    for (const key of ["2", "1", "3"]) {
+      fireEvent.keyDown(window, { key });
+      fireEvent.keyDown(window, { key: "Enter" });
+    }
+    await waitFor(() => expect(said()).toBe(STEP_OUTRO));
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(props.onLesson).toHaveBeenCalledTimes(1);
+
+    // While the lesson is being started, Enter and the end's buttons do nothing.
+    rerender(<LessonStepScreen step={STEP} {...props} busy />);
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Start the lesson" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Later" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Start the lesson" }));
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(props.onLesson).toHaveBeenCalledTimes(1);
+    expect(props.onLeave).not.toHaveBeenCalled();
+  });
+
   it("reads out the sentence with its right answer, as the backend does", () => {
     expect(spokenOf(STEP.questions[0])).toBe("I am a student.");
     expect(spokenOf({ text: "What does it mean?", options: ["a", "Being late."], answer: 1, why: "" })).toBe(

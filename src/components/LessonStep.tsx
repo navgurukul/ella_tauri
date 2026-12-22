@@ -47,6 +47,9 @@ interface LessonStepProps {
   onLeave: () => void;
   /** The step is kept as done: Home's lesson now comes without it. */
   onKept: () => void;
+  /** The app is busy, as while the lesson is being started: Enter and the
+   * end's buttons do nothing, so a second press starts no second lesson. */
+  busy?: boolean;
 }
 
 /**
@@ -64,7 +67,7 @@ interface LessonStepProps {
  *
  * On a laptop the answers can be picked with 1, 2 and 3, and Enter moves on.
  */
-export function LessonStepScreen({ step, onLesson, onLeave, onKept }: LessonStepProps) {
+export function LessonStepScreen({ step, onLesson, onLeave, onKept, busy = false }: LessonStepProps) {
   const count = step.questions.length;
   /** What was picked for each question the first time it was asked: what is
    * kept, and what the end counts. */
@@ -199,7 +202,7 @@ export function LessonStepScreen({ step, onLesson, onLeave, onKept }: LessonStep
       next();
     } else if (phase === "done") {
       event.preventDefault();
-      startLesson();
+      if (!busy) startLesson();
     }
   };
   useEffect(() => {
@@ -274,11 +277,11 @@ export function LessonStepScreen({ step, onLesson, onLeave, onKept }: LessonStep
           </div>
         ) : phase === "done" ? (
           <div className="step-end-actions">
-            <button type="button" className="btn btn--step" onClick={startLesson}>
+            <button type="button" className="btn btn--step" disabled={busy} onClick={startLesson}>
               <Mic size={18} aria-hidden="true" />
               Start the lesson
             </button>
-            <button type="button" className="link-button step-later" onClick={leave}>
+            <button type="button" className="link-button step-later" disabled={busy} onClick={leave}>
               Later
             </button>
           </div>

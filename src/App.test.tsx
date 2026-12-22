@@ -2732,6 +2732,77 @@ describe("Ella's lessons", () => {
     }
   });
 
+  /** A one-question written step on `skill`, its right answer "green". */
+  function oneQuestionStep(skill: string, title: string) {
+    return {
+      kind: "written" as const,
+      title,
+      skill,
+      ask: "Tap the word that fits.",
+      questions: [{ text: "Grass is ___.", options: ["blue", "green", "pink"], answer: 1, why: "Grass is green." }],
+    };
+  }
+
+  /** Home with Ella's lesson ready, read from `lesson()` each time Home is
+   * read, and Quick practice kept as done. */
+  function lessonReadAs(lesson: () => Record<string, unknown> | null, recheck: () => boolean = () => false) {
+    const read = bridge.bootstrap.bind(bridge);
+    bridge.keepLessonStep = vi.fn(async () => ({ done: true }));
+    return vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      if (!snapshot.learner) return snapshot;
+      const ready = lesson();
+      return {
+        ...snapshot,
+        placement_recheck_due: recheck(),
+        lesson: ready && { title: "Colours and numbers", detail: "Two talks have been had.", topic: snapshot.topics[0], overdue: false, ...ready },
+      } as typeof snapshot;
+    });
+  }
+
+  /** Answers the one-question step on screen and reaches its end. */
+  async function answerTheStep(title: string) {
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "green" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByRole("button", { name: "Start the lesson" });
+  }
+
+  it("starts one lesson from Quick practice's end, however often Enter is pressed", async () => {
+    await saveLearner("Asha", 14);
+    let kept = false;
+    const ready = lessonReadAs(() => (kept ? {} : { step: oneQuestionStep("A1:U1-VOC-01", "Pick the word") }));
+    bridge.keepLessonStep = vi.fn(async () => {
+      kept = true;
+      return { done: true };
+    });
+    const real = bridge.startLesson.bind(bridge);
+    let open: () => void = () => {};
+    const lesson = vi.spyOn(bridge, "startLesson").mockImplementation(
+      () => new Promise((resolve) => (open = () => void real().then(resolve))),
+    );
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      fireEvent.click(within(document.querySelector(".today__card") as HTMLElement).getByRole("button", { name: "Start quick practice" }));
+      await answerTheStep("Pick the word");
+      (document.activeElement as HTMLElement | null)?.blur();
+      // Enter, and again while Ella's opening line is still being written.
+      fireEvent.keyDown(window, { key: "Enter" });
+      await waitFor(() => expect(lesson).toHaveBeenCalledTimes(1));
+      fireEvent.keyDown(window, { key: "Enter" });
+      fireEvent.click(screen.getByRole("button", { name: "Start the lesson" }));
+      await act(async () => {});
+      open();
+      await screen.findByText("End talk");
+      expect(lesson).toHaveBeenCalledTimes(1);
+    } finally {
+      ready.mockRestore();
+      lesson.mockRestore();
+      delete bridge.keepLessonStep;
+    }
+  });
+
   it("counts down the talks to her next lesson on Home and the mentor card", async () => {
     await saveLearner("Asha", 14);
     const read = bridge.bootstrap.bind(bridge);

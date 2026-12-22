@@ -532,8 +532,27 @@ export default function App() {
     await startLessonNow();
   }
 
-  /** Ella's lesson itself, with no step before it: from Quick practice's end. */
+  /** A lesson is being started: a second press, by Enter or a click, while
+   * the first is still under way starts no second one. */
+  const lessonStarting = useRef(false);
+
+  /** Runs `start` unless a lesson is already being started. */
+  async function startingOnce(start: () => Promise<void>) {
+    if (lessonStarting.current) return;
+    lessonStarting.current = true;
+    try {
+      await start();
+    } finally {
+      lessonStarting.current = false;
+    }
+  }
+
+  /** Ella's lesson itself, with no step before it. */
   async function startLessonNow() {
+    await startingOnce(beginLesson);
+  }
+
+  async function beginLesson() {
     await run(async () => {
       const created = await bridge.startLesson();
       talkStarted("lesson", created);
@@ -1163,6 +1182,7 @@ export default function App() {
             // The step stays on screen until the lesson opens over it, so a
             // lesson that cannot start leaves its end, not an empty screen.
             onLesson={() => void startLessonNow()}
+            busy={busy}
             onLeave={() => {
               setStep(null);
               setScreen("home");
