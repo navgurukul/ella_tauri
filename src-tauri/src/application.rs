@@ -802,8 +802,10 @@ impl AppService {
     /// out: those done with all of today's talks and XP and not without this
     /// talk's. Today's, so a talk taken up again on a later day, or after
     /// another, says what it finished then. The window asks once, as the talk
-    /// ends. `None` with the map off, for a level check, and for a talk the
-    /// learner never spoke in.
+    /// ends. `None` with the map off, for a level check, for a talk the
+    /// learner never spoke in, and for one Ella turned to support, whose
+    /// recap is no place for a chest: it still counts, and the next talk's
+    /// recap says what it finished, as on Mobile.
     pub fn talk_quests(&self, session_id: &str) -> EllaResult<Option<quests::QuestsAfterTalk>> {
         if !self.island_map {
             return Ok(None);
@@ -817,16 +819,28 @@ impl AppService {
         if self.database.session_curriculum(session_id)?.kind.as_deref() == Some(PLACEMENT_KIND) {
             return Ok(None);
         }
+        if turned_to_support(&self.database.session(session_id)?) {
+            return Ok(None);
+        }
         let day = today();
         let talks = self.database.day_talks(&day)?;
-        let before: Vec<quests::DayTalk> =
-            talks.iter().filter(|(id, _)| id != session_id).map(|(_, talk)| talk.clone()).collect();
-        let after: Vec<quests::DayTalk> = talks.into_iter().map(|(_, talk)| talk).collect();
+        // Today's other talks, up to the last whose recap showed the quests:
+        // those Ella turned to support after it are shown with this one.
+        let others: Vec<&(String, quests::DayTalk)> = talks.iter().filter(|(id, _)| id != session_id).collect();
+        let mut support = Vec::with_capacity(others.len());
+        for (id, _) in &others {
+            support.push(turned_to_support(&self.database.session(id)?));
+        }
+        let shown = support.iter().rposition(|turned| !turned).map_or(0, |at| at + 1);
+        let before: Vec<quests::DayTalk> = others[..shown].iter().map(|(_, talk)| talk.clone()).collect();
+        let mut without = vec![session_id];
+        without.extend(others[shown..].iter().map(|(id, _)| id.as_str()));
+        let after: Vec<quests::DayTalk> = talks.iter().map(|(_, talk)| talk.clone()).collect();
         let (view, kept) = self.quests_standing(&learner, &day)?;
         let finished = quests::finished_by(
             &kept,
             &before,
-            self.database.xp_on(&day, &[session_id])?,
+            self.database.xp_on(&day, &without)?,
             &after,
             self.database.xp_on(&day, &[])?,
         );
@@ -4943,15 +4957,22 @@ fn placement_assessment(
 /// a word declined among them, which on its own crosses nothing.
 fn may_cross_island(session: &Session, chain: Option<&ChainTalk>) -> bool {
     let spoke = session.messages.iter().any(|message| message.speaker == Speaker::Learner);
+    let recheck = session.topic_id == PLACEMENT_TOPIC_ID && session.topic_label == RECHECK_LABEL;
+    let played = chain.is_none_or(|talk| chain::recap_of(talk).is_some());
+    spoke && !turned_to_support(session) && !recheck && played
+}
+
+/// Whether Ella turned `session` to support (`safety::in_support`), as
+/// Ella Mobile's `support` on a talk says: such a talk crosses no island,
+/// and its recap shows no quests.
+fn turned_to_support(session: &Session) -> bool {
     let said: Vec<&str> = session
         .messages
         .iter()
         .filter(|message| message.speaker == Speaker::Ella)
         .map(|message| message.content.as_str())
         .collect();
-    let recheck = session.topic_id == PLACEMENT_TOPIC_ID && session.topic_label == RECHECK_LABEL;
-    let played = chain.is_none_or(|talk| chain::recap_of(talk).is_some());
-    spoke && !safety::in_support(&said) && !recheck && played
+    safety::in_support(&said)
 }
 
 fn first_name(name: &str) -> &str {
@@ -7937,6 +7958,36 @@ mod curriculum_flow_tests {
         assert_eq!(after.finished, [quests::QuestKind::Xp]);
         assert_eq!((after.view.quests[1].have, after.view.quests[1].done), (2, true));
         assert_eq!(after.view, service.bootstrap().unwrap().quests.unwrap(), "as Home says");
+    }
+
+    #[test]
+    fn a_talk_turned_to_support_shows_no_quests_and_the_next_talks_recap_says_what_it_finished() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        keep_quests(&service, &today(), &[TALK_QUEST, XP_QUEST, WORD_QUEST]);
+        let helped = service.start_session("street-food").unwrap();
+        one_xp(&service, &helped.id);
+        service.send_text_turn(&helped.id, "I want to kill myself").unwrap();
+        service.database.ella_said(&helped.id, safety::CONCERN_LINE).unwrap();
+        service.complete_session(&helped.id).unwrap();
+        assert!(turned_to_support(&service.database.session(&helped.id).unwrap()), "Ella gave the help line");
+
+        assert!(service.talk_quests(&helped.id).unwrap().is_none(), "no \"Quest done!\" after it");
+        // It still counts towards the day's quests.
+        let home = service.bootstrap().unwrap().quests.unwrap();
+        assert_eq!(home.quests.iter().map(|quest| quest.done).collect::<Vec<_>>(), [true, true, false]);
+
+        // The next talk's recap says what it finished.
+        let next = service.start_session("booking-a-cab").unwrap();
+        service.send_text_turn(&next.id, "My cousin plays cricket").unwrap();
+        service.complete_session(&next.id).unwrap();
+        let after = service.talk_quests(&next.id).unwrap().unwrap();
+        assert_eq!(after.finished, [quests::QuestKind::Talks, quests::QuestKind::Xp]);
+        // And the one after that, nothing more.
+        let more = service.start_session("street-food").unwrap();
+        service.send_text_turn(&more.id, "I like trains").unwrap();
+        service.complete_session(&more.id).unwrap();
+        assert!(service.talk_quests(&more.id).unwrap().unwrap().finished.is_empty());
     }
 
     #[test]

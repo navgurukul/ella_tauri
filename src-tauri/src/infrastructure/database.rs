@@ -169,6 +169,18 @@ impl Database {
         Ok(())
     }
 
+    /// Keeps `content` as Ella's next line in the talk `session_id`, as if
+    /// she had said it: for a test that needs a line the engine never says.
+    #[cfg(test)]
+    pub fn ella_said(&self, session_id: &str, content: &str) -> EllaResult<()> {
+        self.connection()?.execute(
+            "INSERT INTO messages(id, session_id, speaker, content, turn_number, created_at)
+             SELECT ?1, ?2, 'ella', ?3, COALESCE(MAX(turn_number), 0) + 1, ?4 FROM messages WHERE session_id = ?2",
+            params![uuid::Uuid::new_v4().to_string(), session_id, content, chrono::Utc::now().to_rfc3339()],
+        )?;
+        Ok(())
+    }
+
     #[cfg(test)]
     pub fn backdate(&self, session_id: &str, days: i64) -> EllaResult<()> {
         let connection = self.connection()?;

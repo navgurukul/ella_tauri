@@ -12,7 +12,8 @@
 //!   an answer was right. How far the learner is with each is worked out
 //!   from the day's talks and XP each time ([`have_of`]), so each ticks off
 //!   as a talk ends, and the talk's end says which it finished
-//!   ([`finished_by`]).
+//!   ([`finished_by`]). A talk Ella turned to support counts, but its own
+//!   end shows no quests; the next talk's says what it finished.
 //! - Once all three are done there is a chest. Opened, it holds
 //!   [`CHEST_SHELLS`] shells and up to [`CHEST_BONUS`] more at random
 //!   ([`daily_chest_shells`]), kept by the day, so it is opened once.
@@ -31,8 +32,6 @@
 //!   the day's first talk, each lesson stop, each level and streak
 //!   milestones, to spend on a pet, which Desktop does not have yet: those
 //!   come with it, as does the souvenir in an island's chest.
-//! - No talk turns to support on Desktop, so none is set aside when a talk's
-//!   end says which quests it finished.
 //!
 //! Every number here is Mobile's, changed there first.
 
