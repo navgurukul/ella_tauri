@@ -762,8 +762,7 @@ impl AppService {
         Ok((quests::read_quests(&kept), done))
     }
 
-    /// `day`'s quests as the talks up to rowid `upto` leave them, and its
-    /// chest: open once its shells are kept, else ready once all are done,
+    /// `day`'s quests as its talks leave them, and its chest: open once its shells are kept, else ready once all are done,
     /// which is kept the first time it is seen, so yesterday's can still be
     /// opened. Today's news quest is today's word while Home has no story to
     /// talk about (`quests::as_doable`).
@@ -771,17 +770,16 @@ impl AppService {
         &self,
         learner: &Learner,
         day: &str,
-        upto: i64,
     ) -> EllaResult<(quests::QuestsView, Vec<quests::Quest>)> {
         let (kept, done) = self.day_quests(learner, day)?;
-        let talks = self.database.day_talks(day, upto)?;
+        let talks: Vec<quests::DayTalk> = self.database.day_talks(day)?.into_iter().map(|(_, talk)| talk).collect();
         let kept = if day == today() {
             let revises = self.quests_able()?.revises;
             quests::as_doable(kept, &talks, self.news_today()?.is_some(), revises)
         } else {
             kept
         };
-        let xp = self.database.xp_on(day, upto)?;
+        let xp = self.database.xp_on(day, &[])?;
         let opened = self.database.kept_shells(quests::QUEST_REASON, day)?;
         let view = quests::standing(day, &kept, &talks, xp, opened);
         if view.chest.state == quests::ChestState::Ready && done.is_none() {
@@ -796,15 +794,16 @@ impl AppService {
         if !self.island_map {
             return Ok(None);
         }
-        Ok(Some(self.quests_standing(learner, &today(), i64::MAX)?.0))
+        Ok(Some(self.quests_standing(learner, &today())?.0))
     }
 
-    /// The day's quests as the talk `session_id` left them, and the ones it
-    /// finished, for its recap: those done with it and not without it,
-    /// counting the talks and XP of the day it began on up to it. Worked out
-    /// again each time from what is kept, so asked again it says the same, as
-    /// Mobile's, kept with the talk's end, does. `None` with the map off, for
-    /// a level check, and for a talk the learner never spoke in.
+    /// Today's quests as the talk `session_id` leaves them, and the ones it
+    /// finished, for its recap, as Ella Mobile's `questsAtEnd` works them
+    /// out: those done with all of today's talks and XP and not without this
+    /// talk's. Today's, so a talk taken up again on a later day, or after
+    /// another, says what it finished then. The window asks once, as the talk
+    /// ends. `None` with the map off, for a level check, and for a talk the
+    /// learner never spoke in.
     pub fn talk_quests(&self, session_id: &str) -> EllaResult<Option<quests::QuestsAfterTalk>> {
         if !self.island_map {
             return Ok(None);
@@ -812,22 +811,24 @@ impl AppService {
         let Some(learner) = self.database.signed_in_learner()? else {
             return Ok(None);
         };
-        let Some((rowid, day)) = self.database.talk_place(session_id)? else {
-            return Ok(None);
-        };
-        let before = self.database.day_talks(&day, rowid - 1)?;
-        let after = self.database.day_talks(&day, rowid)?;
-        let ended = self.database.session_curriculum(session_id)?.kind;
-        if after.len() == before.len() || ended.as_deref() == Some(PLACEMENT_KIND) {
+        if !self.database.spoke_in(session_id)? {
             return Ok(None);
         }
-        let (view, kept) = self.quests_standing(&learner, &day, rowid)?;
+        if self.database.session_curriculum(session_id)?.kind.as_deref() == Some(PLACEMENT_KIND) {
+            return Ok(None);
+        }
+        let day = today();
+        let talks = self.database.day_talks(&day)?;
+        let before: Vec<quests::DayTalk> =
+            talks.iter().filter(|(id, _)| id != session_id).map(|(_, talk)| talk.clone()).collect();
+        let after: Vec<quests::DayTalk> = talks.into_iter().map(|(_, talk)| talk).collect();
+        let (view, kept) = self.quests_standing(&learner, &day)?;
         let finished = quests::finished_by(
             &kept,
             &before,
-            self.database.xp_on(&day, rowid - 1)?,
+            self.database.xp_on(&day, &[session_id])?,
             &after,
-            self.database.xp_on(&day, rowid)?,
+            self.database.xp_on(&day, &[])?,
         );
         Ok(Some(quests::QuestsAfterTalk { view, finished }))
     }
@@ -856,7 +857,7 @@ impl AppService {
         let mut done = done_at.is_some();
         let mut view = None;
         if day == today {
-            let (now, _) = self.quests_standing(&learner, day, i64::MAX)?;
+            let (now, _) = self.quests_standing(&learner, day)?;
             done |= now.chest.state != quests::ChestState::Locked;
             view = Some(now);
         }
@@ -7872,14 +7873,10 @@ mod curriculum_flow_tests {
         assert_eq!(after.view.chest.state, quests::ChestState::Ready);
         assert_eq!(service.bootstrap().unwrap().quests.unwrap().chest.state, quests::ChestState::Ready);
         assert!(service.database.day_quests(&today).unwrap().unwrap().1.is_some(), "seen done, and kept so");
-        // A talk after it finishes nothing more; the first, asked again, says the same.
+        // A talk after it finishes nothing more.
         let more = service.start_session("booking-a-cab").unwrap();
         service.send_text_turn(&more.id, "My cousin plays cricket").unwrap();
         assert_eq!(service.talk_quests(&more.id).unwrap().unwrap().finished, []);
-        assert_eq!(
-            service.talk_quests(&first.id).unwrap().unwrap().finished,
-            [quests::QuestKind::Talks, quests::QuestKind::Xp]
-        );
 
         // Opened: ten shells, and up to ten more.
         let opened = service.open_quest_chest(&today).unwrap();
@@ -7892,6 +7889,54 @@ mod curriculum_flow_tests {
         assert_eq!((again.shells, again.total), (opened.shells, opened.shells));
         let snapshot = service.bootstrap().unwrap();
         assert_eq!((snapshot.quests.unwrap().chest, snapshot.shells), (open, Some(opened.shells)));
+    }
+
+    /// Twelve seconds of audio for four words: one XP.
+    fn one_xp(service: &AppService, session_id: &str) {
+        service.send_voice_turn(session_id, vec![0; 192_000], 16_000, Some("I ate poha today".into())).unwrap();
+    }
+
+    #[test]
+    fn a_talk_taken_up_again_the_next_day_says_what_it_finished_today() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        let yesterday = day_before(&today(), 1);
+        keep_quests(&service, &yesterday, &[TALK_QUEST, XP_QUEST, WORD_QUEST]);
+        keep_quests(&service, &today(), &[TALK_QUEST, XP_QUEST, WORD_QUEST]);
+        // Begun yesterday and left open; taken up today, where it earns an XP.
+        let talk = service.start_session("street-food").unwrap();
+        service.send_text_turn(&talk.id, "My cousin plays cricket").unwrap();
+        service.database.backdate(&talk.id, 1).unwrap();
+        one_xp(&service, &talk.id);
+        service.complete_session(&talk.id).unwrap();
+
+        let after = service.talk_quests(&talk.id).unwrap().expect("today's quests after it");
+        assert_eq!(after.view.day, today());
+        assert_eq!(after.finished, [quests::QuestKind::Xp], "today's XP; it began yesterday, so no talk today");
+        let home = service.bootstrap().unwrap().quests.unwrap();
+        assert_eq!(after.view, home, "as Home says");
+    }
+
+    #[test]
+    fn a_talk_taken_up_again_after_another_says_what_it_finished_then() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        let two_xp = (quests::QuestKind::Xp, 2, "Earn 2 XP");
+        keep_quests(&service, &today(), &[TALK_QUEST, two_xp, WORD_QUEST]);
+        // A is begun and left open; B earns an XP; A, taken up again, one more.
+        let a = service.start_session("street-food").unwrap();
+        service.send_text_turn(&a.id, "My cousin plays cricket").unwrap();
+        let b = service.start_session("booking-a-cab").unwrap();
+        one_xp(&service, &b.id);
+        service.complete_session(&b.id).unwrap();
+        assert!(service.talk_quests(&b.id).unwrap().unwrap().finished.is_empty(), "1 of 2 XP; A was a talk");
+        one_xp(&service, &a.id);
+        service.complete_session(&a.id).unwrap();
+
+        let after = service.talk_quests(&a.id).unwrap().unwrap();
+        assert_eq!(after.finished, [quests::QuestKind::Xp]);
+        assert_eq!((after.view.quests[1].have, after.view.quests[1].done), (2, true));
+        assert_eq!(after.view, service.bootstrap().unwrap().quests.unwrap(), "as Home says");
     }
 
     #[test]

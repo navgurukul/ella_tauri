@@ -1080,61 +1080,59 @@ impl Database {
         Ok(())
     }
 
-    /// The talk `session_id`'s place among the learner's talks, its rowid,
-    /// and the laptop's day it began on, `YYYY-MM-DD`; `None` for no such talk.
-    pub fn talk_place(&self, session_id: &str) -> EllaResult<Option<(i64, String)>> {
+    /// Whether the learner said anything in the talk `session_id`; false for
+    /// no such talk.
+    pub fn spoke_in(&self, session_id: &str) -> EllaResult<bool> {
         let connection = self.connection()?;
-        Ok(connection
-            .query_row(
-                "SELECT rowid, date(started_at, 'localtime') FROM sessions WHERE id = ?1",
-                [session_id],
-                |row| Ok((row.get(0)?, row.get::<_, Option<String>>(1)?)),
-            )
-            .optional()?
-            .and_then(|(rowid, day)| day.map(|day| (rowid, day))))
+        Ok(connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE session_id = ?1 AND speaker = 'learner')",
+            [session_id],
+            |row| row.get(0),
+        )?)
     }
 
     /// The talks the learner spoke in that began on `day`, the laptop's own,
-    /// by the kind each is kept as, in the order they began; only those up
-    /// to the talk at rowid `upto`. What the day's quests count
-    /// (`crate::quests::have_of`), as Mobile's `talksToday` counts them: a
-    /// talk counts once the learner has said something in it.
-    pub fn day_talks(&self, day: &str, upto: i64) -> EllaResult<Vec<crate::quests::DayTalk>> {
+    /// each by its id and the kind it is kept as, in the order they began.
+    /// What the day's quests count (`crate::quests::have_of`), as Mobile's
+    /// `talksToday` counts them: a talk counts once the learner has said
+    /// something in it.
+    pub fn day_talks(&self, day: &str) -> EllaResult<Vec<(String, crate::quests::DayTalk)>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
-            "SELECT s.kind FROM sessions s
-             WHERE date(s.started_at, 'localtime') = ?1 AND s.rowid <= ?2
+            "SELECT s.id, s.kind FROM sessions s
+             WHERE date(s.started_at, 'localtime') = ?1
                AND EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner')
              ORDER BY s.rowid",
         )?;
         let talks = statement
-            .query_map(params![day, upto], |row| Ok(crate::quests::DayTalk { kind: row.get(0)? }))?
+            .query_map([day], |row| Ok((row.get(0)?, crate::quests::DayTalk { kind: row.get(1)? })))?
             .collect::<Result<_, _>>()?;
         Ok(talks)
     }
 
     /// The XP the learner earned on `day`, the laptop's own, as `progress`
     /// works out today's (`crate::xp::tally`): what that day's answers added
-    /// to the total, counting only answers in talks up to the talk at rowid
-    /// `upto`.
-    pub fn xp_on(&self, day: &str, upto: i64) -> EllaResult<u32> {
+    /// to the total, leaving out answers in the talks `except`.
+    pub fn xp_on(&self, day: &str, except: &[&str]) -> EllaResult<u32> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
-            "SELECT m.spoken_ms, m.content, date(m.created_at, 'localtime') = ?1
-             FROM messages m JOIN sessions s ON s.id = m.session_id
-             WHERE m.speaker = 'learner' AND m.spoken_ms IS NOT NULL AND s.rowid <= ?2
+            "SELECT m.session_id, m.spoken_ms, m.content, date(m.created_at, 'localtime') = ?1
+             FROM messages m
+             WHERE m.speaker = 'learner' AND m.spoken_ms IS NOT NULL
                AND date(m.created_at, 'localtime') <= ?1",
         )?;
         let spoken = statement
-            .query_map(params![day, upto], |row| {
+            .query_map([day], |row| {
                 Ok((
-                    row.get::<_, i64>(0)?.max(0) as u64,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Option<bool>>(2)?.unwrap_or(false),
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?.max(0) as u64,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<bool>>(3)?.unwrap_or(false),
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        let xp = crate::xp::tally(spoken.iter().map(|(ms, text, on_day)| (Some(*ms), text.as_str(), *on_day)));
+        let spoken = spoken.iter().filter(|(session, ..)| !except.contains(&session.as_str()));
+        let xp = crate::xp::tally(spoken.map(|(_, ms, text, on_day)| (Some(*ms), text.as_str(), *on_day)));
         Ok(u32::try_from(xp.today).unwrap_or(u32::MAX))
     }
 
