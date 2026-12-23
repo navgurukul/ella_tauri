@@ -2010,6 +2010,26 @@ describe("Ella levels", () => {
     }
   });
 
+  it("asks what a talk earned in shells once it is scored, and shows them on its recap", async () => {
+    const asked = vi.fn(async (_sessionId: string) => ({
+      shells: { earned: [{ for: "day" as const, shells: 5 }], total: 25 },
+    }));
+    (bridge as EllaBridge).talkPet = asked;
+    try {
+      await onboard("Tara");
+      fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+      await screen.findByText("End talk");
+      await typeAnswers(3);
+      fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+      const tile = await screen.findByRole("region", { name: "Shells earned" });
+      expect(asked).toHaveBeenCalled();
+      expect(tile).toHaveTextContent("Shells earned!");
+      expect(tile).toHaveTextContent("You have 25 shells now");
+    } finally {
+      delete (bridge as EllaBridge).talkPet;
+    }
+  });
+
   it("tells a learner who left the recap before their island was crossed, once, wherever they are", async () => {
     let answer: ((assessment: Assessment) => void) | undefined;
     const assess = vi.spyOn(bridge, "assessSession").mockImplementation(

@@ -178,7 +178,7 @@ export function PetFigure({
 }
 
 /** A friend's head and shoulders in a circle of its tint. */
-function PetPortrait({
+export function PetPortrait({
   animal,
   stage,
   silhouette,

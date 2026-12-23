@@ -532,6 +532,77 @@ describe("the day's quests on the recap", () => {
   });
 });
 
+describe("the pet on the recap", () => {
+  const MAURITIUS_BEFORE = { island: 1, name: "Maldives", talks: 9, lessons: 5, words: 220, minutes: 40 };
+  const PIP = { id: "dodo" as const, name: "Pip", kind: "Dodo", from: "Mauritius" };
+
+  it("says what the talk earned in shells, what earned each, and what the learner has now", () => {
+    renderRecap({
+      talkPet: {
+        shells: {
+          earned: [
+            { for: "day", shells: 5 },
+            { for: "milestone", shells: 15, days: 7 },
+            { for: "stop", shells: 10 },
+          ],
+          total: 70,
+        },
+      },
+    });
+    const tile = screen.getByRole("region", { name: "Shells earned" });
+    expect(tile.parentElement).toHaveClass("recap-extras");
+    expect(tile).toHaveTextContent("Stop cleared!");
+    expect(within(tile).getByLabelText("5 shells, First talk today")).toBeInTheDocument();
+    expect(within(tile).getByLabelText("15 shells, 7-day streak")).toBeInTheDocument();
+    expect(within(tile).getByLabelText("10 shells, Ella’s lesson")).toBeInTheDocument();
+    expect(screen.getByTestId("recap-shells-total")).toHaveTextContent("You have 70 shells now");
+  });
+
+  it("holds no place for shells after a talk that earned none", () => {
+    renderRecap({ talkPet: { pet_next: { animal: "leopard", steps: 2 } } });
+    expect(screen.queryByRole("region", { name: "Shells earned" })).not.toBeInTheDocument();
+  });
+
+  it("counts what the island's chest held once it is opened", () => {
+    renderRecap({
+      summary: summaryOf({ unscored: true }),
+      crossing: { ...MAURITIUS_BEFORE, chest: { shells: 30, bonus: 2 } },
+      onIslands: vi.fn(),
+      talkPet: { shells: { earned: [{ for: "day", shells: 5 }], total: 25 } },
+    });
+    const total = screen.getByTestId("recap-shells-total");
+    expect(total).toHaveTextContent("You have 25 shells now");
+    fireEvent.click(screen.getByTestId("recap-island-chest"));
+    expect(total).toHaveTextContent("You have 57 shells now");
+    // Clicked again, opened already: counted once.
+    fireEvent.click(screen.getByTestId("recap-island-chest"));
+    expect(total).toHaveTextContent("You have 57 shells now");
+  });
+
+  it("says how near the pet is to growing under the step the talk finished, and nothing without one", () => {
+    const { unmount } = renderRecap({
+      assessment: assessed({ advanced: "step" }),
+      talkPet: { pet_next: { animal: "leopard", steps: 1 } },
+    });
+    expect(screen.getByTestId("recap-pet-next")).toHaveTextContent("1 more step and Taru grows up.");
+    unmount();
+    renderRecap({ assessment: assessed({ advanced: "step" }), talkPet: { pet_next: { animal: "dodo", steps: 3 } } });
+    expect(screen.getByTestId("recap-pet-next")).toHaveTextContent("3 more steps and Pip grows up.");
+    expect(screen.getByRole("button", { name: /Step complete!/ })).toHaveTextContent("3 more steps");
+  });
+
+  it("introduces the friend waiting on the island the talk crossed to, in a talk's recap only", () => {
+    const crossing = { ...MAURITIUS_BEFORE, chest: { shells: 30, bonus: 0 }, friend: PIP };
+    const { unmount } = renderRecap({ summary: summaryOf({ unscored: true }), crossing, onIslands: vi.fn() });
+    const tile = screen.getByRole("region", { name: "New friend: Pip, a dodo from Mauritius, is waiting for you" });
+    expect(tile.parentElement).toHaveClass("recap-extras");
+    expect(tile).toHaveTextContent("A dodo from Mauritius, waiting for you.");
+    unmount();
+    renderRecap({ summary: summaryOf({ chore: stall }), assessment: assessed(), crossing });
+    expect(screen.queryByTestId("recap-friend-waiting")).not.toBeInTheDocument();
+  });
+});
+
 describe("Word chain's recap", () => {
   const CARD = {
     headline: "You beat Ella at Word chain!",
