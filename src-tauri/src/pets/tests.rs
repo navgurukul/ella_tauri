@@ -960,3 +960,30 @@ fn the_page_sends_what_mobile_sends() {
         serde_json::json!({ "animal": "devil", "stage": "baby", "wears": {}, "grows_in": 2 })
     );
 }
+
+#[test]
+fn the_step_a_talk_finished_is_the_one_before_where_it_left_the_learner() {
+    assert_eq!(step_before(&a2(3)), Some(a2(2)));
+    let levels = curriculum::levels();
+    let a1 = levels.iter().position(|level| level.code == "A2").unwrap() - 1;
+    let below = &levels[a1];
+    assert_eq!(
+        step_before(&a2(1)),
+        Some(Position::new(&below.code, u8::try_from(below.steps.len()).unwrap()))
+    );
+    assert_eq!(step_before(&Position::new(&levels[0].code, 1)), None);
+    assert_eq!(step_before(&Position::new("Z9", 1)), None);
+}
+
+#[test]
+fn the_page_before_a_pet_offers_taru_and_the_shop() {
+    let shown = page(0, None, &a2(1), &HashSet::new(), &Earned::default());
+    assert_eq!(shown.shells, SHELLS_TO_START);
+    assert_eq!(shown.pet, None);
+    assert_eq!(friend(&shown.animals, "leopard").state, FriendState::Open);
+    let json = serde_json::to_value(&shown).unwrap();
+    assert_eq!(json["next_friend_in"], serde_json::Value::Null);
+    assert_eq!(json["slots"], serde_json::json!(["head", "face", "neck"]));
+    assert!(json.get("grew_away").is_none());
+    assert_eq!(json["closet"][0]["id"], "bowtie");
+}

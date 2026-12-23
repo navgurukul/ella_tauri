@@ -1030,7 +1030,7 @@ pub fn pet_view(pet: &KeptPet, position: &Position) -> PetView {
 }
 
 /// The pet as Home shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HomePet {
     pub animal: String,
     pub stage: Stage,
@@ -1099,4 +1099,56 @@ pub fn grown_at_end(pet: &KeptPet, finished: &Position) -> (Option<PetGrew>, Opt
         steps: toward.of - toward.done,
     });
     (None, next)
+}
+
+/// The step a talk that moved the learner on to `now` finished: the one
+/// before it, or the last of the level below for Step 1. `None` at the
+/// bottom of the ladder, and for a level the curriculum does not have.
+pub fn step_before(now: &Position) -> Option<Position> {
+    if now.step > 1 {
+        return Some(Position::new(&now.level, now.step - 1));
+    }
+    let index = curriculum::level_index(&now.level)?;
+    let below = curriculum::levels().get(index.checked_sub(1)?)?;
+    Some(Position::new(&below.code, u8::try_from(below.steps.len()).ok()?))
+}
+
+/// The pet's page, as Mobile's `pageFor` sends it: the learner's shells;
+/// their friends, met and to meet; their pet, if they have one, with its
+/// story; and the closet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PetPage {
+    pub shells: i64,
+    pub animals: Vec<FriendView>,
+    /// Always null, as on Mobile: friends are met by island now, not by
+    /// steps. Kept for the window that reads it.
+    pub next_friend_in: Option<u32>,
+    pub pet: Option<PetView>,
+    pub slots: [&'static str; 3],
+    pub closet: Vec<ClosetThing>,
+    /// Choosing a friend come back to that grew bigger while it was away:
+    /// how, for the window to celebrate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grew_away: Option<PetAway>,
+}
+
+/// The pet's page for a learner at `position`, who has `kept` shells
+/// earned and spent, `pet`, the things they have `bought`, and has come as
+/// far as `earned` says.
+pub fn page(
+    kept: i64,
+    pet: Option<&KeptPet>,
+    position: &Position,
+    bought: &HashSet<String>,
+    earned: &Earned,
+) -> PetPage {
+    PetPage {
+        shells: shells_of(kept),
+        animals: friends(pet, earned.island),
+        next_friend_in: None,
+        pet: pet.map(|pet| pet_view(pet, position)),
+        slots: SLOTS,
+        closet: closet(pet, bought, earned),
+        grew_away: None,
+    }
 }

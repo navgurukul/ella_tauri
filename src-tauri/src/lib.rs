@@ -270,6 +270,8 @@ pub fn run() {
             ipc::island_crossing,
             ipc::talk_quests,
             ipc::open_quest_chest,
+            ipc::pet_page,
+            ipc::choose_pet,
             ipc::fit_page_zoom,
             ipc::record_update,
             ipc::send_analytics,

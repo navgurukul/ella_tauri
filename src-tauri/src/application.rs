@@ -42,6 +42,7 @@ use crate::{
     lesson::{self, LessonCadence, LessonPlan},
     lesson_steps::{self, KeptStep},
     placement_recheck,
+    pets,
     quests,
     vocab,
     notes,
@@ -536,6 +537,7 @@ impl AppService {
         let mut path = None;
         let mut quests = None;
         let mut shells = None;
+        let mut pet = None;
         if let Some(learner) = &learner {
             if self.island_map {
                 path = self.island_path(learner).unwrap_or_else(|error| {
@@ -546,8 +548,12 @@ impl AppService {
                     eprintln!("[quests] could not work out the day's quests: {error}");
                     None
                 });
-                shells = self.database.shells_total().map(Some).unwrap_or_else(|error| {
+                shells = self.shells_had().map(Some).unwrap_or_else(|error| {
                     eprintln!("[quests] could not count the learner's shells: {error}");
+                    None
+                });
+                pet = self.home_pet().unwrap_or_else(|error| {
+                    eprintln!("[pets] could not read the learner's pet: {error}");
                     None
                 });
             }
@@ -612,6 +618,7 @@ impl AppService {
             path,
             quests,
             shells,
+            pet,
             engine_status: self.engine.status(),
         })
     }
@@ -797,6 +804,170 @@ impl AppService {
         Ok(Some(self.quests_standing(learner, &today())?.0))
     }
 
+    /// The shells the learner has: those they start with, and every one
+    /// earned or spent since (`pets::shells_of`).
+    fn shells_had(&self) -> EllaResult<u32> {
+        let had = pets::shells_of(self.database.shells_kept()?);
+        Ok(u32::try_from(had.max(0)).unwrap_or(u32::MAX))
+    }
+
+    /// The learner's pet as Home shows it (`pets::home_pet`); `None` before
+    /// they choose one.
+    fn home_pet(&self) -> EllaResult<Option<pets::HomePet>> {
+        let Some(pet) = self.database.pet()? else {
+            return Ok(None);
+        };
+        let (position, _) = self.placement()?;
+        Ok(Some(pets::home_pet(&pet, &position)))
+    }
+
+    /// What the talk `session_id` that has just been assessed earned, in
+    /// shells, and how it grew the learner's pet, as Ella Mobile's talk end
+    /// works them out (`pets::earnings`): kept by the talk, so asked again it
+    /// keeps nothing more. Only a talk begun today, the laptop's own day,
+    /// and one the learner spoke in; never a placement. A failure costs the
+    /// shells and the growing, never the talk.
+    fn pet_after(&self, session_id: &str) {
+        if !self.island_map {
+            return;
+        }
+        if let Err(error) = self.try_pet_after(session_id) {
+            eprintln!("[pets] could not keep what the talk earned: {error}");
+        }
+    }
+
+    fn try_pet_after(&self, session_id: &str) -> EllaResult<()> {
+        if self.database.signed_in_learner()?.is_none() {
+            return Ok(());
+        }
+        let meta = self.database.session_curriculum(session_id)?;
+        if meta.kind.as_deref() == Some(PLACEMENT_KIND) {
+            return Ok(());
+        }
+        let Some(assessment) = meta.assessment.as_deref().map(read_assessment).transpose()? else {
+            return Ok(());
+        };
+        let day = today();
+        let talks = self.database.day_talks(&day)?;
+        let Some(at) = talks.iter().position(|(id, _)| id == session_id) else {
+            return Ok(());
+        };
+        let support = turned_to_support(&self.database.session(session_id)?);
+        // Today counted before this talk when an earlier one did, a talk
+        // that turned to support aside: the next talk shows the milestone
+        // it would have used up, as on Mobile.
+        let mut counted_before = false;
+        for (id, talk) in &talks[..at] {
+            if talk.kind.as_deref() != Some(PLACEMENT_KIND) && !turned_to_support(&self.database.session(id)?) {
+                counted_before = true;
+                break;
+            }
+        }
+        let days: Vec<String> = self.database.progress()?.days.into_iter().map(|day| day.day).collect();
+        let milestone = if support || !days.contains(&day) {
+            None
+        } else {
+            pets::milestone_reached(
+                crate::desktop_settings::streak_days(&days, Local::now().date_naive()),
+                counted_before,
+            )
+        };
+        let now_at = position_of(&assessment.standing);
+        let crossed = self
+            .database
+            .island_crossing(session_id)?
+            .filter(|(_, lap, _)| lap.unwrap_or(1) <= 1)
+            .map(|(island, _, _)| island);
+        let talk = pets::TalkDone {
+            id: session_id.to_owned(),
+            kind: meta.kind.clone(),
+            counted: self.database.session_counted(session_id)?,
+            support,
+            crossed,
+            level_up: now_at
+                .as_ref()
+                .filter(|_| assessment.advanced == Some(Advance::Level))
+                .map(|position| position.level.clone()),
+            milestone,
+        };
+        let now = Utc::now().to_rfc3339();
+        for earning in pets::earnings(&talk, &day) {
+            self.database.keep_talk_shells(session_id, earning.reason, &earning.of, earning.shells, &now)?;
+        }
+        // A talk that finished a step grows the pet, by the step it finished.
+        if assessment.advanced.is_some() {
+            if let Some(finished) = now_at.as_ref().and_then(pets::step_before) {
+                self.database.pet_grew(session_id, &finished, &now)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The pet's page (`pets::page`), with the island map on.
+    pub fn pet_page(&self) -> EllaResult<pets::PetPage> {
+        self.pets_shown()?;
+        let pet = self.database.pet()?;
+        let (position, _) = self.placement()?;
+        Ok(pets::page(
+            self.database.shells_kept()?,
+            pet.as_ref(),
+            &position,
+            &self.database.bought()?,
+            &self.pets_earned()?,
+        ))
+    }
+
+    /// Makes `animal` the friend with the learner (`pets::choose`): their
+    /// first, any they have met, or a new one from an island they have
+    /// reached; `meet_only` adds one without switching. Answers with the
+    /// page, and how a friend they came back to grew while it was away.
+    pub fn choose_pet(&self, animal: &str, meet_only: bool) -> EllaResult<pets::PetPage> {
+        self.pets_shown()?;
+        let pet = self.database.pet()?;
+        let reached = self.pets_earned()?.island;
+        let now = Utc::now().to_rfc3339();
+        let mut grew_away = None;
+        match pets::choose(pet.as_ref(), animal.trim(), meet_only, reached)? {
+            pets::Choice::First => {
+                self.database.choose_pet(animal.trim(), &now)?;
+            }
+            pets::Choice::Nothing => {}
+            pets::Choice::Back(away) => {
+                self.database.switch_pet(animal.trim(), false, &now)?;
+                grew_away = away;
+            }
+            pets::Choice::Meet { switch } => {
+                self.database.switch_pet(animal.trim(), !switch, &now)?;
+            }
+        }
+        Ok(pets::PetPage { grew_away, ..self.pet_page()? })
+    }
+
+    /// Refused while the island map is off, as Mobile has no page for a
+    /// learner pets are not shown to; and signed out.
+    fn pets_shown(&self) -> EllaResult<()> {
+        if !self.island_map {
+            return Err(EllaError::NotFound("There are no friends here yet.".into()));
+        }
+        self.database
+            .signed_in_learner()?
+            .ok_or_else(|| EllaError::Conflict("Tell Ella your name first.".into()))?;
+        Ok(())
+    }
+
+    /// How far the learner has come, for the friends to meet and the
+    /// closet's earned things: the furthest island reached, those crossed,
+    /// and their longest run of days talked.
+    fn pets_earned(&self) -> EllaResult<pets::Earned> {
+        let rows = self.database.islands()?;
+        let days: Vec<String> = self.database.progress()?.days.into_iter().map(|day| day.day).collect();
+        Ok(pets::Earned {
+            island: islands::reached(&rows).unwrap_or(0),
+            crossed: rows.iter().filter(|row| row.crossed).map(|row| row.island).collect(),
+            streak: pets::longest_run(&days),
+        })
+    }
+
     /// Today's quests as the talk `session_id` leaves them, and the ones it
     /// finished, for its recap, as Ella Mobile's `questsAtEnd` works them
     /// out: those done with all of today's talks and XP and not without this
@@ -889,7 +1060,7 @@ impl AppService {
             chest: quests::Chest { state: quests::ChestState::Open, shells: Some(shells) },
             ..view
         });
-        Ok(quests::ChestOpened { shells, total: self.database.shells_total()?, quests })
+        Ok(quests::ChestOpened { shells, total: self.shells_had()?, quests })
     }
 
     /// The island the talk `session_id` crossed, for the recap's card; `None`
@@ -4258,6 +4429,7 @@ impl AppService {
         let crossed = std::cell::Cell::new(false);
         let kept = |assessment: &Assessment| {
             self.cross_island_after(session_id);
+            self.pet_after(session_id);
             crossed.set(true);
             scored(assessment);
         };
@@ -4266,6 +4438,7 @@ impl AppService {
         // assessed before, never hands its scores on early.
         if !crossed.get() {
             self.cross_island_after(session_id);
+            self.pet_after(session_id);
         }
         Ok(assessment)
     }
@@ -4903,6 +5076,13 @@ fn distinct(keys: Vec<String>) -> Vec<String> {
 }
 
 /// Today on the laptop's own calendar, the one the learner lives by.
+/// Where a standing puts the learner, by level and step; `None` for a level
+/// the curriculum does not have.
+fn position_of(standing: &Standing) -> Option<Position> {
+    let level = curriculum::levels().get(usize::from(standing.level_number).checked_sub(1)?)?;
+    Some(Position::new(&level.code, standing.step))
+}
+
 fn today() -> String {
     Local::now().format("%Y-%m-%d").to_string()
 }
@@ -5946,6 +6126,7 @@ mod tests {
             "lesson",
             "news",
             "path",
+            "pet",
             "placement_recheck_due",
             "profiles",
             "progress",
@@ -7861,7 +8042,7 @@ mod curriculum_flow_tests {
         // Read again, the same, as kept, whatever would be chosen now.
         place_at(&service, "B2", 1);
         assert_eq!(service.bootstrap().unwrap().quests, Some(first));
-        assert_eq!(service.bootstrap().unwrap().shells, Some(0));
+        assert_eq!(service.bootstrap().unwrap().shells, Some(20), "shells to start with, as on Mobile");
     }
 
     #[test]
@@ -7902,14 +8083,16 @@ mod curriculum_flow_tests {
         // Opened: ten shells, and up to ten more.
         let opened = service.open_quest_chest(&today).unwrap();
         assert!((quests::CHEST_SHELLS..=quests::CHEST_SHELLS + quests::CHEST_BONUS).contains(&opened.shells));
-        assert_eq!(opened.total, opened.shells);
+        // All the learner has: the shells they start with, and the chest's.
+        let start = u32::try_from(pets::SHELLS_TO_START).unwrap();
+        assert_eq!(opened.total, start + opened.shells);
         let open = quests::Chest { state: quests::ChestState::Open, shells: Some(opened.shells) };
         assert_eq!(opened.quests.unwrap().chest, open);
         // Opened again, it holds what it held, and nothing more is earned.
         let again = service.open_quest_chest(&today).unwrap();
-        assert_eq!((again.shells, again.total), (opened.shells, opened.shells));
+        assert_eq!((again.shells, again.total), (opened.shells, start + opened.shells));
         let snapshot = service.bootstrap().unwrap();
-        assert_eq!((snapshot.quests.unwrap().chest, snapshot.shells), (open, Some(opened.shells)));
+        assert_eq!((snapshot.quests.unwrap().chest, snapshot.shells), (open, Some(start + opened.shells)));
     }
 
     /// Twelve seconds of audio for four words: one XP.
@@ -8016,7 +8199,7 @@ mod curriculum_flow_tests {
         service.database.quests_done(&yesterday, "2026-12-21T20:00:00Z").unwrap();
         let opened = service.open_quest_chest(&yesterday).unwrap();
         assert!(opened.quests.is_none(), "today's quests are not yesterday's");
-        assert_eq!(opened.total, opened.shells);
+        assert_eq!(i64::from(opened.total), pets::SHELLS_TO_START + i64::from(opened.shells));
 
         let before = day_before(&today(), 2);
         keep_quests(&service, &before, &[TALK_QUEST]);
@@ -8042,11 +8225,211 @@ mod curriculum_flow_tests {
         let chest = crossed.chest.expect("its chest");
         assert_eq!(chest.shells, quests::ISLAND_SHELLS);
         assert!(chest.bonus <= quests::ISLAND_CHEST_BONUS);
-        assert_eq!(service.bootstrap().unwrap().shells, Some(chest.shells + chest.bonus));
+        let of = islands::ISLANDS[crossed.island].id.to_string();
+        assert_eq!(service.database.kept_shells(quests::ISLAND_REASON, &of).unwrap(), Some(chest.shells));
+        assert_eq!(service.database.kept_shells(quests::CHEST_REASON, &of).unwrap(), Some(chest.bonus));
+        // The island's shells are the chest's: the talk's end earns them again for nothing.
+        let earned = service.database.talk_shells(&last).unwrap();
+        assert!(earned.iter().all(|(reason, ..)| reason != quests::ISLAND_REASON), "{earned:?}");
+        let had = service.bootstrap().unwrap().shells.unwrap();
+        assert_eq!(i64::from(had), pets::shells_of(service.database.shells_kept().unwrap()));
         // Asked again, the same chest, and nothing more earned.
         service.assess_session(&last).unwrap();
         assert_eq!(service.island_crossing(&last).unwrap().unwrap().chest, Some(chest));
-        assert_eq!(service.database.shells_total().unwrap(), chest.shells + chest.bonus);
+        assert_eq!(service.bootstrap().unwrap().shells, Some(had));
+    }
+
+    fn shells_of_talk(service: &AppService, session_id: &str) -> Vec<(String, String, u32)> {
+        service.database.talk_shells(session_id).unwrap()
+    }
+
+    #[test]
+    fn a_talks_end_earns_the_days_shells_once_and_a_step_finished_grows_the_pet() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        place_at(&service, "A1", 1);
+        assert_eq!(service.bootstrap().unwrap().shells, Some(20), "shells to start with");
+        assert!(service.bootstrap().unwrap().pet.is_none());
+        service.choose_pet("leopard", false).unwrap();
+        let home = service.bootstrap().unwrap().pet.unwrap();
+        assert_eq!((home.animal.as_str(), home.stage, home.grows_in), ("leopard", pets::Stage::Baby, Some(2)));
+
+        let first = talk_on(&service, "street-food");
+        assert_eq!(
+            shells_of_talk(&service, &first.session_id),
+            [(pets::DAY_REASON.to_owned(), today(), pets::EARN_DAY)]
+        );
+        let second = talk_on(&service, "booking-a-cab");
+        assert!(shells_of_talk(&service, &second.session_id).is_empty(), "the day's are earned once");
+        let third = talk_on(&service, "street-food");
+        assert_eq!(third.advanced, Some(Advance::Step));
+        assert!(shells_of_talk(&service, &third.session_id).is_empty());
+        assert_eq!(service.bootstrap().unwrap().shells, Some(25));
+
+        // The step it finished grew Taru, a step nearer young.
+        let pet = service.database.pet().unwrap().unwrap();
+        assert_eq!(pet.growth.len(), 1);
+        assert_eq!(pet.growth[0].step, Position::new("A1", 1));
+        let home = service.bootstrap().unwrap().pet.unwrap();
+        assert_eq!((home.stage, home.grows_in), (pets::Stage::Baby, Some(1)));
+        assert_eq!(home.grows_on, curriculum::step(&Position::new("A1", 2)).map(|step| step.title.clone()));
+
+        // Asked again: nothing more earned, and grown once.
+        service.assess_session(&third.session_id).unwrap();
+        service.assess_session(&first.session_id).unwrap();
+        assert_eq!(service.bootstrap().unwrap().shells, Some(25));
+        assert_eq!(service.database.pet().unwrap().unwrap().growth.len(), 1);
+    }
+
+    #[test]
+    fn a_level_finished_earns_its_shells_and_grows_the_pet_by_its_last_step() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        place_at(&service, "A2", 5);
+        let mut last = None;
+        for topic in ["street-food", "booking-a-cab", "doctor-clinic"] {
+            last = Some(talk_on(&service, topic));
+        }
+        let last = last.unwrap();
+        assert_eq!(last.advanced, Some(Advance::Level));
+        assert_eq!(
+            shells_of_talk(&service, &last.session_id),
+            [(pets::LEVEL_REASON.to_owned(), "B1".to_owned(), pets::EARN_LEVEL)]
+        );
+        // No pet yet: nothing grew, and nothing waits to.
+        assert!(service.database.pet().unwrap().is_none());
+        assert!(!service.database.pet_grew("later", &Position::new("A2", 5), "2026-12-23T10:00:00Z").unwrap());
+        service.choose_pet("leopard", false).unwrap();
+        assert!(service.database.pet().unwrap().unwrap().growth.is_empty());
+    }
+
+    #[test]
+    fn the_talk_that_makes_day_three_earns_the_streak_milestone_once() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        for days in [2, 1] {
+            let talk = talk_on(&service, "street-food");
+            service.database.backdate(&talk.session_id, days).unwrap();
+        }
+        let third = talk_on(&service, "booking-a-cab");
+        let earned = shells_of_talk(&service, &third.session_id);
+        assert!(
+            earned.contains(&(pets::MILESTONE_REASON.to_owned(), today(), 5)),
+            "the 3-day streak's bonus: {earned:?}"
+        );
+        let fourth = talk_on(&service, "doctor-clinic");
+        assert!(shells_of_talk(&service, &fourth.session_id).is_empty(), "day three counted already");
+    }
+
+    #[test]
+    fn a_talk_turned_to_support_earns_no_days_shells_and_the_next_talk_does() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        let session = service.start_session("street-food").unwrap();
+        service.send_text_turn(&session.id, "I had a hard day at school").unwrap();
+        service.database.ella_said(&session.id, safety::CONCERN_LINE).unwrap();
+        service.complete_session(&session.id).unwrap();
+        service.assess_session(&session.id).unwrap();
+        assert!(shells_of_talk(&service, &session.id).is_empty());
+        let next = talk_on(&service, "booking-a-cab");
+        assert_eq!(
+            shells_of_talk(&service, &next.session_id),
+            [(pets::DAY_REASON.to_owned(), today(), pets::EARN_DAY)]
+        );
+    }
+
+    #[test]
+    fn a_talk_turned_to_support_on_day_three_leaves_the_milestone_to_the_next() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        for days in [2, 1] {
+            let talk = talk_on(&service, "street-food");
+            service.database.backdate(&talk.session_id, days).unwrap();
+        }
+        let session = service.start_session("street-food").unwrap();
+        service.send_text_turn(&session.id, "I had a hard day at school").unwrap();
+        service.database.ella_said(&session.id, safety::CONCERN_LINE).unwrap();
+        service.complete_session(&session.id).unwrap();
+        service.assess_session(&session.id).unwrap();
+        assert!(shells_of_talk(&service, &session.id).is_empty());
+        let next = talk_on(&service, "booking-a-cab");
+        let earned = shells_of_talk(&service, &next.session_id);
+        assert!(earned.contains(&(pets::MILESTONE_REASON.to_owned(), today(), 5)), "{earned:?}");
+    }
+
+    #[test]
+    fn a_talk_from_another_day_asked_about_again_earns_nothing_now() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard));
+        let talk = talk_on(&service, "street-food");
+        service.database.backdate(&talk.session_id, 1).unwrap();
+        // The map switched on since: its recap opened again keeps nothing.
+        let service = service.with_island_map(true);
+        service.assess_session(&talk.session_id).unwrap();
+        assert!(shells_of_talk(&service, &talk.session_id).is_empty());
+        assert_eq!(service.bootstrap().unwrap().shells, Some(20));
+    }
+
+    #[test]
+    fn with_the_map_off_a_talk_earns_nothing_and_there_is_no_pet_page() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard));
+        let talk = talk_on(&service, "street-food");
+        assert!(shells_of_talk(&service, &talk.session_id).is_empty());
+        assert!(service.bootstrap().unwrap().shells.is_none());
+        assert_eq!(service.pet_page().unwrap_err().to_string(), "There are no friends here yet.");
+        assert!(service.choose_pet("leopard", false).is_err());
+    }
+
+    #[test]
+    fn taru_comes_first_and_each_friend_waits_on_its_island() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        let page = service.pet_page().unwrap();
+        assert_eq!((page.shells, page.pet.is_none()), (20, true));
+        let state = |page: &pets::PetPage, id: &str| page.animals.iter().find(|friend| friend.id == id).unwrap().state;
+        assert_eq!(state(&page, "leopard"), pets::FriendState::Open);
+        assert_eq!(
+            service.choose_pet("lemur", false).unwrap_err().to_string(),
+            "Meet Taru in Sri Lanka first."
+        );
+        let page = service.choose_pet("leopard", false).unwrap();
+        assert_eq!(page.pet.as_ref().map(|pet| pet.name.as_str()), Some("Taru"));
+        assert_eq!(state(&page, "leopard"), pets::FriendState::With);
+        assert_eq!(state(&page, "dodo"), pets::FriendState::Locked);
+        assert_eq!(service.choose_pet("dodo", true).unwrap_err().to_string(), "Reach Mauritius to meet Pip.");
+        // Chosen again, as a choice sent twice is: nothing changes.
+        assert_eq!(service.choose_pet("leopard", false).unwrap().pet, page.pet);
+    }
+
+    #[test]
+    fn a_friend_met_on_its_island_waits_until_chosen_and_one_come_back_to_says_how_it_grew() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        service.choose_pet("leopard", false).unwrap();
+        // Mauritius reached: Pip is there to meet.
+        for island in [0, 1, 2] {
+            service.database.enter_island(island, 0).unwrap();
+        }
+        let page = service.choose_pet("dodo", true).unwrap();
+        let pip = page.animals.iter().find(|friend| friend.id == "dodo").unwrap();
+        assert_eq!((pip.state, pip.stage), (pets::FriendState::Met, Some(pets::Stage::Baby)));
+        assert_eq!(page.pet.as_ref().unwrap().animal, "leopard");
+        let page = service.choose_pet("dodo", false).unwrap();
+        assert_eq!(page.pet.as_ref().unwrap().animal, "dodo");
+        assert!(page.grew_away.is_none());
+        // Two steps with Pip: Taru grows up while away.
+        for (session, step) in [("talk-1", 1), ("talk-2", 2)] {
+            service.database.pet_grew(session, &Position::new("A2", step), &Utc::now().to_rfc3339()).unwrap();
+        }
+        let page = service.choose_pet("leopard", false).unwrap();
+        assert_eq!(
+            page.grew_away,
+            Some(pets::PetAway { animal: "leopard".into(), stage: pets::Stage::Young, was: pets::Stage::Baby, times: 2 })
+        );
+        let json = serde_json::to_value(&page).unwrap();
+        assert_eq!(json["grew_away"]["was"], "baby");
+        assert!(service.pet_page().unwrap().grew_away.is_none(), "said once, as it came back");
     }
 
     #[test]
