@@ -5724,3 +5724,172 @@ button.quests-sheet__chest { cursor: pointer; }
   .island-chest .island-chest__art svg,
   .island-chest__thing { animation: none !important; }
 }
+
+/* Quick practice: the written step before Ella's lesson (Ella Mobile's
+   LessonStepScreen). As in a talk, Ella rises out of the foot of the
+   screen; her line and the question's card stand over her, and the answers,
+   or the one button, sit on her dome. */
+.screen--step .step-stage { padding-bottom: 300px; }
+.screen--step.is-done .step-stage { padding-bottom: 210px; }
+.step-copy { gap: 22px; max-width: 620px; }
+.step-says {
+  min-height: calc(3 * 1.45em);
+  font-size: clamp(20px, 1.9vw, 24px);
+}
+.step-card {
+  position: relative;
+  width: 100%;
+  padding: 22px 26px 24px;
+  border-radius: var(--r-card);
+  background: var(--white);
+  box-shadow: 0 18px 40px var(--ink-08);
+  text-align: left;
+}
+.step-card__sentence {
+  margin: 0;
+  padding-right: 18px;
+  font-family: var(--display);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.42;
+}
+/* The blank: a lilac box on a purple line, standing on the sentence's own. */
+.step-blank {
+  display: inline-block;
+  width: 124px;
+  height: 30px;
+  margin: 0 4px;
+  vertical-align: -6px;
+  border-radius: 8px 8px 0 0;
+  border-bottom: 3px solid var(--violet);
+  background: #f4eefc;
+}
+.step-filled {
+  padding: 0 7px;
+  border-radius: 8px;
+  background: #e7f4d6;
+  color: #3f7a00;
+  font-weight: 700;
+}
+.step-card__answer {
+  display: inline-block;
+  margin: 12px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #e7f4d6;
+  color: #3f7a00;
+  font-size: 17px;
+  font-weight: 700;
+}
+.step-card__tapped {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0 0;
+  color: var(--ink-72);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.step-card__tick { position: absolute; top: -8px; right: -10px; }
+.step-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #e6e8e0;
+  color: var(--ink);
+}
+.step-mark.is-right { background: #3f7a00; color: var(--white); }
+.step-card__tick .step-mark { width: 26px; height: 26px; }
+
+/* The answers on Ella's dome: white pills, one under another, each with the
+   key that picks it. */
+.step-controls { bottom: 40px; }
+.step-answers {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(440px, calc(100% - 48px));
+  pointer-events: auto;
+}
+.step-answer {
+  position: relative;
+  min-height: 52px;
+  padding: 8px 52px;
+  border: none;
+  border-radius: 26px;
+  background: var(--white);
+  box-shadow: 0 5px 0 #7038ad;
+  color: var(--ink);
+  cursor: pointer;
+  font-family: var(--display);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.step-answer:hover { background: var(--canvas); }
+.step-answer:active { transform: translateY(3px); box-shadow: 0 2px 0 #7038ad; }
+.step-answer:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.step-answer__key {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-top: -13px;
+  border-radius: 8px;
+  background: var(--lilac);
+  color: var(--violet-deep);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.step-end-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: min(440px, calc(100% - 48px));
+  pointer-events: auto;
+}
+.btn--step {
+  width: 100%;
+  background: var(--ink);
+  box-shadow: 0 8px 0 #7038ad;
+  color: var(--white);
+  font-family: var(--display);
+  font-size: 18px;
+}
+.btn--step:not(:disabled):hover { background: #3a3a3a; }
+.btn--step:focus-visible { outline: 3px solid var(--white); outline-offset: 3px; }
+.step-later { min-height: 40px; font-size: 15px; text-decoration: none; }
+.step-caption {
+  margin: 0;
+  color: var(--white);
+  font-size: 13.5px;
+  font-weight: 700;
+  text-align: center;
+  text-shadow: 0 1px 6px rgba(38, 38, 38, 0.35);
+}
+
+/* The step's end: how many were right the first time, a mark for each, and
+   each one missed, with what was right in it. */
+.step-end__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.step-end__count { font-family: var(--display); font-size: 32px; font-weight: 800; line-height: 1.2; }
+.step-end__marks { display: inline-flex; gap: 6px; }
+.step-end__rule { margin: 14px 0; border: none; border-top: 1px solid #e6e8e0; }
+.step-end__label {
+  margin: 0 0 4px;
+  color: var(--violet-deep);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.step-end__solved { margin: 8px 0 0; font-size: 17px; font-weight: 500; line-height: 1.55; }

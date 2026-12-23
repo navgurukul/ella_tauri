@@ -294,6 +294,7 @@ fn migrate_connection(connection: &Connection) -> EllaResult<()> {
     add_learner_pin(connection)?;
     add_islands(connection)?;
     add_quests(connection)?;
+    add_lesson_steps(connection)?;
     Ok(())
 }
 
@@ -946,6 +947,43 @@ impl Database {
             xp,
             level_ups,
         })
+    }
+
+    /// How far the learner is with Quick practice since the last lesson they
+    /// took (`crate::lesson_steps`): the skills whose step they answered, and
+    /// whether a lesson on `skill`, the waiting lesson's, has been begun
+    /// since. One begun on another skill and left is no reason to hide the
+    /// step before this one: when the lesson moves to another skill before it
+    /// is taken, the new skill's step is theirs to do.
+    pub fn lesson_step_state(&self, skill: &str) -> EllaResult<crate::lesson_steps::StepState> {
+        let connection = self.connection()?;
+        let last: i64 = connection.query_row(LAST_LESSON, [], |row| row.get(0))?;
+        let mut statement = connection.prepare("SELECT skill FROM lesson_steps WHERE after_seq = ?1")?;
+        let written = statement
+            .query_map([last], |row| row.get::<_, String>(0))?
+            .collect::<Result<_, _>>()?;
+        let begun: bool = connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE rowid > ?1 AND kind = 'lesson' AND target_skill = ?2)",
+            params![last, skill],
+            |row| row.get(0),
+        )?;
+        Ok(crate::lesson_steps::StepState { begun, written })
+    }
+
+    /// Keeps the learner's `answers`, as JSON, to the written step before a
+    /// lesson on `skill`, once for each lesson: false when that skill's was
+    /// kept already since the last lesson they took, and then nothing is
+    /// added.
+    pub fn keep_lesson_step(&self, skill: &str, answers: &str, kept_at: &str) -> EllaResult<bool> {
+        let connection = self.connection()?;
+        let added = connection.execute(
+            &format!(
+                "INSERT OR IGNORE INTO lesson_steps (after_seq, skill, answers, kept_at)
+                 SELECT ({LAST_LESSON}), ?1, ?2, ?3"
+            ),
+            params![skill, answers, kept_at],
+        )?;
+        Ok(added == 1)
     }
 
     /// The islands the learner has stepped onto (`crate::islands`), in the
@@ -2254,6 +2292,34 @@ fn add_quests(connection: &Connection) -> EllaResult<()> {
     )?;
     Ok(())
 }
+
+/// Quick practice (`crate::lesson_steps`): a row for each written step the
+/// learner answered to its end, for the lesson it came before. `after_seq` is
+/// the last lesson they had taken then, by its talk's rowid, or 0 before
+/// their first, so the step before the next lesson is a new row; and should
+/// the lesson move to another skill before it is taken, so is that skill's.
+/// `answers` is what they picked for each question, as JSON
+/// (`lesson_steps::KeptAnswer`). Nothing reads it to score the learner.
+///
+/// A new table, so an older release can still open the database. Nothing is
+/// written to it unless the learner is shown the map.
+fn add_lesson_steps(connection: &Connection) -> EllaResult<()> {
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS lesson_steps (
+           after_seq INTEGER NOT NULL,
+           skill TEXT NOT NULL,
+           answers TEXT NOT NULL,
+           kept_at TEXT NOT NULL,
+           PRIMARY KEY (after_seq, skill)
+         );",
+    )?;
+    Ok(())
+}
+
+/// The rowid of the last lesson the learner took (a counted lesson), or 0
+/// before their first: what Quick practice counts its steps since.
+const LAST_LESSON: &str =
+    "SELECT COALESCE(MAX(rowid), 0) FROM sessions WHERE counted = 1 AND kind = 'lesson'";
 
 /// Where the learner is in the curriculum and how each skill is going, as on
 /// the phone. Added the way `age` was, so v0.1.6 can still open the database:
@@ -3685,9 +3751,9 @@ mod tests {
                 .iter()
                 .filter(|line| !old_schema.contains(line))
                 .collect::<Vec<_>>();
-            // Six, the island map's two (`add_islands`) and the daily quests'
-            // two (`add_quests`).
-            assert_eq!(changed.len(), 10, "{changed:?}");
+            // Six, the island map's two (`add_islands`), the daily quests'
+            // two (`add_quests`) and Quick practice's one (`add_lesson_steps`).
+            assert_eq!(changed.len(), 11, "{changed:?}");
             assert!(
                 changed.iter().any(|line| line.contains("\"learner\"")
                     && line.contains(
@@ -3718,13 +3784,14 @@ mod tests {
                 "island_crossings",
                 "daily_quests",
                 "shells",
+                "lesson_steps",
             ] {
                 assert!(
                     changed.iter().any(|line| line.contains(&format!("\"{table}\""))),
                     "{table}: {changed:?}"
                 );
             }
-            assert_eq!(fresh.len(), old_schema.len() + 7, "seven tables added, none taken away");
+            assert_eq!(fresh.len(), old_schema.len() + 8, "eight tables added, none taken away");
         }
         assert_eq!(database.learner().unwrap(), None);
         assert_eq!(database.signed_in_learner().unwrap(), None);
@@ -3800,16 +3867,25 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(
                 changed.len(),
-                10,
-                "the learner, sessions and messages grow, and seven tables are new: {changed:?}"
+                11,
+                "the learner, sessions and messages grow, and eight tables are new: {changed:?}"
             );
             assert!(changed.iter().any(|line| line.contains("\"learner\"")), "{changed:?}");
             assert!(changed.iter().any(|line| line.contains("\"sessions\"")), "{changed:?}");
             assert!(changed.iter().any(|line| line.contains("\"messages\"")), "{changed:?}");
-            for table in ["skill_mastery", "talk_reviews", "talk_reviews_since", "islands", "island_crossings", "daily_quests", "shells"] {
+            for table in [
+                "skill_mastery",
+                "talk_reviews",
+                "talk_reviews_since",
+                "islands",
+                "island_crossings",
+                "daily_quests",
+                "shells",
+                "lesson_steps",
+            ] {
                 assert!(changed.iter().any(|line| line.contains(&format!("\"{table}\""))), "{table}: {changed:?}");
             }
-            assert_eq!(schema_after.len(), schema_before.len() + 7);
+            assert_eq!(schema_after.len(), schema_before.len() + 8);
             assert!(learner_is_pinned(&connection).unwrap());
             assert!(!has_table(&connection, "device_state").unwrap());
             assert_sound(&connection);

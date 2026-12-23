@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { paintLand, paintTrail, tideOf } from "../lib/islandArt/scenery";
 import { LOOKS, MAP, SHADOW, Trail, lookOf, shoreOf, type IslandLook } from "../lib/islandLook";
-import type { DailyQuests, GoalView, IslandCrossing, IslandStats, PathView } from "../types";
+import type { DailyQuests, GoalView, IslandCrossing, IslandStats, MentorLesson, PathView } from "../types";
 import { DEFAULT_AVATAR, type Avatar } from "../lib/avatar";
 import { ARRIVAL, IslandClouds, stillMotion } from "./IslandArrival";
 import { IslandArt } from "./IslandArt";
@@ -27,12 +27,38 @@ export type StopState = "ahead" | "current" | "ready" | "waiting" | "cleared";
 /** Talks towards Ella's next lesson that make up a stop. */
 const TALKS_A_STOP = 2;
 
+/** What the step before Ella's lesson is called, on the map and on Home
+ * (Ella Mobile's `LessonStep.label`). */
+export const QUICK_PRACTICE = "Quick practice";
+
+/** `path` with the step to do before Ella's lesson, while the lesson it
+ * holds has one (Mobile's `IslandPath.withStep`): the backend sends the path
+ * without it, and the lesson with it. */
+export function withStep(path: PathView, lesson: MentorLesson | null | undefined): PathView {
+  const step = lesson?.step ? QUICK_PRACTICE : undefined;
+  return step === path.step ? path : { ...path, step };
+}
+
+/** The step that comes next on the stop, by its name, once Ella's lesson is
+ * ready (Mobile's `stepNext`); `undefined` when none does. With no word of a
+ * step to come before then (Mobile's `step_ahead`), it is only ever this. */
+export function stepNext(path: PathView): string | undefined {
+  return path.ready ? path.step : undefined;
+}
+
+/** The parts of the stop before Ella's lesson, which its ring is shared
+ * between: its two talks, and its step when it has one (Mobile's `parts`). */
+export function partsOf(path: PathView): number {
+  return TALKS_A_STOP + (stepNext(path) ? 1 : 0);
+}
+
 /** What stop `k` of the island the learner is on shows: the next stop to
- * clear is theirs, with Ella on it once her lesson is ready; once the path
- * is walked they wait on its last stop until the goals are met. */
+ * clear is theirs, with Ella on it once her lesson is what comes next (ready,
+ * with no step to do before it); once the path is walked they wait on its
+ * last stop until the goals are met. */
 export function stopState(path: PathView, stops: number, k: number): StopState {
   const walked = Math.min(path.walked, stops);
-  if (!path.done && walked < stops && k === walked) return path.ready ? "ready" : "current";
+  if (!path.done && walked < stops && k === walked) return path.ready && !stepNext(path) ? "ready" : "current";
   if (!path.done && walked >= stops && k === stops - 1) return "waiting";
   return k < walked ? "cleared" : "ahead";
 }
@@ -322,7 +348,7 @@ export function IslandMapScreen({
             {!path.done && (
               <div className="island-panel__actions">
                 <button className="btn btn--violet btn--talk" disabled={busy} onClick={go}>
-                  {playGame ? playLabel(game) : path.ready ? "Start the lesson" : "Start talking"}
+                  {playGame ? playLabel(game) : (stepNext(path) ?? (path.ready ? "Start the lesson" : "Start talking"))}
                 </button>
                 {/* Word builder moves a News talk goal too, offline or on. */}
                 {wordToday && (owed("word") || owed("news")) && (
@@ -416,17 +442,24 @@ function IslandDrawing({
         {points.map((at, k) => {
           const state = states[k];
           if (state === "ahead" || state === "cleared") return null;
-          const { tag, label } = goLabel(state as MyStopState, path.talks_left, path.ready, gameOpen(path) ? playLabel(gameOf(path)?.kind ?? "") : null);
+          const step = stepNext(path);
+          const { tag, label } = goLabel(
+            state as MyStopState,
+            path.talks_left,
+            path.ready,
+            gameOpen(path) ? playLabel(gameOf(path)?.kind ?? "") : null,
+            step,
+          );
           return (
             <IslandGoStop
               key={k}
               at={at}
               state={state as MyStopState}
-              share={path.part / TALKS_A_STOP}
+              share={path.part / partsOf(path)}
               look={look}
               avatar={avatar}
               tag={tag}
-              tagAt={tagOffset(look, points, k, state, path.ready)}
+              tagAt={tagOffset(look, points, k, state, path.ready, step !== undefined)}
               label={label}
               busy={busy}
               onGo={onGo}

@@ -449,6 +449,10 @@ export interface PathView {
   done: boolean;
   /** On Andaman, the lap they are on, from 1. */
   lap?: number;
+  /** The step to do before her lesson, "Quick practice", while there is one:
+   * the app's own word, from the lesson it holds (`withStep`), as on Ella
+   * Mobile. The backend sends the path without it. */
+  step?: string;
 }
 
 /** An island a talk crossed, for the recap's card. */
@@ -573,6 +577,39 @@ export interface MentorLesson {
   /** The learner went past it in a talk since it was ready: before any other
    * talk, Ella asks them to talk to her first. */
   overdue: boolean;
+  /** Quick practice: the written step to do before it, with the island map
+   * on, while it is still to do. Absent once done, and for a skill with none. */
+  step?: LessonStep;
+}
+
+/** One question of Quick practice, as the backend sends it. */
+export interface StepQuestion {
+  /** What the card shows. A blank to fill is written `___`. */
+  text: string;
+  /** The three answers, in the order they are shown. */
+  options: string[];
+  /** The right one's place in `options`, from 0. */
+  answer: number;
+  /** Why the right one is right, in one short line, after "Yes!" or "Not yet.". */
+  why: string;
+}
+
+/** Quick practice: the written step before Ella's lesson (Ella Mobile's
+ * `WrittenStep`): five questions, each answered by picking one of three. */
+export interface LessonStep {
+  kind: "written";
+  /** Its name: "Fill in the blanks". */
+  title: string;
+  /** The skill of the lesson it is before, by its progress key. */
+  skill: string;
+  /** What Ella asks with each question: "Tap what fits in the blank." */
+  ask: string;
+  questions: StepQuestion[];
+}
+
+/** What keeping a step's answers came to: done once every question has one. */
+export interface KeptStep {
+  done: boolean;
 }
 
 /**
@@ -1010,6 +1047,13 @@ export interface EllaBridge {
   speakWord?(sessionId: string): Promise<SpokenLine>;
   /** One of the game's starters, by its place among them, said by Ella. */
   speakGuessStarter?(sessionId: string, index: number): Promise<SpokenLine>;
+  /** Quick practice: the learner's answers to the step before Ella's lesson
+   * on `skill`, a character a question (the place picked, or `-`). Tauri
+   * bridge only: the browser demo has no island map. */
+  keepLessonStep?(skill: string, answers: string): Promise<KeptStep>;
+  /** Quick practice: question `index` of the step for `skill` read out by
+   * Ella with its right answer in it. Tauri bridge only. */
+  speakLessonStep?(skill: string, index: number): Promise<SpokenLine>;
   getSession(sessionId: string): Promise<Session>;
   /** `button`: the turn is a button's (Guess it's Yes and No, or the thing
    * written), not the learner's own words, and its notes leave it out. */

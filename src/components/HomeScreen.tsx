@@ -6,7 +6,7 @@ import { DailyNewsCard } from "./NewsTalk";
 import { DailyChainCard } from "./ChainTalk";
 import { DailyGuessCard } from "./GuessTalk";
 import { DailyWordCard } from "./WordOfTheDay";
-import { IslandStrip } from "./IslandMap";
+import { IslandStrip, QUICK_PRACTICE, withStep } from "./IslandMap";
 import {
   moreTalks,
   recommendedTopicId,
@@ -89,6 +89,11 @@ export function HomeScreen({
   const lesson = snapshot.lesson ?? null;
   // Until then, how many more talks it takes (`lesson::talks_to_lesson`).
   const countdown = lesson ? null : snapshot.talks_to_lesson ?? null;
+  // While a step comes before her lesson, the card offers it, as Mobile's
+  // island Home does: "Quick practice", on the lesson's topic in plain words
+  // (the skill's own name is a grammar word as often as not), and no mic, as
+  // nothing in it is said but tapped. Its end starts the lesson.
+  const step = lesson?.step ? QUICK_PRACTICE : null;
   const recommended = lesson?.topic.id ?? recommendedTopicId(snapshot);
   const featured =
     snapshot.topics.find((topic) => topic.id === recommended) ?? lesson?.topic ?? snapshot.topics[0];
@@ -132,8 +137,8 @@ export function HomeScreen({
               />
               <div className={`today__card ${lesson ? "today__card--lesson" : ""}`.trim()}>
                 <div className="today__text">
-                  <p className="eyebrow">{lesson ? "Today’s lesson" : "Today’s talk"}</p>
-                  <h2 className="today__title">{lesson?.title ?? featured.label}</h2>
+                  <p className="eyebrow">{step ?? (lesson ? "Today’s lesson" : "Today’s talk")}</p>
+                  <h2 className="today__title">{step && lesson ? lesson.topic.label : (lesson?.title ?? featured.label)}</h2>
                   <p className="today__blurb">{lesson?.detail ?? featured.blurb}</p>
                   {countdown !== null && countdown > 0 && (
                     <p className="today__countdown">{moreTalks(countdown)} to your lesson with Ella</p>
@@ -144,8 +149,8 @@ export function HomeScreen({
                   disabled={busy}
                   onClick={() => (lesson ? onLesson(lesson) : onStart(featured))}
                 >
-                  <MicGlyph size={17} />
-                  {lesson ? "Start the lesson" : "Start talking"}
+                  {!step && <MicGlyph size={17} />}
+                  {step ? `Start ${step.toLowerCase()}` : lesson ? "Start the lesson" : "Start talking"}
                 </button>
               </div>
             </section>
@@ -200,7 +205,12 @@ export function HomeScreen({
           {snapshot.standing && <LevelCard standing={snapshot.standing} onOpen={onLevels} />}
 
           {snapshot.path && onIslands && (
-            <IslandStrip path={snapshot.path} onOpen={onIslands} quests={snapshot.quests} onQuests={onQuests} />
+            <IslandStrip
+              path={withStep(snapshot.path, lesson)}
+              onOpen={onIslands}
+              quests={snapshot.quests}
+              onQuests={onQuests}
+            />
           )}
 
           {unfinished && (
