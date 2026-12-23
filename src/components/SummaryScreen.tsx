@@ -139,11 +139,18 @@ export function SummaryScreen({
   // after a talk that finished one (#433): beside the new words.
   const islandChest = crossing?.chest && recapShowsCrossing(summary) ? crossing : null;
   const questsDone = quests && quests.finished.length > 0 ? quests : null;
-  const extras = badgesEarned.length > 0 || newWords || unlocked || islandChest || questsDone;
+  // The quests share the column while at most one other tile is in it; with
+  // two or more (a first crossing that puts a game on Home, and new words),
+  // four will not fit in one column, so they take a column of their own.
+  const others = [islandChest, unlocked, newWords, badgesEarned.length > 0].filter(Boolean).length;
+  const questsAlone = questsDone !== null && others >= 2;
+  const questsBeside = questsAlone ? null : questsDone;
+  const extras = others > 0 || questsBeside !== null;
   const columns =
     tiles.reduce((sum, tile) => sum + (isNotice(tile) ? noticeSpan : 1), 1) +
     // The new words and a new badge share one column, so the streak keeps room.
-    (extras ? 1 : 0);
+    (extras ? 1 : 0) +
+    (questsAlone ? 1 : 0);
 
   // A crossed island goes in a talk's band, beside "Step complete!". A
   // role's band has no room for it: the app's toast says it (`recapShowsCrossing`).
@@ -213,12 +220,13 @@ export function SummaryScreen({
           {extras && (
             <div className="recap-extras">
               {islandChest && <IslandChestTile crossing={islandChest} />}
-              {questsDone && <RecapQuestsTile quests={questsDone} />}
-              {unlocked && <UnlockedTile game={unlocked} alone={!newWords && badgesEarned.length === 0 && !islandChest && !questsDone} />}
+              {questsBeside && <RecapQuestsTile quests={questsBeside} />}
+              {unlocked && <UnlockedTile game={unlocked} alone={!newWords && badgesEarned.length === 0 && !islandChest && !questsBeside} />}
               {newWords && <NewWordsTile words={newWords} />}
               {badgesEarned.length > 0 && <BadgeTile badges={badgesEarned} />}
             </div>
           )}
+          {questsAlone && questsDone && <RecapQuestsTile quests={questsDone} />}
           <StreakTile run={streakRun} />
         </div>
 

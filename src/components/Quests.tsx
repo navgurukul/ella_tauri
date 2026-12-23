@@ -480,7 +480,8 @@ export function recapQuestsLine(quests: QuestsAfterTalk): string {
 
 /**
  * The day's quests on the recap, after a talk that finished one (Mobile's
- * `RecapQuestsCard`): the chest, which rattles once all three are done,
+ * `RecapQuestsCard`, made compact, as it shares its column on the laptop's
+ * one-page recap: the chest beside the headline): the chest, which rattles once all three are done,
  * waiting on Home to be opened; the quest the talk did, its tick popping in
  * over its glyph; and the others, done or still to do.
  */
@@ -488,11 +489,15 @@ export function RecapQuestsTile({ quests }: { quests: QuestsAfterTalk }) {
   const state = quests.chest.state;
   return (
     <section className="recap-tile recap-tile--quests" aria-label="Today's quests" data-testid="recap-quests">
-      <span className={`recap-quests__chest ${state === "ready" ? "is-ready" : ""}`}>
-        <ChestArt open={state === "open"} size={64} />
-      </span>
-      <h3 className="display recap-quests__title">{recapQuestsHeadline(quests)}</h3>
-      <p className="recap-quests__line">{recapQuestsLine(quests)}</p>
+      <div className="recap-quests__head">
+        <span className={`recap-quests__chest ${state === "ready" ? "is-ready" : ""}`}>
+          <ChestArt open={state === "open"} size={44} />
+        </span>
+        <div>
+          <h3 className="display recap-quests__title">{recapQuestsHeadline(quests)}</h3>
+          <p className="recap-quests__line">{recapQuestsLine(quests)}</p>
+        </div>
+      </div>
       <ul className="recap-quests__list">
         {quests.quests.map((quest, k) => {
           const justDone = quests.finished.includes(quest.kind);
@@ -563,13 +568,13 @@ export function IslandChestTile({ crossing }: { crossing: IslandCrossing }) {
       data-testid="recap-island-chest"
     >
       <span className="island-chest__art" aria-hidden="true">
-        <ChestArt kind="island" open={opened} size={72} islandColour={look.color} />
+        <ChestArt kind="island" open={opened} size={60} islandColour={look.color} />
       </span>
       {opened ? (
         <span className="island-chest__out" aria-hidden="true">
           <span className="island-chest__thing" style={{ "--k": 0 } as CSSProperties} data-testid="recap-island-chest-stamp">
             <span className="island-chest__thing-art">
-              <IslandStamp look={look} height={40} />
+              <IslandStamp look={look} height={36} />
             </span>
             <span className="island-chest__thing-label">Stamp</span>
           </span>

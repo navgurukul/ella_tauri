@@ -497,6 +497,29 @@ describe("the day's quests on the recap", () => {
     expect(screen.queryByRole("region", { name: "Today's quests" })).not.toBeInTheDocument();
   });
 
+  it("gives them a column of their own when the new words' column holds two others already", () => {
+    const words = { yours_now: ["lump"], almost_now: [] };
+    // Beside one other tile, the new words, they share its column.
+    const shared = renderRecap({ summary: summaryOf({ new_words: words }), quests: { ...QUESTS, finished: ["talks"] } });
+    expect(screen.getByRole("region", { name: "Today's quests" }).parentElement).toHaveClass("recap-extras");
+    shared.unmount();
+    // A first crossing that puts Guess it on Home, with its chest and new words: four will not fit in one column.
+    renderRecap({
+      summary: summaryOf({ unscored: true, new_words: words }),
+      crossing: { ...SRI_LANKA, unlocks: "guess", chest: { shells: 30, bonus: 2 } },
+      onIslands: vi.fn(),
+      quests: { ...QUESTS, finished: ["talks"] },
+    });
+    const tile = screen.getByRole("region", { name: "Today's quests" });
+    expect(tile.parentElement).toHaveClass("recap__tiles");
+    const extras = document.querySelector(".recap-extras");
+    expect(extras?.children).toHaveLength(3);
+    expect(extras).toContainElement(screen.getByTestId("recap-island-chest"));
+    expect(extras).toContainElement(screen.getByRole("region", { name: "New words" }));
+    // Its column comes before the streak, as Mobile's card comes before the streak's.
+    expect(tile.nextElementSibling).toHaveClass("recap-tile--streak");
+  });
+
   it("puts the island chest of a first crossing beside them, and Guess it's tile is not alone", () => {
     renderRecap({
       summary: summaryOf({ unscored: true }),
