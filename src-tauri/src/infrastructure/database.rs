@@ -1123,6 +1123,24 @@ impl Database {
         Ok(talks)
     }
 
+    /// The talks the learner finished on `day`, the laptop's own, by when
+    /// they ended, as Mobile's talk end counts a day's talks: each that has a
+    /// learner's answer in it, by its id and kind, in the order they ended.
+    /// A talk left open is not among them, wherever it began.
+    pub fn ended_talks(&self, day: &str) -> EllaResult<Vec<(String, crate::quests::DayTalk)>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT s.id, s.kind FROM sessions s
+             WHERE s.completed_at IS NOT NULL AND date(s.completed_at, 'localtime') = ?1
+               AND EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner')
+             ORDER BY julianday(s.completed_at), s.rowid",
+        )?;
+        let talks = statement
+            .query_map([day], |row| Ok((row.get(0)?, crate::quests::DayTalk { kind: row.get(1)? })))?
+            .collect::<Result<_, _>>()?;
+        Ok(talks)
+    }
+
     /// The XP the learner earned on `day`, the laptop's own, as `progress`
     /// works out today's (`crate::xp::tally`): what that day's answers added
     /// to the total, leaving out answers in the talks `except`.

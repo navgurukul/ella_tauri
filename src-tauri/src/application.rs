@@ -847,17 +847,21 @@ impl AppService {
         let Some(assessment) = meta.assessment.as_deref().map(read_assessment).transpose()? else {
             return Ok(());
         };
+        // By the day the talk ended, wherever it began: one begun yesterday
+        // and finished today earns today, as Mobile's talk end pays it. A
+        // talk that ended on another day, asked about again, earns nothing.
         let day = today();
-        let talks = self.database.day_talks(&day)?;
-        let Some(at) = talks.iter().position(|(id, _)| id == session_id) else {
+        let talks = self.database.ended_talks(&day)?;
+        if !talks.iter().any(|(id, _)| id == session_id) {
             return Ok(());
-        };
+        }
         let support = turned_to_support(&self.database.session(session_id)?);
-        // Today counted before this talk when an earlier one did, a talk
-        // that turned to support aside: the next talk shows the milestone
-        // it would have used up, as on Mobile.
+        // Today counted before this talk when another talk that ended today
+        // did, as Mobile's `countedBefore` has it: a placement, a talk that
+        // turned to support and one left open aside. The next talk then
+        // shows the milestone this one would have used up.
         let mut counted_before = false;
-        for (id, talk) in &talks[..at] {
+        for (id, talk) in talks.iter().filter(|(id, _)| id != session_id) {
             if talk.kind.as_deref() != Some(PLACEMENT_KIND) && !turned_to_support(&self.database.session(id)?) {
                 counted_before = true;
                 break;
@@ -8319,6 +8323,62 @@ mod curriculum_flow_tests {
         );
         let fourth = talk_on(&service, "doctor-clinic");
         assert!(shells_of_talk(&service, &fourth.session_id).is_empty(), "day three counted already");
+    }
+
+    /// A talk on `topic_id` begun yesterday, left open, then taken up again,
+    /// answered and finished today, as Home's unfinished talk or one past
+    /// midnight is.
+    fn talk_begun_yesterday(service: &AppService, topic_id: &str) -> Assessment {
+        let session = service.start_session(topic_id).unwrap();
+        service.send_text_turn(&session.id, "Yesterday I walked to the market").unwrap();
+        service.database.backdate(&session.id, 1).unwrap();
+        service.send_text_turn(&session.id, "and bought red apples for my mother").unwrap();
+        service.complete_session(&session.id).unwrap();
+        service.assess_session(&session.id).unwrap()
+    }
+
+    #[test]
+    fn a_talk_begun_yesterday_and_finished_today_earns_what_it_finished_today() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        service.choose_pet("leopard", false).unwrap();
+        place_at(&service, "A2", 5);
+        let first = talk_begun_yesterday(&service, "street-food");
+        assert!(
+            shells_of_talk(&service, &first.session_id).contains(&(pets::DAY_REASON.to_owned(), today(), pets::EARN_DAY)),
+            "the only talk finished today earns the day's shells"
+        );
+        talk_begun_yesterday(&service, "booking-a-cab");
+        let last = talk_begun_yesterday(&service, "doctor-clinic");
+        assert_eq!(last.advanced, Some(Advance::Level));
+        assert!(
+            shells_of_talk(&service, &last.session_id)
+                .contains(&(pets::LEVEL_REASON.to_owned(), "B1".to_owned(), pets::EARN_LEVEL)),
+            "A2 finished earns its shells"
+        );
+        let growth = service.database.pet().unwrap().unwrap().growth;
+        assert_eq!(growth.last().map(|grown| grown.step.clone()), Some(Position::new("A2", 5)), "the pet grew");
+    }
+
+    #[test]
+    fn a_talk_left_open_takes_no_milestone_from_the_talk_finished_and_gets_none_itself() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        for days in [2, 1] {
+            let talk = talk_on(&service, "street-food");
+            service.database.backdate(&talk.session_id, days).unwrap();
+        }
+        // Day three: talk A begun and left open, then talk B finished.
+        let open = service.start_session("street-food").unwrap();
+        service.send_text_turn(&open.id, "Yesterday I walked to the market and bought red apples").unwrap();
+        let finished = talk_on(&service, "booking-a-cab");
+        let earned = shells_of_talk(&service, &finished.session_id);
+        assert!(earned.contains(&(pets::MILESTONE_REASON.to_owned(), today(), 5)), "{earned:?}");
+        // A finished later the same day: the milestone was B's.
+        service.complete_session(&open.id).unwrap();
+        service.assess_session(&open.id).unwrap();
+        let later = shells_of_talk(&service, &open.id);
+        assert!(later.iter().all(|(reason, ..)| reason != pets::MILESTONE_REASON), "{later:?}");
     }
 
     #[test]
