@@ -394,9 +394,25 @@ function stillMotion(): boolean {
 export function ChestCelebration({ opening, onDone }: { opening: Promise<ChestOpened | null>; onDone: () => void }) {
   const [held, setHeld] = useState<number | null>(null);
   const [count, setCount] = useState(0);
+  const stage = useRef<HTMLDivElement>(null);
   const collect = useRef<HTMLButtonElement>(null);
   const done = useRef(onDone);
   done.current = onDone;
+
+  // Over the whole window, as the sheets are (`useSheet`): the app behind it
+  // goes inert, so no key reaches the quests badge while the chest opens,
+  // and focus comes back to what had it once the celebration goes.
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const app = document.getElementById("root");
+    const wasInert = app?.hasAttribute("inert") ?? false;
+    app?.setAttribute("inert", "");
+    stage.current?.focus();
+    return () => {
+      if (!wasInert) app?.removeAttribute("inert");
+      if (opener?.isConnected) opener.focus();
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -436,6 +452,8 @@ export function ChestCelebration({ opening, onDone }: { opening: Promise<ChestOp
   const open = held !== null;
   return createPortal(
     <div
+      ref={stage}
+      tabIndex={-1}
       className={`chest-celebration ${open ? "is-open" : "is-rattling"}`}
       role="dialog"
       aria-modal="true"

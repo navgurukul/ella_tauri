@@ -5600,6 +5600,7 @@ button.quests-sheet__chest { cursor: pointer; }
   color: var(--white);
   animation: celebration-in 0.22s ease-out;
 }
+.chest-celebration:focus { outline: none; }
 .chest-celebration__rays {
   position: absolute;
   top: 41%;

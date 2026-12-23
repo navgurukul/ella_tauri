@@ -160,6 +160,24 @@ describe("ChestCelebration", () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves the app behind it inert while it is up, and gives focus back after", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    const badge = document.createElement("button");
+    badge.textContent = "Today's quests";
+    root.append(badge);
+    document.body.append(root);
+    badge.focus();
+    const { unmount } = render(<ChestCelebration opening={new Promise(() => {})} onDone={vi.fn()} />);
+    // No key reaches the badge, so it cannot open the sheet beneath.
+    expect(root).toHaveAttribute("inert");
+    expect(screen.getByTestId("chest-celebration")).toHaveFocus();
+    unmount();
+    expect(root).not.toHaveAttribute("inert");
+    expect(badge).toHaveFocus();
+    root.remove();
+  });
+
   it("goes at once when the chest could not be opened", async () => {
     vi.useFakeTimers();
     const onDone = vi.fn();
