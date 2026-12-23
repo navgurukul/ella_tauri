@@ -734,12 +734,21 @@ impl AppService {
     }
 
     /// What the chest on the card of the island with id `island` held, as
-    /// kept when it was crossed; `None` for a crossing that opened none.
+    /// kept when it was crossed, and its souvenir for a learner who had a pet
+    /// by then (`pets::chest_souvenir`); `None` for a crossing that opened
+    /// none.
     fn island_chest_of(&self, island: u32) -> EllaResult<Option<quests::IslandChest>> {
         let of = island.to_string();
         let shells = self.database.kept_shells(quests::ISLAND_REASON, &of)?;
+        let Some(shells) = shells else {
+            return Ok(None);
+        };
         let bonus = self.database.kept_shells(quests::CHEST_REASON, &of)?;
-        Ok(shells.map(|shells| quests::IslandChest { shells, bonus: bonus.unwrap_or(0) }))
+        let souvenir = match self.database.shells_kept_at(quests::ISLAND_REASON, &of)? {
+            Some(crossed_at) => pets::chest_souvenir(island, self.database.pet()?.as_ref(), crossed_at),
+            None => None,
+        };
+        Ok(Some(quests::IslandChest { shells, bonus: bonus.unwrap_or(0), souvenir }))
     }
 
     /// What the learner can do today, which their quests are chosen from
@@ -941,6 +950,40 @@ impl AppService {
             }
         }
         Ok(pets::PetPage { grew_away, ..self.pet_page()? })
+    }
+
+    /// Buys `item` in the shop, which the pet then wears at once
+    /// (`pets::buy`); a thing already the learner's is put on, spending
+    /// nothing. Answers with the page.
+    pub fn buy_for_pet(&self, item: &str) -> EllaResult<pets::PetPage> {
+        self.pets_shown()?;
+        let item = item.trim();
+        let (spend, wears) = pets::buy(
+            self.database.pet()?.as_ref(),
+            item,
+            self.database.shells_kept()?,
+            &self.database.bought()?,
+        )?;
+        let now = Utc::now().to_rfc3339();
+        self.database.dress_pet(&wears, spend.map(|price| (item, price)), &now)?;
+        self.pet_page()
+    }
+
+    /// Puts `item`, a thing of the learner's, on their pet in its slot; or,
+    /// with no item, takes off what is in `slot` (`pets::wear`). Answers
+    /// with the page.
+    pub fn wear_on_pet(&self, item: Option<&str>, slot: Option<&str>) -> EllaResult<pets::PetPage> {
+        self.pets_shown()?;
+        let wears = pets::wear(
+            self.database.pet()?.as_ref(),
+            item.map(str::trim),
+            slot.map(str::trim),
+            &self.database.bought()?,
+            &self.pets_earned()?,
+        )?;
+        let now = Utc::now().to_rfc3339();
+        self.database.dress_pet(&wears, None, &now)?;
+        self.pet_page()
     }
 
     /// Refused while the island map is off, as Mobile has no page for a
@@ -8430,6 +8473,86 @@ mod curriculum_flow_tests {
         let json = serde_json::to_value(&page).unwrap();
         assert_eq!(json["grew_away"]["was"], "baby");
         assert!(service.pet_page().unwrap().grew_away.is_none(), "said once, as it came back");
+    }
+
+    #[test]
+    fn shells_buy_a_thing_once_which_the_pet_wears_at_once_and_it_comes_off_and_on() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        assert_eq!(service.buy_for_pet("bowtie").unwrap_err().to_string(), "Choose your friend first.");
+        service.choose_pet("leopard", false).unwrap();
+        let wears = |page: &pets::PetPage| page.pet.as_ref().unwrap().wears.clone();
+        let state = |page: &pets::PetPage, id: &str| page.closet.iter().find(|thing| thing.id == id).unwrap().state;
+
+        // The 20 shells to start with buy the bow tie, which goes on at once.
+        let page = service.buy_for_pet(" bowtie ").unwrap();
+        assert_eq!(page.shells, 0);
+        assert_eq!(wears(&page).get("neck").map(String::as_str), Some("bowtie"));
+        assert_eq!(state(&page, "bowtie"), pets::ThingState::Wearing);
+        assert_eq!(service.bootstrap().unwrap().shells, Some(0));
+        // Bought again, as a buy sent twice is: nothing more is spent.
+        assert_eq!(service.buy_for_pet("bowtie").unwrap().shells, 0);
+        assert_eq!(service.buy_for_pet("cap").unwrap_err().to_string(), "You need 30 more shells.");
+        assert_eq!(service.buy_for_pet("tea").unwrap_err().to_string(), "The shop has nothing like that.");
+
+        // Taken off, it is still theirs, and goes on again for nothing.
+        let page = service.wear_on_pet(None, Some("neck")).unwrap();
+        assert!(wears(&page).is_empty());
+        assert_eq!(state(&page, "bowtie"), pets::ThingState::Yours);
+        let page = service.wear_on_pet(Some("bowtie"), None).unwrap();
+        assert_eq!(wears(&page).get("neck").map(String::as_str), Some("bowtie"));
+        assert_eq!(page.shells, 0);
+        assert_eq!(service.wear_on_pet(Some("cap"), None).unwrap_err().to_string(), "Buy this one first.");
+        assert_eq!(service.wear_on_pet(Some("tea"), None).unwrap_err().to_string(), "This one is not yours yet.");
+        assert_eq!(service.wear_on_pet(None, Some("tail")).unwrap_err().to_string(), "Say what to take off.");
+        // What it wears goes everywhere it does.
+        assert_eq!(service.database.pet().unwrap().unwrap().wears.get("neck").map(String::as_str), Some("bowtie"));
+    }
+
+    #[test]
+    fn with_the_map_off_nothing_is_bought_or_worn() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        service.choose_pet("leopard", false).unwrap();
+        let service = service.with_island_map(false);
+        assert_eq!(service.buy_for_pet("bowtie").unwrap_err().to_string(), "There are no friends here yet.");
+        assert_eq!(service.wear_on_pet(None, Some("neck")).unwrap_err().to_string(), "There are no friends here yet.");
+        assert_eq!(service.database.shells_kept().unwrap(), 0);
+    }
+
+    #[test]
+    fn an_islands_chest_hands_its_souvenir_to_the_pet_which_can_wear_it() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        place_at(&service, "A1", 1);
+        service.choose_pet("leopard", false).unwrap();
+        walk_sri_lanka_to_its_last_lesson(&service);
+        take_lesson(&service);
+        let last = play_guess(&service);
+        let chest = service.island_crossing(&last).unwrap().unwrap().chest.unwrap();
+        assert_eq!(chest.souvenir, Some(quests::Souvenir { id: "tea".into(), name: "Tea leaves".into() }));
+        let json = serde_json::to_value(&chest).unwrap();
+        assert_eq!(json["souvenir"]["id"], "tea");
+        let page = service.wear_on_pet(Some("tea"), None).unwrap();
+        assert_eq!(page.pet.unwrap().wears.get("head").map(String::as_str), Some("tea"));
+    }
+
+    #[test]
+    fn a_learner_with_no_pet_when_they_crossed_finds_no_souvenir_in_the_chest_but_it_waits_in_the_closet() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        place_at(&service, "A1", 1);
+        walk_sri_lanka_to_its_last_lesson(&service);
+        take_lesson(&service);
+        let last = play_guess(&service);
+        let chest = service.island_crossing(&last).unwrap().unwrap().chest.unwrap();
+        assert_eq!(chest.souvenir, None);
+        assert!(serde_json::to_value(&chest).unwrap().get("souvenir").is_none());
+        let page = service.choose_pet("leopard", false).unwrap();
+        let tea = page.closet.iter().find(|thing| thing.id == "tea").unwrap();
+        assert_eq!((tea.state, tea.badge.as_deref()), (pets::ThingState::Yours, Some("Sri Lanka")));
+        // Chosen after, the pet finds none in the chest still.
+        assert_eq!(service.island_crossing(&last).unwrap().unwrap().chest.unwrap().souvenir, None);
     }
 
     #[test]

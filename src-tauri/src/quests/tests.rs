@@ -290,9 +290,9 @@ fn todays_chest_and_yesterdays_can_be_opened_and_none_from_before() {
 
 #[test]
 fn an_islands_chest_holds_its_shells_and_a_bonus_at_random() {
-    assert_eq!(island_chest(0.0), IslandChest { shells: ISLAND_SHELLS, bonus: 0 });
-    assert_eq!(island_chest(0.999), IslandChest { shells: ISLAND_SHELLS, bonus: 10 });
-    assert_eq!(island_chest(0.5), IslandChest { shells: ISLAND_SHELLS, bonus: 5 });
+    assert_eq!(island_chest(0.0), IslandChest { shells: ISLAND_SHELLS, bonus: 0, souvenir: None });
+    assert_eq!(island_chest(0.999), IslandChest { shells: ISLAND_SHELLS, bonus: 10, souvenir: None });
+    assert_eq!(island_chest(0.5), IslandChest { shells: ISLAND_SHELLS, bonus: 5, souvenir: None });
 }
 
 const NEWS_QUEST: (QuestKind, u32, &str) = (QuestKind::News, 1, "Talk about today's news");

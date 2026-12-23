@@ -272,6 +272,8 @@ pub fn run() {
             ipc::open_quest_chest,
             ipc::pet_page,
             ipc::choose_pet,
+            ipc::buy_for_pet,
+            ipc::wear_on_pet,
             ipc::fit_page_zoom,
             ipc::record_update,
             ipc::send_analytics,
