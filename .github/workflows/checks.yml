@@ -1,5 +1,5 @@
 # Every pull request and push to main runs Ella Desktop's checks through NavGurukul's Technical OS
-# (navgurukul/technical-os): the commands in Ella Desktop's row of its registry/apps.toml (`checks.run`), in one
+# (navgurukul/apps-release-pipeline): the commands in Ella Desktop's row of its registry/apps.toml (`checks.run`), in one
 # job, "checks / All checks". While `checks.required` there is false they report and the job passes; once
 # they pass on main, set it to true and make "checks / All checks" a required check on main.
 name: Checks
@@ -15,4 +15,4 @@ permissions:
 
 jobs:
   checks:
-    uses: navgurukul/technical-os/.github/workflows/checks.yml@v1
+    uses: navgurukul/apps-release-pipeline/.github/workflows/checks.yml@v1
