@@ -397,6 +397,10 @@ export interface AppSnapshot {
    * while the map is switched off, when signed out, and when it could not be
    * worked out: Home then shows no island. */
   path?: PathView | null;
+  /** The day's quests and their chest, with the island map on (`quests.rs`). */
+  quests?: DailyQuests | null;
+  /** Every shell the learner has earned, with the island map on. */
+  shells?: number | null;
   engine_status: EngineStatus;
 }
 
@@ -460,6 +464,54 @@ export interface IslandCrossing extends IslandStats {
   lap?: number;
   /** The game crossing it put on Home, by its kind: `guess` after Sri Lanka. */
   unlocks?: string;
+  /** The chest on its card (`quests.rs`): the shells the crossing earned and
+   * the bonus on top. Only on an island's first crossing, with the quests on. */
+  chest?: IslandChest;
+}
+
+/** What an island's chest held (`quests::IslandChest`). */
+export interface IslandChest {
+  shells: number;
+  bonus: number;
+}
+
+/** What a daily quest asks, by the name it is kept under (`quests::QuestKind`). */
+export type QuestKind = "talks" | "xp" | "lesson" | "word" | "news";
+
+/** A daily quest, and how far the learner is with it (`quests::QuestView`). */
+export interface DailyQuest {
+  kind: QuestKind;
+  need: number;
+  /** What it asks: "Earn 30 XP". */
+  title: string;
+  /** How far they are, at most `need`. */
+  have: number;
+  done: boolean;
+}
+
+/** The day's chest: locked until all its quests are done, then ready, then open. */
+export type ChestState = "locked" | "ready" | "open";
+
+/** The learner's quests today, and their chest (`quests::QuestsView`). */
+export interface DailyQuests {
+  /** The laptop's day they are for, `YYYY-MM-DD`, which opening the chest names. */
+  day: string;
+  quests: DailyQuest[];
+  chest: { state: ChestState; shells?: number };
+}
+
+/** The day's quests after a talk, with the ones it finished (`quests::QuestsAfterTalk`). */
+export interface QuestsAfterTalk extends DailyQuests {
+  finished: QuestKind[];
+}
+
+/** What opening the day's chest answers (`quests::ChestOpened`). */
+export interface ChestOpened {
+  shells: number;
+  /** Every shell the learner has now. */
+  total: number;
+  /** Today's quests after, when the chest was today's. */
+  quests?: DailyQuests;
 }
 
 /** A learner's words, as My words and Profile's card show them (`vocab.rs`). */
@@ -972,6 +1024,10 @@ export interface EllaBridge {
    * it crossed none, and while the island map is switched off. Tauri bridge
    * only: the browser demo has no map. */
   islandCrossing?(sessionId: string): Promise<IslandCrossing | null>;
+  /** The day's quests as a talk left them, for its recap; null for none. */
+  talkQuests?(sessionId: string): Promise<QuestsAfterTalk | null>;
+  /** Opens the chest of `day`'s quests, once they are all done. */
+  openQuestChest?(day: string): Promise<ChestOpened>;
   /** Start a talk partner's goal: a chore from the Rust catalog, played by its
    * character and scored by the backend. The session reads like any other. */
   startChore(choreId: string): Promise<Session>;

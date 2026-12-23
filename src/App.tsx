@@ -8,6 +8,7 @@ import { LessonStepScreen } from "./components/LessonStep";
 import { LevelsScreen } from "./components/LevelsScreen";
 import { MicRecheck, OnboardingFlow, PinChange, PinGate, type ObStep } from "./components/OnboardingFlow";
 import { PlacementTalk } from "./components/PlacementTalk";
+import { ChestCelebration, QuestsSheet } from "./components/Quests";
 import { ProfileScreen } from "./components/ProfileScreen";
 import { SetupScreen } from "./components/SetupScreen";
 import { Sidebar, type NavKey } from "./components/Sidebar";
@@ -37,7 +38,10 @@ import type {
   BadgeStart,
   CastGoal,
   CastId,
+  ChestOpened,
   IslandCrossing,
+  QuestKind,
+  QuestsAfterTalk,
   LearnerProgress,
   LessonStep,
   Session,
@@ -152,6 +156,12 @@ export default function App() {
     if (crossingOnRecap) setCrossed((current) => (current && !current.seen ? { ...current, seen: true } : current));
   }, [crossingOnRecap]);
   const [busy, setBusy] = useState(false);
+  // The day's quests' sheet, open over the window; and the day's chest being
+  // opened over all of it, with what it held on its way.
+  const [questsOpen, setQuestsOpen] = useState(false);
+  // The day's quests after the talk just had, for its recap (`talkQuests`).
+  const [afterTalk, setAfterTalk] = useState<{ sessionId: string; quests: QuestsAfterTalk } | null>(null);
+  const [chestOpening, setChestOpening] = useState<Promise<ChestOpened | null> | null>(null);
   // A talk the learner picked while Ella's lesson is overdue, held while she
   // asks them to talk to her first: what they picked, and how to open it.
   const [nudge, setNudge] = useState<{ instead: string; go: () => void } | null>(null);
@@ -721,6 +731,53 @@ export default function App() {
   }
 
   /** What the learner knows a topic as; the recommended one for none. */
+  /** Opens the day's chest over the whole window, once, as Mobile's
+   * `openQuestChest` does; and says why should it not open. Home reads the
+   * quests again after, with the chest open and the shells counted. */
+  function openQuestChest() {
+    const quests = snapshot?.quests;
+    if (chestOpening || !quests || !bridge.openQuestChest) return;
+    setQuestsOpen(false);
+    const opening = bridge
+      .openQuestChest(quests.day)
+      .then(async (opened) => {
+        await refreshSnapshot();
+        return opened;
+      })
+      .catch((reason: unknown) => {
+        setError(errorMessage(reason));
+        return null;
+      });
+    setChestOpening(opening);
+  }
+
+  /** A tap on the quests: opens the chest once it is ready, else the sheet
+   * that lists them. */
+  function tapQuests() {
+    if (snapshot?.quests?.chest.state === "ready") openQuestChest();
+    else setQuestsOpen(true);
+  }
+
+  /** What Home's own button starts, for the quests' "Start talking":
+   * Ella's lesson once she has one ready, else today's talk. */
+  function startTodaysTalk() {
+    setQuestsOpen(false);
+    if (snapshot?.lesson) void handleLesson();
+    else throughEllaFirst(topicLabel(null), () => void handleStartTopic(null));
+  }
+
+  /** The mode that does a quest still to do, today's word or news, while Home
+   * offers it, as Mobile's sheet leads to it. */
+  function questMode(kind: QuestKind): (() => void) | undefined {
+    const go = (start: () => Promise<void>) => () => {
+      setQuestsOpen(false);
+      void start();
+    };
+    if (kind === "word" && snapshot?.word) return go(handleWord);
+    if (kind === "news" && snapshot?.news) return go(handleNews);
+    return undefined;
+  }
+
   function topicLabel(topicId: string | null): string {
     if (!snapshot) return "today’s talk";
     const wanted = topicId ?? recommendedTopicId(snapshot);
@@ -797,6 +854,20 @@ export default function App() {
     setScreen("summary");
     void refreshSnapshot();
     assessOnce(result.session_id);
+    askQuests(result.session_id);
+  }
+
+  /** Asks which of the day's quests the talk `sessionId` did, for its recap:
+   * all it needs is kept as the talk ends, before it is scored. */
+  function askQuests(sessionId: string) {
+    const signIn = signIns.current;
+    bridge
+      .talkQuests?.(sessionId)
+      .then((quests) => {
+        if (!quests || signIns.current !== signIn) return;
+        setAfterTalk({ sessionId, quests });
+      })
+      .catch(() => undefined);
   }
 
   /** Asks about a finished talk, unless that is already under way: a talk
@@ -896,6 +967,7 @@ export default function App() {
       asked.current = null;
       setMovedOn(null);
       setCrossed(null);
+      setAfterTalk(null);
       setOnboardingStart(start);
       setScreen("onboarding");
     });
@@ -1073,6 +1145,7 @@ export default function App() {
             onAllTopics={() => setScreen("topics")}
             onLevelCheck={() => openLevelCheck(true)}
             onIslands={() => setScreen("islands")}
+            onQuests={tapQuests}
           />
         )}
         {screen === "islands" && snapshot.path && (
@@ -1090,6 +1163,8 @@ export default function App() {
             avatar={avatar}
             arrival={crossed && !crossed.played ? crossed.crossing : null}
             onArrived={() => setCrossed((current) => current && { ...current, played: true })}
+            quests={snapshot.quests}
+            onQuests={tapQuests}
           />
         )}
         {screen === "topics" && (
@@ -1230,6 +1305,7 @@ export default function App() {
             }
             onLevels={openLevels}
             crossing={crossed?.sessionId === summary.session_id ? crossed.crossing : null}
+            quests={afterTalk?.sessionId === summary.session_id ? afterTalk.quests : null}
             onIslands={snapshot.path ? () => setScreen("islands") : undefined}
           />
         )}
@@ -1262,6 +1338,16 @@ export default function App() {
           />
         )}
       </div>
+      {questsOpen && snapshot.quests && (
+        <QuestsSheet
+          quests={snapshot.quests}
+          onClose={() => setQuestsOpen(false)}
+          onStart={startTodaysTalk}
+          onOpenChest={openQuestChest}
+          onMode={questMode}
+        />
+      )}
+      {chestOpening && <ChestCelebration opening={chestOpening} onDone={() => setChestOpening(null)} />}
       {nudge && snapshot.lesson && (
         <LessonNudge
           lesson={snapshot.lesson}

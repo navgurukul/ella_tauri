@@ -19,6 +19,7 @@ pub mod news;
 pub mod pin;
 pub mod placement_recheck;
 pub mod profiles;
+pub mod quests;
 pub use ella_prompts::notes;
 pub use ella_prompts::progress;
 mod setup;
@@ -266,6 +267,8 @@ pub fn run() {
             ipc::assess_session,
             ipc::levels,
             ipc::island_crossing,
+            ipc::talk_quests,
+            ipc::open_quest_chest,
             ipc::fit_page_zoom,
             ipc::record_update,
             ipc::send_analytics,

@@ -5472,6 +5472,24 @@ button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, 
 .recap-chain__panel { align-self: stretch; margin-top: 22px; padding: 16px 18px 18px; border-radius: 22px; background: var(--white); }
 .recap-chain__panel .chain-row { margin-top: 10px; }
 .recap-chain__line { margin: 12px 0 0; color: rgba(38, 38, 38, 0.72); font-size: 13.5px; font-weight: 500; line-height: 1.4; }
+/* A game's tile in a narrow column (the day's quests take a column of their
+   own beside it, or the window is narrow): the headline, the panel and the
+   chips come in, so a long chain still ends inside the tile. Measured on the
+   tile itself, as the streak's week is. */
+.recap-tile--chain,
+.recap-tile--guess { container-type: inline-size; }
+@container (max-width: 500px) {
+  .recap-chain__headline,
+  .recap-guess__headline { font-size: 24px; }
+  .recap-chain__panel,
+  .recap-guess__panel { margin-top: 14px; padding: 12px 14px 14px; border-radius: 18px; }
+  .recap-chain__panel .chain-row { gap: 6px; margin-top: 8px; }
+  .recap-chain__panel .chain-chip { height: 30px; padding: 0 11px; font-size: 15px; }
+  .recap-guess__words { gap: 6px; margin-top: 8px; }
+  .recap-guess__words li { padding: 3px 11px; font-size: 15px; }
+  .recap-chain__line,
+  .recap-guess__line { margin-top: 8px; font-size: 12.5px; }
+}
 
 /* The game crossing the island put on Home (Mobile's "New in Practice"):
    its tile beside its name, on white ringed in violet. */
@@ -5500,6 +5518,212 @@ button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, 
 }
 @media (prefers-reduced-motion: reduce) {
   .recap-tile--unlocked { animation: none; }
+}
+
+/* ------------------------------------------------- daily quests (#433) --- */
+/* The chest beside the island's name, with a dot for each quest (Mobile's
+   QuestsBadge); the sheet that lists them; and the chest opening over the
+   whole window (ChestCelebration). */
+.card--island__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.islands-head__chips { align-items: center; }
+.quests-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 56px;
+  min-height: 50px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.quests-badge:active { transform: scale(0.94); }
+.quests-badge:focus-visible { outline: 2px solid var(--violet); outline-offset: 3px; border-radius: 12px; }
+.quests-badge.is-ready .quests-badge__chest { animation: chest-rattle 2.4s ease-in-out infinite; transform-origin: 50% 85%; }
+.quests-badge__time { font-size: 13px; font-weight: 800; color: #b85600; }
+.quest-pips { display: flex; gap: 4px; }
+.quest-pip { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-16); }
+.quest-pip.is-done { background: var(--green); }
+@keyframes chest-rattle {
+  0%, 70%, 100% { transform: rotate(0); }
+  74% { transform: rotate(-8deg); }
+  78% { transform: rotate(7deg); }
+  82% { transform: rotate(-5deg); }
+  86% { transform: rotate(3deg); }
+}
+
+.quests-sheet__card { padding: 0 0 24px; overflow-x: hidden; }
+.quests-sheet__head { padding: 26px 24px 20px; background: #fff4d6; text-align: center; }
+.quests-sheet__chest { display: inline-flex; padding: 0; border: none; background: none; }
+button.quests-sheet__chest { cursor: pointer; }
+.quests-sheet__chest.is-ready svg { animation: chest-rattle 2.4s ease-in-out infinite; transform-origin: 50% 85%; }
+.quests-sheet__title { margin: 12px 0 4px; font-size: 26px; line-height: 30px; }
+.quests-sheet__line { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--ink-72); }
+.quests-sheet__next {
+  display: inline-block;
+  margin: 12px 0 0;
+  padding: 8px 16px;
+  border: 1.5px solid rgba(255, 122, 0, 0.28);
+  border-radius: 20px;
+  background: var(--white);
+  font-size: 16px;
+  font-weight: 800;
+  color: #b85600;
+}
+.quests-sheet__list { display: grid; gap: 16px; margin: 0; padding: 20px 24px 4px; list-style: none; }
+.quest-row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 0; border: none; background: none; text-align: left; font: inherit; color: inherit; }
+.quest-row.is-link { cursor: pointer; }
+.quest-row.is-link:focus-visible { outline: 2px solid var(--violet); outline-offset: 4px; border-radius: 14px; }
+.quest-row__glyph { display: grid; flex: none; place-items: center; width: 48px; height: 48px; border-radius: 14px; }
+.quest-row__body { display: grid; flex: 1; gap: 7px; min-width: 0; }
+.quest-row__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.quest-row__title { display: inline-flex; align-items: center; gap: 4px; font-size: 17px; line-height: 21px; }
+.quest-row__count { flex: none; font-size: 13px; font-weight: 700; color: var(--ink-70); }
+.quest-row__count.is-done { color: #3f7a00; }
+.quest-row__bar { position: relative; height: 8px; overflow: hidden; border-radius: 4px; background: var(--ink-10); }
+.quest-row__bar > span { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
+.quests-sheet__go { display: flex; align-items: center; justify-content: center; gap: 8px; width: calc(100% - 48px); margin: 16px 24px 0; min-height: 56px; }
+
+.chest-celebration {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 41%, #5b2ca0 0%, #331a63 48%, #180e30 100%);
+  color: var(--white);
+  animation: celebration-in 0.22s ease-out;
+}
+.chest-celebration:focus { outline: none; }
+.chest-celebration__rays {
+  position: absolute;
+  top: 41%;
+  left: 50%;
+  width: 900px;
+  height: 900px;
+  margin: -450px 0 0 -450px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgba(255, 214, 120, 0.14) 0deg 9deg, transparent 9deg 24deg);
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  -webkit-mask-image: radial-gradient(circle, #000 18%, transparent 62%);
+  mask-image: radial-gradient(circle, #000 18%, transparent 62%);
+}
+.chest-celebration.is-open .chest-celebration__rays { opacity: 1; animation: rays-turn 12s linear infinite; }
+.chest-celebration__chest { position: relative; }
+.chest-celebration.is-rattling .chest-celebration__chest { animation: chest-drop 0.45s cubic-bezier(0.3, 1.4, 0.6, 1) both; }
+.chest-celebration.is-rattling .chest-art { animation: chest-shake 0.36s ease-in-out 0.45s infinite; transform-origin: 50% 85%; }
+.chest-celebration.is-open .chest-celebration__chest { animation: chest-burst 0.5s ease-out; }
+.chest-celebration__words { position: relative; display: grid; justify-items: center; gap: 8px; animation: celebration-up 0.4s ease-out both; }
+.chest-celebration__title { margin: 8px 0 0; font-size: 34px; line-height: 1.1; color: var(--white); }
+.chest-celebration__count { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 44px; line-height: 1; color: #ffd27a; }
+.chest-celebration__collect { min-width: 220px; min-height: 56px; margin-top: 18px; background: var(--white); color: #331a63; font-weight: 800; }
+@keyframes celebration-in { from { opacity: 0; } }
+@keyframes celebration-up { from { opacity: 0; transform: translateY(14px); } }
+@keyframes rays-turn { to { transform: rotate(360deg); } }
+@keyframes chest-drop { from { transform: translateY(-260px) scale(0.7); opacity: 0; } }
+@keyframes chest-shake {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-5deg); }
+  75% { transform: rotate(5deg); }
+}
+@keyframes chest-burst {
+  0% { transform: scale(0.9); filter: brightness(1.8); }
+  60% { transform: scale(1.08); }
+  100% { transform: scale(1); filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quests-badge.is-ready .quests-badge__chest,
+  .quests-sheet__chest.is-ready svg,
+  .chest-celebration,
+  .chest-celebration__chest,
+  .chest-celebration .chest-art,
+  .chest-celebration__rays,
+  .chest-celebration__words { animation: none !important; }
+}
+
+/* The day's quests on the recap, after a talk that finished one (Mobile's
+   RecapQuestsCard), and the island chest of a first crossing (Mobile's
+   IslandChestTile): both beside the new words. */
+/* It keeps its own height; the new words beside it take what is left. */
+.recap-extras > .recap-tile--quests { flex: none; }
+.recap-tile--quests { gap: 0; padding: 12px 14px 10px; background: #fff4d6; }
+.recap-quests__head { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; }
+.recap-quests__chest { display: inline-flex; flex: none; animation: quests-pop 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+.recap-quests__chest.is-ready svg { animation: chest-rattle 2.4s ease-in-out 0.6s infinite; transform-origin: 50% 85%; }
+.recap-quests__title { margin: 0; font-size: 22px; line-height: 26px; }
+.recap-quests__line { margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.35; color: var(--ink-72); }
+.recap-quests__list { display: grid; gap: 4px; width: 100%; margin: 8px 0 0; padding: 0; list-style: none; }
+.recap-quest {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 12px 3px 4px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: var(--white);
+  text-align: left;
+  animation: celebration-up 0.4s ease-out both;
+  animation-delay: calc(0.45s + var(--k, 0) * 0.12s);
+}
+.recap-quest.is-just-done { border-color: var(--green); }
+.recap-quest__badge { position: relative; display: grid; flex: none; width: 30px; height: 30px; }
+.recap-quest__glyph,
+.recap-quest__tick { grid-area: 1 / 1; display: grid; place-items: center; border-radius: 50%; }
+.recap-quest__tick { background: var(--green); }
+.recap-quest.is-just-done .recap-quest__tick { animation: quests-pop 0.4s cubic-bezier(0.3, 1.5, 0.5, 1) 1.05s both; }
+.recap-quest__title { flex: 1; min-width: 0; font-size: 14.5px; line-height: 18px; }
+.recap-quest__count { flex: none; font-size: 12.5px; font-weight: 700; color: var(--ink-70); }
+.recap-quest__count.is-done { color: #3f7a00; }
+@keyframes quests-pop { from { transform: scale(0); } }
+
+.island-chest {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 78px;
+  padding: 6px 12px 6px 8px;
+  border: 2.5px solid var(--island);
+  background: var(--white);
+  box-shadow: 0 6px 0 color-mix(in srgb, var(--island-deep) 18%, transparent);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  flex: none !important;
+}
+.island-chest.is-open { cursor: default; }
+.island-chest:focus-visible { outline: 2px solid var(--violet); outline-offset: 3px; }
+.island-chest__art { display: inline-flex; flex: none; }
+.island-chest.is-shut .island-chest__art svg { animation: chest-rattle 2.4s ease-in-out infinite; transform-origin: 50% 85%; }
+.island-chest.is-open .island-chest__art svg { animation: chest-burst 0.5s ease-out; }
+.island-chest__ask { display: flex; flex-direction: column; gap: 2px; }
+.island-chest__eyebrow { font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--island-deep); }
+.island-chest__go { font-size: 20px; line-height: 1.15; }
+.island-chest__out { display: flex; flex: 1; justify-content: space-around; gap: 8px; }
+.island-chest__thing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  animation: celebration-up 0.44s cubic-bezier(0.3, 1.4, 0.6, 1) both;
+  animation-delay: calc(var(--opening) * (0.32 + var(--k, 0) * 0.16));
+}
+.island-chest__thing-art { display: flex; align-items: center; gap: 2px; height: 40px; font-size: 22px; }
+.island-chest__thing-label { font-size: 12px; font-weight: 700; line-height: 14px; color: var(--ink-70); }
+@media (prefers-reduced-motion: reduce) {
+  .recap-quests__chest,
+  .recap-quests__chest.is-ready svg,
+  .recap-quest,
+  .recap-quest.is-just-done .recap-quest__tick,
+  .island-chest .island-chest__art svg,
+  .island-chest__thing { animation: none !important; }
 }
 
 /* Quick practice: the written step before Ella's lesson (Ella Mobile's

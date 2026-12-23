@@ -190,6 +190,12 @@ pub struct Crossing {
     /// an island with none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unlocks: Option<String>,
+    /// The chest on its card (`crate::quests::island_chest`): the shells the
+    /// crossing earned and the bonus on top. Only on an island's first
+    /// crossing, and on Andaman's first lap, as on Mobile, and only once
+    /// daily quests are on; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chest: Option<crate::quests::IslandChest>,
 }
 
 /// An island as the map shows it.
@@ -374,6 +380,7 @@ pub fn crossing(rows: &[IslandRow], yours: u32, talks: &[KindTalks], offered: Of
             stats: stats_of(talks, yours.saturating_sub(here.entered_words)),
             lap: andaman.then_some(here.laps + 1),
             unlocks: island.game.map(str::to_owned),
+            chest: None,
         },
         island: here.island,
         laps: here.laps,
@@ -636,6 +643,7 @@ mod tests {
                 stats: IslandStats { talks: 4, lessons: 4, words: 25, minutes: 3 },
                 lap: None,
                 unlocks: Some("chain".into()),
+                chest: None,
             }
         );
         assert_eq!((crossed.island, crossed.next, crossed.andaman, crossed.yours), (1, Some(2), false, 25));

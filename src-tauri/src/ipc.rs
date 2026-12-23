@@ -516,6 +516,26 @@ pub async fn island_crossing(
     off_main_thread(move || service.island_crossing(&session_id)).await
 }
 
+/// The day's quests as the talk `session_id` left them, and the ones it
+/// finished, for its recap (`crate::quests`). `None` while the island map is
+/// switched off, for a level check, and for a talk the learner never spoke in.
+#[tauri::command]
+pub async fn talk_quests(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<Option<crate::quests::QuestsAfterTalk>, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.talk_quests(&session_id)).await
+}
+
+/// Opens the chest of `day`'s quests, once all of them are done: the shells
+/// it held, all the learner has now, and today's quests after.
+#[tauri::command]
+pub async fn open_quest_chest(state: State<'_, AppState>, day: String) -> Result<crate::quests::ChestOpened, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.open_quest_chest(&day)).await
+}
+
 /// The level map: every level, lowest first, as it stands for the learner.
 #[tauri::command]
 pub async fn levels(state: State<'_, AppState>) -> Result<Vec<LevelView>, String> {

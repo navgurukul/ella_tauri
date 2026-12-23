@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { paintLand, paintTrail, tideOf } from "../lib/islandArt/scenery";
 import { LOOKS, MAP, SHADOW, Trail, lookOf, shoreOf, type IslandLook } from "../lib/islandLook";
-import type { GoalView, IslandCrossing, IslandStats, MentorLesson, PathView } from "../types";
+import type { DailyQuests, GoalView, IslandCrossing, IslandStats, MentorLesson, PathView } from "../types";
 import { DEFAULT_AVATAR, type Avatar } from "../lib/avatar";
 import { ARRIVAL, IslandClouds, stillMotion } from "./IslandArrival";
 import { IslandArt } from "./IslandArt";
 import { IslandBoat } from "./IslandBoat";
 import { GoalTile, goalColours } from "./IslandGoalArt";
 import { IslandStamp } from "./IslandStamp";
+import { QuestsBadge } from "./Quests";
 import { IslandGoStop, goLabel, tagOffset, type MyStopState } from "./IslandStop";
 
 /**
@@ -175,15 +176,31 @@ export function arrivalMove(
 /* ------------------------------------------------------------ Home strip --- */
 
 /** Home's island card: where the learner is, and the way to the map. */
-export function IslandStrip({ path, onOpen }: { path: PathView; onOpen: () => void }) {
+export function IslandStrip({
+  path,
+  onOpen,
+  quests = null,
+  onQuests,
+}: {
+  path: PathView;
+  onOpen: () => void;
+  /** The day's quests, beside the island's name, as Mobile's island Home has them. */
+  quests?: DailyQuests | null;
+  onQuests?: () => void;
+}) {
   const { name, stops, look } = islandHere(path);
   return (
     <section className="card card--island" style={{ "--island": look.color, "--island-deep": look.deep } as CSSProperties}>
-      <p className="eyebrow">Island map</p>
-      <h4 className="card--island__name">
-        {name}
-        {path.lap !== undefined && path.lap > 1 && <span className="island-chip">Lap {path.lap}</span>}
-      </h4>
+      <div className="card--island__head">
+        <div>
+          <p className="eyebrow">Island map</p>
+          <h4 className="card--island__name">
+            {name}
+            {path.lap !== undefined && path.lap > 1 && <span className="island-chip">Lap {path.lap}</span>}
+          </h4>
+        </div>
+        {quests && onQuests && <QuestsBadge quests={quests} onTap={onQuests} />}
+      </div>
       <ol className="island-dots" aria-label={`Stop ${Math.min(path.walked, stops)} of ${stops} cleared`}>
         {Array.from({ length: stops }, (_, k) => (
           <li key={k} className={`island-dot is-${stopState(path, stops, k)}`} />
@@ -217,6 +234,8 @@ export function IslandMapScreen({
   avatar = DEFAULT_AVATAR,
   arrival = null,
   onArrived,
+  quests = null,
+  onQuests,
 }: {
   path: PathView;
   busy: boolean;
@@ -241,6 +260,9 @@ export function IslandMapScreen({
   arrival?: IslandCrossing | null;
   /** The crossing has been taken up to play: it is not to play again. */
   onArrived?: () => void;
+  /** The day's quests, where the island is named, as Mobile's open map has them. */
+  quests?: DailyQuests | null;
+  onQuests?: () => void;
 }) {
   const { name, stops, look } = islandHere(path);
   const move = arrivalMove(arrival, path, stillMotion());
@@ -290,6 +312,7 @@ export function IslandMapScreen({
           <span className="island-chip">
             Path {Math.min(path.walked, stops)}/{stops}
           </span>
+          {quests && onQuests && <QuestsBadge quests={quests} onTap={onQuests} />}
         </div>
       </header>
 
