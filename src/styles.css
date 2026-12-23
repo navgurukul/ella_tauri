@@ -6234,3 +6234,16 @@ button.pet-story__button .chevron { flex: none; color: var(--violet-deep); }
 .pet-confirm__sheet .pet-scene { min-height: 160px; margin-bottom: 12px; }
 .pet-confirm__sheet .pet-scene__pet { width: 120px; height: 120px; }
 .pet-confirm__keep { color: var(--violet-deep); }
+
+/* A thing on its own, as its closet tile shows it (`ThingIcon`); pale while
+   it is still to earn. */
+.thing-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.thing-icon--dim path {
+  fill: #d7d1e0;
+  fill-opacity: 1;
+}

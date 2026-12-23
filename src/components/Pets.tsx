@@ -5,12 +5,14 @@
 //
 // The drawings are the illustrator's own (`lib/petArt.ts`), put inline so
 // that a crop is a view of the same box, a friend still to meet is one flat
-// shape, and the closet's things can go in its `wear-` groups.
+// shape, and the closet's things (`lib/closetArt.ts`) go in its `wear-`
+// groups.
 
 import { useCallback, useEffect, useId, useState, type CSSProperties } from "react";
 import { EllaMascot } from "./EllaMascot";
 import { Lock } from "./Glyphs";
 import { ShellGlyph } from "./Quests";
+import { THING_ART, type ThingArt } from "../lib/closetArt";
 import { PET_POSES } from "../lib/petArt";
 import type { FriendView, HomePet, PetAnimal, PetPage, PetStage, PetView, Standing, StoryEntry } from "../types";
 
@@ -62,13 +64,76 @@ const STAGE_WORD: Record<PetStage, string> = { baby: "Baby", young: "Young", gro
  * so two on one page never share a clip. Cropped, it is drawn at the grown
  * size, with its own stage's features, so a baby fills its tile too. Empty
  * for an animal there is no drawing of. */
-export function petMarkup(animal: PetAnimal, stage: PetStage, crop: PetCrop, prefix: string): string {
+/** The places on a pet a thing goes, in the order the closet's tabs list
+ * them. */
+export const SLOTS = ["head", "face", "neck"] as const;
+
+/** A thing the window has no drawing of, as one added since: a plain tag on
+ * the head, as Mobile's `ClosetArt` draws it. */
+const UNKNOWN_THING: ThingArt = {
+  slot: "head",
+  back: "",
+  front: '<path fill="#C9C4D3" d="M140 90 H180 Q188 90 188 98 V126 Q188 134 180 134 H140 Q132 134 132 126 V98 Q132 90 140 90 Z"/>',
+  tile: '<path fill="#C9C4D3" d="M140 90 H180 Q188 90 188 98 V126 Q188 134 180 134 H140 Q132 134 132 126 V98 Q132 90 140 90 Z"/>',
+  box: [132, 90, 56, 44],
+};
+
+/** The drawing of the thing kept as `id`. */
+export function thingArt(id: string): ThingArt {
+  return THING_ART[id] ?? UNKNOWN_THING;
+}
+
+/** `pose` wearing `wears`, slot by slot: each thing in its slot's group,
+ * and whatever it has behind the pet, as a scarf's loop, at the back. */
+function dressed(pose: string, wears: Record<string, string>): string {
+  let out = pose;
+  const back: string[] = [];
+  for (const slot of SLOTS) {
+    const id = wears[slot];
+    if (!id) continue;
+    const art = thingArt(id);
+    back.push(art.back);
+    out = out.replace(`<g id="wear-${slot}" />`, `<g id="wear-${slot}">${art.front}</g>`);
+  }
+  return out.replace('<g id="wear-back" />', `<g id="wear-back">${back.join("")}</g>`);
+}
+
+/** Every id in `markup` and every reference to one made `prefix`'s own, so
+ * that two drawings on a page never share one. */
+function ownIds(markup: string, prefix: string): string {
+  return markup.replace(/ id="([^"]+)"/g, ` id="${prefix}-$1"`).replace(/url\(#([^)]+)\)/g, `url(#${prefix}-$1)`);
+}
+
+export function petMarkup(
+  animal: PetAnimal,
+  stage: PetStage,
+  crop: PetCrop,
+  prefix: string,
+  wears: Record<string, string> = {},
+): string {
   const pose = PET_POSES[animal]?.[stage];
   if (!pose) return "";
   const sized = crop === "whole" ? pose : pose.replace(/<g id="stage" transform="[^"]*"/, '<g id="stage"');
-  return sized
-    .replace(/ id="([^"]+)"/g, ` id="${prefix}-$1"`)
-    .replace(/url\(#([^)]+)\)/g, `url(#${prefix}-$1)`);
+  return ownIds(dressed(sized, wears), prefix);
+}
+
+/** A thing on its own, as its closet tile shows it: all of it fitted to the
+ * square, as Mobile's `ThingIcon` draws it; `dim`, one pale shape, a thing
+ * still to be earned. */
+export function ThingIcon({ id, dim, className }: { id: string; dim?: boolean; className?: string }) {
+  const prefix = `thing${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  const art = thingArt(id);
+  const classes = ["thing-icon", dim ? "thing-icon--dim" : "", className ?? ""].filter(Boolean).join(" ");
+  return (
+    <svg
+      className={classes}
+      viewBox={art.box.join(" ")}
+      preserveAspectRatio="xMidYMid meet"
+      aria-hidden="true"
+      data-thing={id}
+      dangerouslySetInnerHTML={{ __html: ownIds(art.tile, prefix) }}
+    />
+  );
 }
 
 /** A friend as the illustrator draws it: `silhouette` draws it as one flat
@@ -78,6 +143,7 @@ export function PetFigure({
   stage,
   crop = "whole",
   silhouette,
+  wears,
   label,
   className,
 }: {
@@ -85,6 +151,8 @@ export function PetFigure({
   stage: PetStage;
   crop?: PetCrop;
   silhouette?: string;
+  /** What it wears, slot by slot. */
+  wears?: Record<string, string>;
   /** What a screen reader says; none leaves it out, as decoration. */
   label?: string;
   className?: string;
@@ -102,16 +170,26 @@ export function PetFigure({
       data-animal={animal}
       data-stage={stage}
       style={silhouette ? ({ "--pet-silhouette": silhouette } as CSSProperties) : undefined}
-      dangerouslySetInnerHTML={{ __html: petMarkup(animal, stage, crop, prefix) }}
+      dangerouslySetInnerHTML={{ __html: petMarkup(animal, stage, crop, prefix, wears) }}
     />
   );
 }
 
 /** A friend's head and shoulders in a circle of its tint. */
-function PetPortrait({ animal, stage, silhouette }: { animal: PetAnimal; stage: PetStage; silhouette?: string }) {
+function PetPortrait({
+  animal,
+  stage,
+  silhouette,
+  wears,
+}: {
+  animal: PetAnimal;
+  stage: PetStage;
+  silhouette?: string;
+  wears?: Record<string, string>;
+}) {
   return (
     <span className="pet-portrait" style={{ background: silhouette ? "#f1eef5" : PET_TINT[animal] }}>
-      <PetFigure animal={animal} stage={stage} crop="portrait" silhouette={silhouette} />
+      <PetFigure animal={animal} stage={stage} crop="portrait" silhouette={silhouette} wears={wears} />
     </span>
   );
 }
@@ -144,7 +222,7 @@ export function PetStrip({
   const level = standing ? `${standing.level_name}, step ${step} of ${steps}.` : "";
   return (
     <button className="card pet-strip" onClick={onOpen} aria-label={`${title}. ${level}`.trim()} data-testid="pet-strip">
-      <PetPortrait animal={pet?.animal ?? "leopard"} stage={pet?.stage ?? "baby"} />
+      <PetPortrait animal={pet?.animal ?? "leopard"} stage={pet?.stage ?? "baby"} wears={pet?.wears} />
       <span className="pet-strip__text">
         <span className="display pet-strip__title">{title}</span>
         {standing && (
@@ -426,7 +504,14 @@ function Story({
             </p>
             {pet.from && <p className="pet-scene__from">{pet.from}</p>}
           </div>
-          <PetFigure animal={pet.animal} stage={pet.stage} crop="fit" label={pet.name} className="pet-scene__pet" />
+          <PetFigure
+            animal={pet.animal}
+            stage={pet.stage}
+            crop="fit"
+            wears={pet.wears}
+            label={pet.name}
+            className="pet-scene__pet"
+          />
         </section>
 
         <section className="pet-friends" aria-labelledby="pet-friends-heading">
@@ -600,7 +685,13 @@ function SwitchConfirmation({
               {friend.name} will be your active friend. You can switch back to {current.name} anytime.
             </p>
           </div>
-          <PetFigure animal={friend.id} stage={friend.stage ?? "baby"} crop="fit" className="pet-scene__pet" />
+          <PetFigure
+            animal={friend.id}
+            stage={friend.stage ?? "baby"}
+            crop="fit"
+            wears={current.wears}
+            className="pet-scene__pet"
+          />
         </section>
         <button className="btn btn--violet btn--block" onClick={onSwitch} autoFocus>
           {action}
