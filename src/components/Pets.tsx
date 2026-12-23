@@ -7,7 +7,9 @@
 // that a crop is a view of the same box, a friend still to meet is one flat
 // shape, and the closet's things can go in its `wear-` groups.
 
-import { useCallback, useEffect, useId, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
+import { useSheet } from "./Badges";
 import { EllaMascot } from "./EllaMascot";
 import { Lock } from "./Glyphs";
 import { ShellGlyph } from "./Quests";
@@ -562,7 +564,10 @@ function StoryLine({
   );
 }
 
-/** Asks before another friend takes the place of the one with the learner. */
+/** Asks before another friend takes the place of the one with the learner.
+ * A sheet over the window as the others are (`useSheet`): portalled beside
+ * the app, which goes inert behind it, focus on Switch and Tab kept inside,
+ * Escape keeps the friend, and focus goes back to the friend's tile. */
 function SwitchConfirmation({
   current,
   friend,
@@ -575,25 +580,25 @@ function SwitchConfirmation({
   onKeep: () => void;
 }) {
   const action = `Switch to ${friend.name}`;
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onKeep();
-    };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onKeep]);
-  return (
+  const heading = useId();
+  const card = useRef<HTMLDivElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  const keepNow = useRef(onKeep);
+  keepNow.current = onKeep;
+  useSheet(card, first, keepNow);
+  return createPortal(
     <div className="pet-confirm" role="presentation" onClick={onKeep}>
       <div
+        ref={card}
         className="pet-confirm__sheet"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="pet-confirm-heading"
+        aria-labelledby={heading}
         onClick={(event) => event.stopPropagation()}
       >
         <section className="pet-scene" style={{ "--pet-tint": PET_TINT[friend.id] } as CSSProperties}>
           <div className="pet-scene__words">
-            <h2 className="display" id="pet-confirm-heading">
+            <h2 className="display" id={heading}>
               {action}?
             </h2>
             <p>
@@ -602,13 +607,14 @@ function SwitchConfirmation({
           </div>
           <PetFigure animal={friend.id} stage={friend.stage ?? "baby"} crop="fit" className="pet-scene__pet" />
         </section>
-        <button className="btn btn--violet btn--block" onClick={onSwitch} autoFocus>
+        <button ref={first} className="btn btn--violet btn--block" onClick={onSwitch}>
           {action}
         </button>
         <button className="btn btn--light btn--block pet-confirm__keep" onClick={onKeep}>
           Keep {current.name}
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
