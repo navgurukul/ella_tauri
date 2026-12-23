@@ -5472,6 +5472,24 @@ button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, 
 .recap-chain__panel { align-self: stretch; margin-top: 22px; padding: 16px 18px 18px; border-radius: 22px; background: var(--white); }
 .recap-chain__panel .chain-row { margin-top: 10px; }
 .recap-chain__line { margin: 12px 0 0; color: rgba(38, 38, 38, 0.72); font-size: 13.5px; font-weight: 500; line-height: 1.4; }
+/* A game's tile in a narrow column (the day's quests take a column of their
+   own beside it, or the window is narrow): the headline, the panel and the
+   chips come in, so a long chain still ends inside the tile. Measured on the
+   tile itself, as the streak's week is. */
+.recap-tile--chain,
+.recap-tile--guess { container-type: inline-size; }
+@container (max-width: 500px) {
+  .recap-chain__headline,
+  .recap-guess__headline { font-size: 24px; }
+  .recap-chain__panel,
+  .recap-guess__panel { margin-top: 14px; padding: 12px 14px 14px; border-radius: 18px; }
+  .recap-chain__panel .chain-row { gap: 6px; margin-top: 8px; }
+  .recap-chain__panel .chain-chip { height: 30px; padding: 0 11px; font-size: 15px; }
+  .recap-guess__words { gap: 6px; margin-top: 8px; }
+  .recap-guess__words li { padding: 3px 11px; font-size: 15px; }
+  .recap-chain__line,
+  .recap-guess__line { margin-top: 8px; font-size: 12.5px; }
+}
 
 /* The game crossing the island put on Home (Mobile's "New in Practice"):
    its tile beside its name, on white ringed in violet. */
