@@ -1130,7 +1130,32 @@ impl AppService {
             unlocks: islands::ISLANDS[index].game.map(str::to_owned),
             // A later lap of Andaman shows no chest: its shells were the first's.
             chest: if lap.unwrap_or(1) <= 1 { self.island_chest_of(id)? } else { None },
+            friend: pets::friend_waiting(self.database.pet()?.as_ref(), index, lap),
         }))
+    }
+
+    /// What the talk `session_id` earned in shells and how it grew the pet,
+    /// for its recap, as Mobile's talk end says them (`pets::TalkPet`): read
+    /// from what the talk kept, so asked again it says the same. `None` while
+    /// the map is switched off.
+    pub fn talk_pet(&self, session_id: &str) -> EllaResult<Option<pets::TalkPet>> {
+        if !self.island_map {
+            return Ok(None);
+        }
+        let rows = self.database.talk_shells(session_id)?;
+        // What a chest on the card of the island this talk crossed holds is
+        // left out of what the learner has, until it is opened there.
+        let chest = match self.island_crossing(session_id)?.and_then(|crossing| crossing.chest) {
+            Some(chest) => i64::from(chest.shells) + i64::from(chest.bonus),
+            None => 0,
+        };
+        let kept = self.database.shells_kept_through(session_id)?.unwrap_or(0);
+        let shells = pets::talk_shells(&rows, kept, chest);
+        let (pet_grew, pet_next) = match (self.database.talk_growth(session_id)?, self.database.pet()?) {
+            (Some((finished, through)), Some(pet)) => pets::grown_by_talk(&pet, through, &finished),
+            _ => (None, None),
+        };
+        Ok(Some(pets::TalkPet { shells, pet_grew, pet_next }))
     }
 
     /// Today's word, for Home's daily card: the one the learner's word talk
@@ -8282,8 +8307,16 @@ mod curriculum_flow_tests {
         assert_eq!(i64::from(had), pets::shells_of(service.database.shells_kept().unwrap()));
         // Asked again, the same chest, and nothing more earned.
         service.assess_session(&last).unwrap();
-        assert_eq!(service.island_crossing(&last).unwrap().unwrap().chest, Some(chest));
+        assert_eq!(service.island_crossing(&last).unwrap().unwrap().chest.as_ref(), Some(&chest));
         assert_eq!(service.bootstrap().unwrap().shells, Some(had));
+        // A game earns no shells of its own. Had it earned some, its recap
+        // would say what the learner has without what is in the chest, which
+        // comes out of it on the crossing's card.
+        assert_eq!(service.talk_pet(&last).unwrap().unwrap().shells, None);
+        service.database.keep_talk_shells(&last, pets::STOP_REASON, &last, pets::EARN_STOP, &Utc::now().to_rfc3339()).unwrap();
+        let said = service.talk_pet(&last).unwrap().unwrap().shells.unwrap();
+        let held = i64::from(chest.shells) + i64::from(chest.bonus);
+        assert_eq!(said.total, i64::from(had) + i64::from(pets::EARN_STOP) - held);
     }
 
     fn shells_of_talk(service: &AppService, session_id: &str) -> Vec<(String, String, u32)> {
@@ -8326,6 +8359,54 @@ mod curriculum_flow_tests {
         service.assess_session(&first.session_id).unwrap();
         assert_eq!(service.bootstrap().unwrap().shells, Some(25));
         assert_eq!(service.database.pet().unwrap().unwrap().growth.len(), 1);
+    }
+
+    #[test]
+    fn a_talks_recap_says_what_it_earned_and_how_it_grew_the_pet_and_says_it_again_later() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        place_at(&service, "A1", 1);
+        service.choose_pet("leopard", false).unwrap();
+
+        let first = talk_on(&service, "street-food");
+        let said = service.talk_pet(&first.session_id).unwrap().unwrap();
+        let json = serde_json::to_value(&said).unwrap();
+        assert_eq!(json, serde_json::json!({ "shells": { "earned": [{ "for": "day", "shells": 5 }], "total": 25 } }));
+
+        talk_on(&service, "booking-a-cab");
+        let third = talk_on(&service, "street-food");
+        assert_eq!(third.advanced, Some(Advance::Step));
+        let said = service.talk_pet(&third.session_id).unwrap().unwrap();
+        assert_eq!(said.shells, None, "the day's were earned already");
+        assert_eq!(said.pet_grew, None);
+        assert_eq!(said.pet_next, Some(pets::PetNext { animal: "leopard".into(), steps: 1 }));
+
+        // The next step makes Taru young: grown, which the window celebrates.
+        let mut last = None;
+        for topic in ["street-food", "booking-a-cab", "doctor-clinic"] {
+            last = Some(talk_on(&service, topic));
+            if last.as_ref().unwrap().advanced.is_some() {
+                break;
+            }
+        }
+        let last = last.unwrap();
+        assert_eq!(last.advanced, Some(Advance::Step));
+        let said = service.talk_pet(&last.session_id).unwrap().unwrap();
+        assert_eq!(
+            said.pet_grew,
+            Some(pets::PetGrew {
+                animal: "leopard".into(),
+                stage: pets::Stage::Young,
+                was: pets::Stage::Baby,
+                step: curriculum::step(&Position::new("A1", 2)).unwrap().title.clone(),
+            })
+        );
+        assert_eq!(said.pet_next, None);
+        // The earlier talk, asked again, says what it said then.
+        assert_eq!(service.talk_pet(&third.session_id).unwrap().unwrap().pet_next.map(|next| next.steps), Some(1));
+        assert_eq!(service.talk_pet(&first.session_id).unwrap().unwrap().shells.map(|shells| shells.total), Some(25));
+
+        assert_eq!(service.with_island_map(false).talk_pet(&first.session_id).unwrap(), None);
     }
 
     #[test]

@@ -528,6 +528,18 @@ pub async fn talk_quests(
     off_main_thread(move || service.talk_quests(&session_id)).await
 }
 
+/// What the talk `session_id` earned in shells and how it grew the pet, for
+/// its recap (`crate::pets::TalkPet`). `None` while the island map is
+/// switched off.
+#[tauri::command]
+pub async fn talk_pet(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<Option<crate::pets::TalkPet>, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.talk_pet(&session_id)).await
+}
+
 /// Opens the chest of `day`'s quests, once all of them are done: the shells
 /// it held, all the learner has now, and today's quests after.
 #[tauri::command]

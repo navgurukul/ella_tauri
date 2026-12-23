@@ -269,6 +269,7 @@ pub fn run() {
             ipc::levels,
             ipc::island_crossing,
             ipc::talk_quests,
+            ipc::talk_pet,
             ipc::open_quest_chest,
             ipc::pet_page,
             ipc::choose_pet,
