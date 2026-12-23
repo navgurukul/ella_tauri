@@ -24,6 +24,9 @@
 //! What differs from Mobile:
 //! - The day is the laptop's own, from its midnight, as the streak's is;
 //!   Mobile's turns at midnight in India.
+//! - The laptop has the day's story only once the proxy has told it, never
+//!   offline, so a news quest still to do is today's word while there is
+//!   none ([`as_doable`]).
 //! - Shells are earned here only from the chests. Mobile also pays them for
 //!   the day's first talk, each lesson stop, each level and streak
 //!   milestones, to spend on a pet, which Desktop does not have yet: those
@@ -167,6 +170,15 @@ fn talks(need: u32) -> Quest {
     }
 }
 
+/// Today's word, as a quest: revising earlier words once there are some.
+fn word(revises: bool) -> Quest {
+    Quest {
+        kind: QuestKind::Word,
+        need: 1,
+        title: if revises { "Revise today's words" } else { "Learn today's word" }.to_owned(),
+    }
+}
+
 fn lesson() -> Quest {
     Quest {
         kind: QuestKind::Lesson,
@@ -185,8 +197,7 @@ fn lesson() -> Quest {
 pub fn choose_quests(able: Able, dice: &mut impl FnMut() -> f64) -> Vec<Quest> {
     let mut one_talk = Vec::new();
     if able.word {
-        let title = if able.revises { "Revise today's words" } else { "Learn today's word" };
-        one_talk.push(Quest { kind: QuestKind::Word, need: 1, title: title.to_owned() });
+        one_talk.push(word(able.revises));
     }
     if able.news {
         one_talk.push(Quest {
@@ -326,6 +337,31 @@ pub fn standing(
         },
     };
     QuestsView { day: day.to_owned(), quests, chest }
+}
+
+/// The day's `quests` as the learner can do them today: a news quest still
+/// to do while there is no story to talk about (`story`, Home's News talk
+/// card, which is not there offline, nor before the proxy has told one since
+/// the app opened, nor for a story talked about on another day) is today's
+/// word instead, so the chest never waits on a story that is not there. The
+/// two share a slot when chosen, so the day never asks for today's word
+/// twice. Once that word quest is done it stays, a story come since or not,
+/// so a quest done never turns back into one to do. `talks` are the day's.
+pub fn as_doable(quests: Vec<Quest>, talks: &[DayTalk], story: bool, revises: bool) -> Vec<Quest> {
+    quests
+        .into_iter()
+        .map(|quest| {
+            if quest.kind != QuestKind::News || have_of(&quest, talks, 0) >= quest.need {
+                return quest;
+            }
+            let instead = word(revises);
+            if !story || have_of(&instead, talks, 0) >= instead.need {
+                instead
+            } else {
+                quest
+            }
+        })
+        .collect()
 }
 
 /// The quests a talk finished: those done with it and not without it.

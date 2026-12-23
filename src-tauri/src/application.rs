@@ -765,7 +765,8 @@ impl AppService {
     /// `day`'s quests as the talks up to rowid `upto` leave them, and its
     /// chest: open once its shells are kept, else ready once all are done,
     /// which is kept the first time it is seen, so yesterday's can still be
-    /// opened.
+    /// opened. Today's news quest is today's word while Home has no story to
+    /// talk about (`quests::as_doable`).
     fn quests_standing(
         &self,
         learner: &Learner,
@@ -774,6 +775,12 @@ impl AppService {
     ) -> EllaResult<(quests::QuestsView, Vec<quests::Quest>)> {
         let (kept, done) = self.day_quests(learner, day)?;
         let talks = self.database.day_talks(day, upto)?;
+        let kept = if day == today() {
+            let revises = self.quests_able()?.revises;
+            quests::as_doable(kept, &talks, self.news_today()?.is_some(), revises)
+        } else {
+            kept
+        };
         let xp = self.database.xp_on(day, upto)?;
         let opened = self.database.kept_shells(quests::QUEST_REASON, day)?;
         let view = quests::standing(day, &kept, &talks, xp, opened);
@@ -11012,6 +11019,40 @@ mod news_talk_tests {
         assert_eq!(service.get_session(&talk.id).unwrap().news, None);
         let window = serde_json::to_value(service.get_session(&talk.id).unwrap()).unwrap();
         assert!(window.get("news").is_none(), "any other talk reads as it did");
+    }
+
+    /// Keeps today's quests as news, then XP and a talk.
+    fn keep_news_quest(service: &AppService) {
+        let quests = r#"[{"kind":"news","need":1,"title":"Talk about today's news"},{"kind":"xp","need":20,"title":"Earn 20 XP"},{"kind":"talks","need":1,"title":"Have a talk with Ella"}]"#;
+        service.database.keep_day_quests(&today(), quests, "2026-12-23T00:00:00Z").unwrap();
+    }
+
+    fn first_quest(service: &AppService) -> (quests::QuestKind, String, bool) {
+        let quests = service.bootstrap().unwrap().quests.expect("quests, with the map on");
+        let first = &quests.quests[0];
+        (first.kind, first.title.clone(), first.done)
+    }
+
+    #[test]
+    fn todays_news_quest_is_todays_word_while_home_has_no_story_and_the_news_once_it_has() {
+        // Offline, or before the proxy has told one: no card, and so no news quest.
+        let (offline, _) = cloud(None, vec![]);
+        let offline = offline.with_island_map(true);
+        keep_news_quest(&offline);
+        assert_eq!(offline.bootstrap().unwrap().news, None);
+        assert_eq!(first_quest(&offline), (quests::QuestKind::Word, "Revise today's words".into(), false));
+        // Kept as chosen: the story can still come today.
+        assert!(offline.database.day_quests(&today()).unwrap().unwrap().0.contains("\"news\""));
+
+        // With a story, the news, done once talked about.
+        let (online, _) = cloud(Some(metro()), vec![None]);
+        let online = online.with_island_map(true);
+        keep_news_quest(&online);
+        assert_eq!(first_quest(&online), (quests::QuestKind::News, "Talk about today's news".into(), false));
+        let session = online.start_news().unwrap();
+        let _ = said(&online, &session.id, "It goes to the airport");
+        assert_eq!(online.bootstrap().unwrap().news, None, "talked about today");
+        assert_eq!(first_quest(&online), (quests::QuestKind::News, "Talk about today's news".into(), true));
     }
 
     #[test]

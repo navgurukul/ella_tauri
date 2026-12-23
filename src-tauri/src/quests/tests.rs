@@ -294,3 +294,30 @@ fn an_islands_chest_holds_its_shells_and_a_bonus_at_random() {
     assert_eq!(island_chest(0.999), IslandChest { shells: ISLAND_SHELLS, bonus: 10 });
     assert_eq!(island_chest(0.5), IslandChest { shells: ISLAND_SHELLS, bonus: 5 });
 }
+
+const NEWS_QUEST: (QuestKind, u32, &str) = (QuestKind::News, 1, "Talk about today's news");
+
+#[test]
+fn a_news_quest_with_no_story_to_talk_about_is_todays_word_so_the_chest_never_waits_on_one() {
+    let quests = day_of(&[NEWS_QUEST, XP, TALK]);
+    // No story (offline, none told yet, or one talked about on another
+    // day): today's word instead, as Home offers it; the rest as kept.
+    assert_eq!(
+        kinds(&as_doable(quests.clone(), &[], false, true)),
+        [(QuestKind::Word, 1, "Revise today's words"), XP, TALK]
+    );
+    assert_eq!(kinds(&as_doable(quests.clone(), &[], false, false))[0], DAY_WORD);
+    // With a story, the news as kept.
+    assert_eq!(kinds(&as_doable(quests.clone(), &[], true, true)), [NEWS_QUEST, XP, TALK]);
+    // Done, it stays the news, story or not.
+    let news = [talk(Some(NEWS))];
+    assert_eq!(kinds(&as_doable(quests.clone(), &news, false, true))[0], NEWS_QUEST);
+    // Today's word done in its place stays done when a story comes after.
+    let word = [talk(Some(WORD))];
+    let done = as_doable(quests.clone(), &word, true, true);
+    assert_eq!(kinds(&done)[0], (QuestKind::Word, 1, "Revise today's words"));
+    assert!(standing("2026-12-23", &done, &word, 1, None).quests[0].done);
+    // A day without a news quest is as kept.
+    let other = day_of(&[DAY_WORD, XP, TALK]);
+    assert_eq!(as_doable(other.clone(), &[], false, true), other);
+}
