@@ -230,6 +230,20 @@ describe("IslandChestTile", () => {
     expect(screen.getByTestId("recap-island-chest-shells")).toHaveTextContent("+34shells");
   });
 
+  it("hands over the island's souvenir last, for a learner with a pet", () => {
+    render(
+      <IslandChestTile
+        crossing={{ ...crossing, chest: { shells: 30, bonus: 0, souvenir: { id: "tea", name: "Tea leaves" } } }}
+      />,
+    );
+    const tile = screen.getByTestId("recap-island-chest");
+    fireEvent.click(tile);
+    expect(tile).toHaveAccessibleName("Island chest, opened: the Sri Lanka stamp, 30 shells, and Tea leaves");
+    const souvenir = screen.getByTestId("recap-island-chest-souvenir");
+    expect(souvenir).toHaveTextContent("Tea leaves");
+    expect(souvenir.querySelector('svg[data-thing="tea"]')).not.toBeNull();
+  });
+
   it("is not there for a crossing with no chest, a lap after the first", () => {
     const { container } = render(<IslandChestTile crossing={{ ...crossing, lap: 2 }} />);
     expect(container).toBeEmptyDOMElement();

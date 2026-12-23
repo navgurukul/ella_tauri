@@ -249,6 +249,22 @@ describe("the Friends page", () => {
     expect(screen.getByText("You met · 23 Dec")).toBeInTheDocument();
   });
 
+  it("opens the Shop from Visit shop and from the shells", async () => {
+    const onShop = vi.fn();
+    render(
+      <PetScreen
+        load={() => Promise.resolve(WITH_TARU)}
+        choose={vi.fn()}
+        onBack={() => {}}
+        onNextStep={() => {}}
+        onShop={onShop}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Visit shop" }));
+    fireEvent.click(screen.getByRole("button", { name: "20 shells. Open the shop" }));
+    expect(onShop).toHaveBeenCalledTimes(2);
+  });
+
   it("starts the step Next growth names", async () => {
     const next = vi.fn();
     render(<PetScreen load={() => Promise.resolve(WITH_TARU)} choose={vi.fn()} onBack={() => {}} onNextStep={next} />);

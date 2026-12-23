@@ -6247,3 +6247,184 @@ button.pet-story__button .chevron { flex: none; color: var(--violet-deep); }
   fill: #d7d1e0;
   fill-opacity: 1;
 }
+
+/* Home's shells, beside the greeting, with the island map on: Mobile's
+   `ShellsCounter`, which opens the Shop. */
+.page-head--home { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.page-head__words { min-width: 0; }
+.home-shells {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 7px 14px 7px 12px;
+  border: 1.5px solid var(--ink-12);
+  border-radius: var(--r-pill);
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.home-shells .display { font-size: 17px; line-height: 1; }
+.home-shells:hover { border-color: var(--violet); }
+
+/* The Friends page's shells open the Shop too, and so does Visit shop. */
+button.pet-header__shells { border: 0; font-family: inherit; cursor: pointer; }
+button.pet-header__shells:hover { background: #ffecd6; }
+.pet-scene__shop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  margin-top: 10px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--white);
+  color: var(--violet-deep);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.pet-scene__shop:hover { color: var(--violet); }
+
+/* The Shop: the friend large on its tint, and beside it what it can wear. */
+.shop-body {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.9fr) minmax(320px, 1.1fr);
+  gap: 20px;
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 4px 28px 28px;
+  align-items: start;
+}
+.shop-preview {
+  position: sticky;
+  top: 12px;
+  display: grid;
+  place-items: center;
+  min-height: 340px;
+  border-radius: 24px;
+  /* The tint lightened, as Mobile's preview backdrop is. */
+  background: color-mix(in srgb, var(--pet-tint) 62%, white);
+}
+.shop-preview__pet { width: min(100%, 320px); height: 320px; }
+.shop-panel { padding: 16px; border-radius: 24px; background: var(--white); box-shadow: 0 1px 0 var(--ink-12); }
+.shop-panel__error { margin: 0 0 10px; color: #97254e; font-size: 14px; font-weight: 600; }
+.shop-panel__empty { margin: 8px 0; }
+.shop-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+.shop-tab {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 19px;
+  background: #f3eefa;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.shop-tab.is-current { background: var(--violet); color: var(--white); }
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.shop-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1.5px solid #e6e2e9;
+  border-radius: 17px;
+  background: #faf9fb;
+}
+.shop-tile.is-picked { border: 2.5px solid var(--violet-deep); background: var(--lilac); }
+.shop-tile__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 6px 10px;
+  border: 0;
+  border-radius: 15px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.shop-tile__well {
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #ece5f6;
+}
+.shop-tile__well.is-shop { background: #f6ebdc; }
+.shop-tile__well.is-locked { background: #f0edf4; }
+.shop-tile__well.is-locked .thing-icon { opacity: 0.42; }
+.shop-tile__name { font-size: 13px; font-weight: 700; line-height: 1.15; text-align: center; }
+.shop-tile__price,
+.shop-tile__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: auto;
+  min-height: 24px;
+  font-size: 13px;
+  line-height: 1.2;
+}
+.shop-tile__price { min-height: 36px; font-weight: 800; color: #a34d00; }
+.shop-tile__price.is-hidden { visibility: hidden; }
+.shop-tile__price.is-short { color: #d62839; }
+.shop-tile__badge { justify-content: center; font-weight: 700; color: var(--ink-70); text-align: center; }
+.shop-tile__buy {
+  /* Over the price it takes the place of, as tall, so nothing moves. */
+  position: absolute;
+  right: 8px;
+  bottom: 10px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--violet-deep);
+  color: var(--white);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.shop-tile__worn {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--violet-deep);
+  animation: shop-worn 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes shop-worn {
+  from { transform: scale(0.4); }
+  to { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shop-tile__worn { animation: none; }
+}
+
+/* The souvenir out of an island's chest. */
+.island-chest__souvenir { width: 40px; }

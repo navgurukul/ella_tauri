@@ -4,6 +4,7 @@ import { CastScreen } from "./components/CastScreen";
 import { HomeScreen } from "./components/HomeScreen";
 import { IslandMapScreen, crossingTitle, withStep } from "./components/IslandMap";
 import { PetScreen } from "./components/Pets";
+import { ShopScreen } from "./components/Shop";
 import { LessonNudge } from "./components/LessonNudge";
 import { LessonStepScreen } from "./components/LessonStep";
 import { LevelsScreen } from "./components/LevelsScreen";
@@ -84,6 +85,7 @@ type Screen =
   | "levels"
   | "islands"
   | "pets"
+  | "shop"
   | "words"
   | "miccheck"
   | "pin"
@@ -99,6 +101,7 @@ const NAV_FOR: Partial<Record<Screen, NavKey | null>> = {
   cast: "cast",
   islands: "islands",
   pets: "home",
+  shop: "home",
   profile: null,
   levels: null,
   words: null,
@@ -122,6 +125,9 @@ function dayNow(now = new Date()): string {
 export default function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [screen, setScreen] = useState<Screen>("onboarding");
+  // Where the Shop goes back to: Home, or Friends, whichever opened it, as
+  // Mobile's `closeShop` does.
+  const [shopBack, setShopBack] = useState<"home" | "pets">("pets");
   /** Where onboarding opens next: the welcome, or Profile's "Switch learner"
    * going straight to the learner picker. */
   const [onboardingStart, setOnboardingStart] = useState<ObStep>("welcome");
@@ -330,7 +336,8 @@ export default function App() {
   // The map goes with its path, as when a re-read finds it switched off, and
   // the friends who live on its islands with it: Home then, rather than a
   // blank page until another screen is picked.
-  const mapGone = (screen === "islands" || screen === "pets") && snapshot !== null && !snapshot.path;
+  const mapGone =
+    (screen === "islands" || screen === "pets" || screen === "shop") && snapshot !== null && !snapshot.path;
   useEffect(() => {
     if (mapGone) setScreen("home");
   }, [mapGone]);
@@ -1151,6 +1158,17 @@ export default function App() {
             onIslands={() => setScreen("islands")}
             onQuests={tapQuests}
             onFriends={bridge.petPage ? () => setScreen("pets") : undefined}
+            onShells={
+              // Mobile's `openShells`: the Shop, where shells are spent; or,
+              // before the learner has a friend, Friends, to meet Taru.
+              bridge.petPage && bridge.buyForPet && bridge.wearOnPet
+                ? () => {
+                    if (!snapshot.pet) return setScreen("pets");
+                    setShopBack("home");
+                    setScreen("shop");
+                  }
+                : undefined
+            }
           />
         )}
         {screen === "pets" && snapshot.path && bridge.petPage && bridge.choosePet && (
@@ -1163,6 +1181,24 @@ export default function App() {
               if (snapshot.lesson) void handleLesson();
               else setScreen("home");
             }}
+            onShop={
+              bridge.buyForPet && bridge.wearOnPet
+                ? () => {
+                    setShopBack("pets");
+                    setScreen("shop");
+                  }
+                : undefined
+            }
+          />
+        )}
+        {screen === "shop" && snapshot.path && bridge.petPage && bridge.buyForPet && bridge.wearOnPet && (
+          <ShopScreen
+            load={bridge.petPage}
+            buy={bridge.buyForPet}
+            wear={bridge.wearOnPet}
+            onBack={() => setScreen(shopBack)}
+            onMeet={() => setScreen("pets")}
+            onChanged={() => void refreshSnapshot()}
           />
         )}
         {screen === "islands" && snapshot.path && (

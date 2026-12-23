@@ -12,6 +12,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useSheet } from "./Badges";
 import { IslandStamp } from "./IslandStamp";
+import { ThingIcon } from "./Pets";
 import { lookOf } from "../lib/islandLook";
 import { DAILY_CLOSED, DAILY_OPEN, ISLAND_CLOSED, ISLAND_OPEN, SHELL } from "../lib/rewardArt";
 import type { ChestOpened, DailyQuest, DailyQuests, IslandCrossing, QuestKind, QuestsAfterTalk } from "../types";
@@ -565,7 +566,8 @@ const ISLAND_CHEST_OPENING_MS = 2000;
  * `IslandChestTile`): shut, in the island's colour, rattling now and then
  * until it is clicked; then open, and out of it come, one by one, the
  * island's stamp and its shells with the bonus. Its shells were kept as the
- * talk was scored: the chest only shows them. (The souvenir comes with pets.)
+ * talk was scored: the chest only shows them. Then the island's souvenir, now
+ * the learner's, for a learner who had a pet when they crossed it.
  */
 export function IslandChestTile({ crossing }: { crossing: IslandCrossing }) {
   const [opened, setOpened] = useState(false);
@@ -573,6 +575,7 @@ export function IslandChestTile({ crossing }: { crossing: IslandCrossing }) {
   if (!chest) return null;
   const look = lookOf(crossing.island, crossing.name);
   const total = chest.shells + chest.bonus;
+  const souvenir = chest.souvenir;
   return (
     <button
       type="button"
@@ -581,7 +584,9 @@ export function IslandChestTile({ crossing }: { crossing: IslandCrossing }) {
       onClick={() => setOpened(true)}
       aria-disabled={opened || undefined}
       aria-label={
-        opened ? `Island chest, opened: the ${crossing.name} stamp, ${total} shells` : "Island chest. Click to open it."
+        opened
+          ? `Island chest, opened: the ${crossing.name} stamp, ${total} shells${souvenir ? `, and ${souvenir.name}` : ""}`
+          : "Island chest. Click to open it."
       }
       data-testid="recap-island-chest"
     >
@@ -602,6 +607,18 @@ export function IslandChestTile({ crossing }: { crossing: IslandCrossing }) {
             </span>
             <span className="island-chest__thing-label">{total === 1 ? "shell" : "shells"}</span>
           </span>
+          {souvenir && (
+            <span
+              className="island-chest__thing"
+              style={{ "--k": 2 } as CSSProperties}
+              data-testid="recap-island-chest-souvenir"
+            >
+              <span className="island-chest__thing-art island-chest__souvenir">
+                <ThingIcon id={souvenir.id} />
+              </span>
+              <span className="island-chest__thing-label">{souvenir.name}</span>
+            </span>
+          )}
         </span>
       ) : (
         <span className="island-chest__ask" aria-hidden="true">

@@ -295,12 +295,15 @@ export function PetScreen({
   onBack,
   onChanged = () => {},
   onNextStep,
+  onShop,
 }: {
   load: () => Promise<PetPage>;
   choose: (animal: PetAnimal, meetOnly: boolean) => Promise<PetPage>;
   onBack: () => void;
   onChanged?: () => void;
   onNextStep: () => void;
+  /** The Shop, where shells dress the friend; none leaves it out. */
+  onShop?: () => void;
 }) {
   const [page, setPage] = useState<PetPage | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -354,7 +357,7 @@ export function PetScreen({
   }
   return (
     <div className="screen screen--pets" data-screen="pets">
-      <Story page={page} pet={page.pet} onBack={onBack} onChoose={chosen} onNextStep={onNextStep} />
+      <Story page={page} pet={page.pet} onBack={onBack} onChoose={chosen} onNextStep={onNextStep} onShop={onShop} />
     </div>
   );
 }
@@ -364,8 +367,20 @@ function errorText(failed: unknown, fallback: string): string {
   return text.trim() || fallback;
 }
 
-/** The page's way back, its title, and the learner's shells. */
-function PetHeader({ title, onBack, shells }: { title: string; onBack: () => void; shells?: number }) {
+/** The page's way back, its title, and the learner's shells, which open the
+ * Shop where they are spent. */
+export function PetHeader({
+  title,
+  onBack,
+  shells,
+  onShells,
+}: {
+  title: string;
+  onBack: () => void;
+  shells?: number;
+  onShells?: () => void;
+}) {
+  const said = shells === undefined ? "" : `${shells} ${shells === 1 ? "shell" : "shells"}`;
   return (
     <header className="pet-header">
       <button className="pet-header__back" onClick={onBack} aria-label="Back">
@@ -374,12 +389,18 @@ function PetHeader({ title, onBack, shells }: { title: string; onBack: () => voi
         </svg>
       </button>
       <h1 className="display pet-header__title">{title}</h1>
-      {shells !== undefined && (
-        <span className="pet-header__shells" aria-label={`${shells} ${shells === 1 ? "shell" : "shells"}`}>
-          <ShellGlyph size={17} />
-          <span aria-hidden="true">{shells}</span>
-        </span>
-      )}
+      {shells !== undefined &&
+        (onShells ? (
+          <button className="pet-header__shells" onClick={onShells} aria-label={`${said}. Open the shop`}>
+            <ShellGlyph size={17} />
+            <span aria-hidden="true">{shells}</span>
+          </button>
+        ) : (
+          <span className="pet-header__shells" aria-label={said}>
+            <ShellGlyph size={17} />
+            <span aria-hidden="true">{shells}</span>
+          </span>
+        ))}
     </header>
   );
 }
@@ -448,12 +469,14 @@ function Story({
   onBack,
   onChoose,
   onNextStep,
+  onShop,
 }: {
   page: PetPage;
   pet: PetView;
   onBack: () => void;
   onChoose: (animal: PetAnimal, meetOnly: boolean) => Promise<string | null>;
   onNextStep: () => void;
+  onShop?: () => void;
 }) {
   const [meeting, setMeeting] = useState<FriendView | null>(null);
   const [switching, setSwitching] = useState<FriendView | null>(null);
@@ -493,7 +516,7 @@ function Story({
   const status = saving ? `Switching to ${saving.name}…` : error ?? friendsHint(page.animals);
   return (
     <>
-      <PetHeader title="Friends" onBack={onBack} shells={page.shells} />
+      <PetHeader title="Friends" onBack={onBack} shells={page.shells} onShells={onShop} />
       <div className="pets-body">
         <section className="pet-scene" style={{ "--pet-tint": PET_TINT[pet.animal] } as CSSProperties}>
           <div className="pet-scene__words">
@@ -503,6 +526,12 @@ function Story({
               {STAGE_WORD[pet.stage]} {PET_WORD[pet.animal] ?? pet.kind}
             </p>
             {pet.from && <p className="pet-scene__from">{pet.from}</p>}
+            {onShop && (
+              <button className="pet-scene__shop" onClick={onShop}>
+                Visit shop
+                <Chevron size={13} />
+              </button>
+            )}
           </div>
           <PetFigure
             animal={pet.animal}

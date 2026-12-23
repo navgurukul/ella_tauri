@@ -8,6 +8,7 @@ import { DailyGuessCard } from "./GuessTalk";
 import { DailyWordCard } from "./WordOfTheDay";
 import { IslandStrip, QUICK_PRACTICE, withStep } from "./IslandMap";
 import { PetStrip } from "./Pets";
+import { ShellGlyph } from "./Quests";
 import {
   moreTalks,
   recommendedTopicId,
@@ -50,6 +51,7 @@ export function HomeScreen({
   onIslands,
   onQuests,
   onFriends,
+  onShells,
 }: {
   snapshot: AppSnapshot;
   /** The island map, from its card on the rail, while it is switched on. */
@@ -59,6 +61,9 @@ export function HomeScreen({
   onQuests?: () => void;
   /** Friends, from the card under the level, with the island map on. */
   onFriends?: () => void;
+  /** Where the shells counter leads, with the island map on: the Shop, where
+   * they are spent, or before the learner has a friend, Friends. */
+  onShells?: () => void;
   busy: boolean;
   /** How Ella greets the learner, as on Ella Mobile: eager for the next talk,
    * or happy once they have finished one. */
@@ -110,9 +115,26 @@ export function HomeScreen({
 
   return (
     <div className="screen screen--home" data-screen="home">
-      <header className="page-head">
-        <h1 className="display">Namaste, {name}!</h1>
-        <p className="page-head__sub">Ready for today&rsquo;s talk?</p>
+      <header className="page-head page-head--home">
+        <div className="page-head__words">
+          <h1 className="display">Namaste, {name}!</h1>
+          <p className="page-head__sub">Ready for today&rsquo;s talk?</p>
+        </div>
+        {/* The learner's shells, as Mobile's Home header counts them, with
+            the island map on: they open the Shop. */}
+        {snapshot.path && typeof snapshot.shells === "number" && onShells && (
+          <button
+            className="home-shells"
+            onClick={onShells}
+            aria-label={`${snapshot.shells} ${snapshot.shells === 1 ? "shell" : "shells"}`}
+            data-testid="home-shells"
+          >
+            <ShellGlyph size={17} />
+            <span className="display" aria-hidden="true">
+              {snapshot.shells}
+            </span>
+          </button>
+        )}
       </header>
 
       <div className="home-body">

@@ -477,6 +477,9 @@ export interface IslandCrossing extends IslandStats {
 export interface IslandChest {
   shells: number;
   bonus: number;
+  /** The island's souvenir, for the pet's closet; absent for an island with
+   * none, and for a learner who had no pet when they crossed it. */
+  souvenir?: { id: string; name: string };
 }
 
 /** What a daily quest asks, by the name it is kept under (`quests::QuestKind`). */
@@ -581,13 +584,16 @@ export interface PetAway {
   times: number;
 }
 
+/** A thing in the closet as the learner has it (`pets::ThingState`). */
+export type ThingState = "wearing" | "yours" | "open" | "locked";
+
 /** A thing in the closet, as the pet's page lists it (`pets::ClosetThing`). */
 export interface ClosetThing {
   id: string;
   name: string;
   slot: string;
   from: "island" | "streak" | "shop";
-  state: "wearing" | "yours" | "open" | "locked";
+  state: ThingState;
   badge?: string;
   price?: number;
 }
@@ -1124,6 +1130,11 @@ export interface EllaBridge {
   /** Makes `animal` the friend with the learner, or with `meetOnly` meets it
    * without switching; answers with the page. */
   choosePet?(animal: PetAnimal, meetOnly?: boolean): Promise<PetPage>;
+  /** Buys `item` in the shop, which the pet then wears; answers with the page. */
+  buyForPet?(item: string): Promise<PetPage>;
+  /** Puts `item`, a thing of the learner's, on their pet; or, with no item,
+   * takes off what is in `slot`. Answers with the page. */
+  wearOnPet?(item: string | null, slot?: string | null): Promise<PetPage>;
   /** Start a talk partner's goal: a chore from the Rust catalog, played by its
    * character and scored by the backend. The session reads like any other. */
   startChore(choreId: string): Promise<Session>;
