@@ -307,9 +307,15 @@ pub struct AppSnapshot {
     /// be worked out: they are an extra, and Home loads without them.
     #[serde(default)]
     pub quests: Option<crate::quests::QuestsView>,
-    /// Every shell the learner has earned, with the island map on.
+    /// The shells the learner has, with the island map on: those every
+    /// learner starts with, and every one earned or spent since.
     #[serde(default)]
     pub shells: Option<u32>,
+    /// The learner's pet as Home shows it (`crate::pets::HomePet`), with the
+    /// island map on. `None` before they choose one, while the map is off,
+    /// and when it cannot be read: it is an extra, and Home loads without it.
+    #[serde(default)]
+    pub pet: Option<crate::pets::HomePet>,
     pub engine_status: EngineStatus,
 }
 

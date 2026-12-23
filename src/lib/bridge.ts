@@ -21,6 +21,8 @@ import type {
   DayActivity,
   DesktopSettings,
   EllaBridge,
+  PetAnimal,
+  PetPage,
   Learner,
   LearnerProgress,
   IslandCrossing,
@@ -196,6 +198,8 @@ class TauriBridge implements EllaBridge {
   islandCrossing = (sessionId: string) => invoke<IslandCrossing | null>("island_crossing", { sessionId });
   talkQuests = (sessionId: string) => invoke<QuestsAfterTalk | null>("talk_quests", { sessionId });
   openQuestChest = (day: string) => invoke<ChestOpened>("open_quest_chest", { day });
+  petPage = () => invoke<PetPage>("pet_page");
+  choosePet = (animal: PetAnimal, meetOnly = false) => invoke<PetPage>("choose_pet", { animal, meetOnly });
   startChore = (choreId: string) => invoke<Session>("start_chore", { choreId });
   getSession = (sessionId: string) => invoke<Session>("get_session", { sessionId });
   speakOpening = (sessionId: string) => invoke<SpokenLine>("speak_opening", { sessionId });

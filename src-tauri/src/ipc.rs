@@ -536,6 +536,28 @@ pub async fn open_quest_chest(state: State<'_, AppState>, day: String) -> Result
     off_main_thread(move || service.open_quest_chest(&day)).await
 }
 
+/// The pet's page (`crate::pets`): the learner's shells, their friends,
+/// their pet and its story, and the closet. Refused while the island map is
+/// switched off.
+#[tauri::command]
+pub async fn pet_page(state: State<'_, AppState>) -> Result<crate::pets::PetPage, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.pet_page()).await
+}
+
+/// Makes `animal` the friend with the learner, or with `meet_only` meets it
+/// without switching; answers with the pet's page, and how a friend come
+/// back to grew while it was away.
+#[tauri::command]
+pub async fn choose_pet(
+    state: State<'_, AppState>,
+    animal: String,
+    meet_only: Option<bool>,
+) -> Result<crate::pets::PetPage, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.choose_pet(&animal, meet_only.unwrap_or(false))).await
+}
+
 /// The level map: every level, lowest first, as it stands for the learner.
 #[tauri::command]
 pub async fn levels(state: State<'_, AppState>) -> Result<Vec<LevelView>, String> {

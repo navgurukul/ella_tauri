@@ -7,6 +7,7 @@ import { DailyChainCard } from "./ChainTalk";
 import { DailyGuessCard } from "./GuessTalk";
 import { DailyWordCard } from "./WordOfTheDay";
 import { IslandStrip, QUICK_PRACTICE, withStep } from "./IslandMap";
+import { PetStrip } from "./Pets";
 import {
   moreTalks,
   recommendedTopicId,
@@ -48,6 +49,7 @@ export function HomeScreen({
   onLevelCheck,
   onIslands,
   onQuests,
+  onFriends,
 }: {
   snapshot: AppSnapshot;
   /** The island map, from its card on the rail, while it is switched on. */
@@ -55,6 +57,8 @@ export function HomeScreen({
   /** The day's quests, from the chest on the island card: the sheet, or a
    * ready chest opened. */
   onQuests?: () => void;
+  /** Friends, from the card under the level, with the island map on. */
+  onFriends?: () => void;
   busy: boolean;
   /** How Ella greets the learner, as on Ella Mobile: eager for the next talk,
    * or happy once they have finished one. */
@@ -203,6 +207,12 @@ export function HomeScreen({
 
         <aside className="rail">
           {snapshot.standing && <LevelCard standing={snapshot.standing} onOpen={onLevels} />}
+
+          {/* The learner's friend, under their level, as Mobile's Home has
+              it: with the island map on, as the friends live on its islands. */}
+          {snapshot.path && onFriends && (
+            <PetStrip pet={snapshot.pet} standing={snapshot.standing} onOpen={onFriends} />
+          )}
 
           {snapshot.path && onIslands && (
             <IslandStrip

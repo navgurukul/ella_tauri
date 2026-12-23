@@ -307,6 +307,7 @@ fn migrate_connection(connection: &Connection) -> EllaResult<()> {
     add_islands(connection)?;
     add_quests(connection)?;
     add_lesson_steps(connection)?;
+    add_pets(connection)?;
     Ok(())
 }
 
@@ -1122,6 +1123,24 @@ impl Database {
         Ok(talks)
     }
 
+    /// The talks the learner finished on `day`, the laptop's own, by when
+    /// they ended, as Mobile's talk end counts a day's talks: each that has a
+    /// learner's answer in it, by its id and kind, in the order they ended.
+    /// A talk left open is not among them, wherever it began.
+    pub fn ended_talks(&self, day: &str) -> EllaResult<Vec<(String, crate::quests::DayTalk)>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT s.id, s.kind FROM sessions s
+             WHERE s.completed_at IS NOT NULL AND date(s.completed_at, 'localtime') = ?1
+               AND EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id AND m.speaker = 'learner')
+             ORDER BY julianday(s.completed_at), s.rowid",
+        )?;
+        let talks = statement
+            .query_map([day], |row| Ok((row.get(0)?, crate::quests::DayTalk { kind: row.get(1)? })))?
+            .collect::<Result<_, _>>()?;
+        Ok(talks)
+    }
+
     /// The XP the learner earned on `day`, the laptop's own, as `progress`
     /// works out today's (`crate::xp::tally`): what that day's answers added
     /// to the total, leaving out answers in the talks `except`.
@@ -1168,10 +1187,148 @@ impl Database {
             .optional()?)
     }
 
-    /// Every shell the learner has earned.
-    pub fn shells_total(&self) -> EllaResult<u32> {
-        let total: i64 = self.connection()?.query_row("SELECT COALESCE(SUM(shells), 0) FROM shells", [], |row| row.get(0))?;
-        Ok(u32::try_from(total.max(0)).unwrap_or(u32::MAX))
+    /// The shells earned and spent, all told: what the learner has, less the
+    /// shells they start with (`crate::pets::shells_of`).
+    pub fn shells_kept(&self) -> EllaResult<i64> {
+        Ok(self.connection()?.query_row("SELECT COALESCE(SUM(shells), 0) FROM shells", [], |row| row.get(0))?)
+    }
+
+    /// Keeps `shells` the end of the talk `session_id` earned for `reason`
+    /// and `of` (`crate::pets::earnings`), once: false when they were kept
+    /// already, by this talk or anything else, and then nothing is added.
+    pub fn keep_talk_shells(&self, session_id: &str, reason: &str, of: &str, shells: u32, at: &str) -> EllaResult<bool> {
+        let added = self.connection()?.execute(
+            "INSERT OR IGNORE INTO shells (reason, ref, shells, earned_at, session_id) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![reason, of, shells, at, session_id],
+        )?;
+        Ok(added == 1)
+    }
+
+    /// What the end of the talk `session_id` earned, in shells, as kept: by
+    /// reason, what it was for, and how many, in the order kept.
+    pub fn talk_shells(&self, session_id: &str) -> EllaResult<Vec<(String, String, u32)>> {
+        let connection = self.connection()?;
+        let mut statement =
+            connection.prepare("SELECT reason, ref, shells FROM shells WHERE session_id = ?1 ORDER BY rowid")?;
+        let rows = statement
+            .query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    /// The things the learner has bought, by id (`crate::pets::BOUGHT_REASON`).
+    pub fn bought(&self) -> EllaResult<std::collections::HashSet<String>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare("SELECT ref FROM shells WHERE reason = ?1")?;
+        let rows = statement
+            .query_map([crate::pets::BOUGHT_REASON], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    /// Whether the talk `session_id` was a successful one, as its assessment
+    /// kept it: what Ella's lessons are counted by.
+    pub fn session_counted(&self, session_id: &str) -> EllaResult<bool> {
+        let counted: Option<bool> = self.connection()?.query_row(
+            "SELECT counted FROM sessions WHERE id = ?1",
+            [session_id],
+            |row| row.get(0),
+        )?;
+        Ok(counted.unwrap_or(false))
+    }
+
+    /// The learner's pet as kept (`crate::pets::KeptPet`); `None` before
+    /// they choose one. Days are the laptop's own.
+    pub fn pet(&self) -> EllaResult<Option<crate::pets::KeptPet>> {
+        let connection = self.connection()?;
+        let Some((animal, wears)) = connection
+            .query_row("SELECT animal, wears FROM pet WHERE only = 1", [], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        let mut statement =
+            connection.prepare("SELECT animal, met_at, left_at FROM pet_friends ORDER BY met_at, rowid")?;
+        let met: Vec<(String, String, Option<String>)> = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<_, _>>()?;
+        let mut friends = Vec::with_capacity(met.len());
+        let mut away = Vec::new();
+        for (friend, met_at, left_at) in met {
+            let at = utc_at(&met_at)?;
+            if let Some(left_at) = left_at.filter(|_| friend != animal) {
+                away.push(crate::pets::Left { animal: friend.clone(), at: utc_at(&left_at)? });
+            }
+            friends.push(crate::pets::Met { animal: friend, at, on: local_day(at) });
+        }
+        let mut statement = connection.prepare("SELECT level, step, at FROM pet_growth ORDER BY at, session_id")?;
+        let grown: Vec<(String, u8, String)> = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<_, _>>()?;
+        let mut growth = Vec::with_capacity(grown.len());
+        for (level, step, at) in grown {
+            let at = utc_at(&at)?;
+            growth.push(crate::pets::Growth { at, on: local_day(at), step: crate::curriculum::Position::new(&level, step) });
+        }
+        let wears = serde_json::from_str::<std::collections::BTreeMap<String, serde_json::Value>>(&wears)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(slot, id)| id.as_str().map(|id| (slot, id.to_owned())))
+            .collect();
+        Ok(Some(crate::pets::KeptPet { animal, wears, friends, away, growth }))
+    }
+
+    /// Keeps `animal` as the learner's first friend, met `at`: false, keeping
+    /// nothing, when they have one already.
+    pub fn choose_pet(&self, animal: &str, at: &str) -> EllaResult<bool> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if transaction.execute("INSERT OR IGNORE INTO pet (only, animal) VALUES (1, ?1)", [animal])? != 1 {
+            return Ok(false);
+        }
+        transaction.execute(
+            "INSERT OR IGNORE INTO pet_friends (animal, met_at) VALUES (?1, ?2)",
+            params![animal, at],
+        )?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    /// Meets `animal` `at`, unless the learner has met it before; and, but
+    /// for `meet_only`, makes it the friend with them, the one with them
+    /// until now leaving their side then.
+    pub fn switch_pet(&self, animal: &str, meet_only: bool, at: &str) -> EllaResult<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT OR IGNORE INTO pet_friends (animal, met_at) VALUES (?1, ?2)",
+            params![animal, at],
+        )?;
+        if !meet_only {
+            transaction.execute(
+                "UPDATE pet_friends SET left_at = ?2
+                 WHERE animal = (SELECT animal FROM pet WHERE only = 1) AND animal <> ?1",
+                params![animal, at],
+            )?;
+            transaction.execute("UPDATE pet_friends SET left_at = NULL WHERE animal = ?1", [animal])?;
+            transaction.execute("UPDATE pet SET animal = ?1 WHERE only = 1", [animal])?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Keeps that the talk `session_id` grew the learner's pet `at`, by
+    /// finishing the step `finished`, once: false, keeping nothing, when it
+    /// already did, and for a learner with no pet.
+    pub fn pet_grew(&self, session_id: &str, finished: &crate::curriculum::Position, at: &str) -> EllaResult<bool> {
+        let added = self.connection()?.execute(
+            "INSERT OR IGNORE INTO pet_growth (session_id, level, step, at)
+             SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM pet)",
+            params![session_id, finished.level, finished.step, at],
+        )?;
+        Ok(added == 1)
     }
 
     /// Keeps the crossing talk `session_id` made (`crate::islands::crossing`),
@@ -2011,6 +2168,18 @@ fn insert_island(connection: &Connection, island: u32, words: u32, after: Option
     Ok(())
 }
 
+/// A time kept as RFC 3339, in UTC.
+fn utc_at(text: &str) -> EllaResult<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::parse_from_rfc3339(text)
+        .map(|at| at.with_timezone(&chrono::Utc))
+        .map_err(|error| EllaError::Conflict(format!("could not read a kept time: {error}")))
+}
+
+/// The laptop's own day of `at`, `YYYY-MM-DD`.
+fn local_day(at: chrono::DateTime<chrono::Utc>) -> String {
+    at.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string()
+}
+
 fn has_column(connection: &Connection, table: &str, column: &str) -> EllaResult<bool> {
     Ok(connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
@@ -2323,6 +2492,47 @@ fn add_lesson_steps(connection: &Connection) -> EllaResult<()> {
            PRIMARY KEY (after_seq, skill)
          );",
     )?;
+    Ok(())
+}
+
+/// Pets (`crate::pets`), as Ella Mobile keeps them, one learner to a
+/// database:
+///
+/// - `pet`: the friend with the learner, by its id, and what it wears, a
+///   JSON object of slot to the id of the thing in it. One row, once they
+///   choose their first.
+/// - `pet_friends`: every friend they have met, and when, from which it
+///   grows; and when it last left their side, for a friend not with them
+///   now, so coming back to it can say how it grew while it was away.
+/// - `pet_growth`: each talk that finished a step once they had a pet, and
+///   the step it finished, kept by the talk, so it grows the pet once.
+/// - `shells.session_id`: the talk whose end earned them, for its recap to
+///   say; none for a chest opened on Home, or a thing bought.
+///
+/// New tables and a new column, so an older release can still open the
+/// database. Nothing is written to them unless the learner is shown the map.
+fn add_pets(connection: &Connection) -> EllaResult<()> {
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS pet (
+           only INTEGER PRIMARY KEY CHECK (only = 1),
+           animal TEXT NOT NULL,
+           wears TEXT NOT NULL DEFAULT '{}'
+         );
+         CREATE TABLE IF NOT EXISTS pet_friends (
+           animal TEXT PRIMARY KEY,
+           met_at TEXT NOT NULL,
+           left_at TEXT
+         );
+         CREATE TABLE IF NOT EXISTS pet_growth (
+           session_id TEXT PRIMARY KEY,
+           level TEXT NOT NULL,
+           step INTEGER NOT NULL,
+           at TEXT NOT NULL
+         );",
+    )?;
+    if !has_column(connection, "shells", "session_id")? {
+        connection.execute_batch("ALTER TABLE shells ADD COLUMN session_id TEXT;")?;
+    }
     Ok(())
 }
 
@@ -3763,7 +3973,7 @@ mod tests {
                 .collect::<Vec<_>>();
             // Six, the island map's two (`add_islands`), the daily quests'
             // two (`add_quests`) and Quick practice's one (`add_lesson_steps`).
-            assert_eq!(changed.len(), 11, "{changed:?}");
+            assert_eq!(changed.len(), 14, "{changed:?}");
             assert!(
                 changed.iter().any(|line| line.contains("\"learner\"")
                     && line.contains(
@@ -3795,13 +4005,16 @@ mod tests {
                 "daily_quests",
                 "shells",
                 "lesson_steps",
+                "pet",
+                "pet_friends",
+                "pet_growth",
             ] {
                 assert!(
                     changed.iter().any(|line| line.contains(&format!("\"{table}\""))),
                     "{table}: {changed:?}"
                 );
             }
-            assert_eq!(fresh.len(), old_schema.len() + 8, "eight tables added, none taken away");
+            assert_eq!(fresh.len(), old_schema.len() + 11, "eleven tables added, none taken away");
         }
         assert_eq!(database.learner().unwrap(), None);
         assert_eq!(database.signed_in_learner().unwrap(), None);
@@ -3877,8 +4090,8 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(
                 changed.len(),
-                11,
-                "the learner, sessions and messages grow, and eight tables are new: {changed:?}"
+                14,
+                "the learner, sessions and messages grow, and eleven tables are new: {changed:?}"
             );
             assert!(changed.iter().any(|line| line.contains("\"learner\"")), "{changed:?}");
             assert!(changed.iter().any(|line| line.contains("\"sessions\"")), "{changed:?}");
@@ -3892,10 +4105,13 @@ mod tests {
                 "daily_quests",
                 "shells",
                 "lesson_steps",
+                "pet",
+                "pet_friends",
+                "pet_growth",
             ] {
                 assert!(changed.iter().any(|line| line.contains(&format!("\"{table}\""))), "{table}: {changed:?}");
             }
-            assert_eq!(schema_after.len(), schema_before.len() + 8);
+            assert_eq!(schema_after.len(), schema_before.len() + 11);
             assert!(learner_is_pinned(&connection).unwrap());
             assert!(!has_table(&connection, "device_state").unwrap());
             assert_sound(&connection);

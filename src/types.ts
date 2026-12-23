@@ -399,8 +399,12 @@ export interface AppSnapshot {
   path?: PathView | null;
   /** The day's quests and their chest, with the island map on (`quests.rs`). */
   quests?: DailyQuests | null;
-  /** Every shell the learner has earned, with the island map on. */
+  /** The shells the learner has, with the island map on: the 20 every
+   * learner starts with, and every one earned or spent since. */
   shells?: number | null;
+  /** Their pet as Home shows it (`pets.rs`), with the island map on; null
+   * before they choose one. */
+  pet?: HomePet | null;
   engine_status: EngineStatus;
 }
 
@@ -512,6 +516,92 @@ export interface ChestOpened {
   total: number;
   /** Today's quests after, when the chest was today's. */
   quests?: DailyQuests;
+}
+
+/** A friend a learner can have, by its id (`pets::ANIMALS`). */
+export type PetAnimal = "leopard" | "dodo" | "lemur" | "polarbear" | "tortoise" | "devil";
+
+/** How big a friend is drawn: it grows as the learner finishes steps. */
+export type PetStage = "baby" | "young" | "grown";
+
+/** How a friend stands with the learner (`pets::FriendState`). */
+export type FriendState = "with" | "met" | "open" | "locked";
+
+/** The learner's pet as Home shows it (`pets::HomePet`). */
+export interface HomePet {
+  animal: PetAnimal;
+  stage: PetStage;
+  /** What it wears, slot to the thing's id. */
+  wears: Record<string, string>;
+  /** The step the learner is on, by its title, when finishing it makes the
+   * pet bigger. */
+  grows_on?: string;
+  /** How many more steps until it grows bigger, the one the learner is on
+   * counted; absent once it is grown. */
+  grows_in?: number;
+}
+
+/** A friend on the pet's page (`pets::FriendView`). */
+export interface FriendView {
+  id: PetAnimal;
+  name: string;
+  kind: string;
+  from: string;
+  /** Where to meet it, when that is not its home: Tilly waits in New Zealand. */
+  island?: string;
+  state: FriendState;
+  /** Its stage, once met. */
+  stage?: PetStage;
+  /** How many times it grew while away, when that made it bigger. */
+  grew_away?: number;
+}
+
+/** A line of the pet's story, newest first (`pets::StoryEntry`). */
+export type StoryEntry =
+  | { kind: "next"; stage: PetStage; step: string }
+  | { kind: "grew"; on: string; stage: PetStage; step: string }
+  | { kind: "met"; on: string; stage: PetStage };
+
+/** The learner's pet on its page (`pets::PetView`). */
+export interface PetView {
+  animal: PetAnimal;
+  name: string;
+  kind: string;
+  from: string;
+  stage: PetStage;
+  wears: Record<string, string>;
+  story: StoryEntry[];
+}
+
+/** A friend come back to that grew bigger while it was away (`pets::PetAway`). */
+export interface PetAway {
+  animal: PetAnimal;
+  stage: PetStage;
+  was: PetStage;
+  times: number;
+}
+
+/** A thing in the closet, as the pet's page lists it (`pets::ClosetThing`). */
+export interface ClosetThing {
+  id: string;
+  name: string;
+  slot: string;
+  from: "island" | "streak" | "shop";
+  state: "wearing" | "yours" | "open" | "locked";
+  badge?: string;
+  price?: number;
+}
+
+/** The pet's page (`pets::PetPage`), as Mobile's `/v1/pet` sends it. */
+export interface PetPage {
+  shells: number;
+  animals: FriendView[];
+  next_friend_in: number | null;
+  pet: PetView | null;
+  slots: string[];
+  closet: ClosetThing[];
+  /** On choosing a friend come back to that grew while away: how. */
+  grew_away?: PetAway;
 }
 
 /** A learner's words, as My words and Profile's card show them (`vocab.rs`). */
@@ -1028,6 +1118,12 @@ export interface EllaBridge {
   talkQuests?(sessionId: string): Promise<QuestsAfterTalk | null>;
   /** Opens the chest of `day`'s quests, once they are all done. */
   openQuestChest?(day: string): Promise<ChestOpened>;
+  /** The pet's page: the learner's shells, friends, pet and closet. Tauri
+   * bridge only, with the island map on. */
+  petPage?(): Promise<PetPage>;
+  /** Makes `animal` the friend with the learner, or with `meetOnly` meets it
+   * without switching; answers with the page. */
+  choosePet?(animal: PetAnimal, meetOnly?: boolean): Promise<PetPage>;
   /** Start a talk partner's goal: a chore from the Rust catalog, played by its
    * character and scored by the backend. The session reads like any other. */
   startChore(choreId: string): Promise<Session>;
