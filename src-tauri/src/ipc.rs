@@ -558,6 +558,26 @@ pub async fn choose_pet(
     off_main_thread(move || service.choose_pet(&animal, meet_only.unwrap_or(false))).await
 }
 
+/// Buys `item` in the shop, which the learner's pet then wears; answers with
+/// the pet's page.
+#[tauri::command]
+pub async fn buy_for_pet(state: State<'_, AppState>, item: String) -> Result<crate::pets::PetPage, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.buy_for_pet(&item)).await
+}
+
+/// Puts `item`, a thing of the learner's, on their pet; or, with no item,
+/// takes off what is in `slot`. Answers with the pet's page.
+#[tauri::command]
+pub async fn wear_on_pet(
+    state: State<'_, AppState>,
+    item: Option<String>,
+    slot: Option<String>,
+) -> Result<crate::pets::PetPage, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.wear_on_pet(item.as_deref(), slot.as_deref())).await
+}
+
 /// The level map: every level, lowest first, as it stands for the learner.
 #[tauri::command]
 pub async fn levels(state: State<'_, AppState>) -> Result<Vec<LevelView>, String> {

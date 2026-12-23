@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { THING_ART } from "../lib/closetArt";
 import { PET_POSES } from "../lib/petArt";
 import {
   PetFigure,
@@ -7,6 +8,7 @@ import {
   PetStrip,
   friendsHint,
   petMarkup,
+  ThingIcon,
   petStripTitle,
   shortDate,
   storyWords,
@@ -108,6 +110,59 @@ describe("a friend's drawing", () => {
   });
 });
 
+describe("what a friend wears", () => {
+  it("is every thing in the closet, each with a drawing and its tile", () => {
+    const ids = [
+      "tea", "snorkel", "trochetia", "lemurscarf", "boater", "pompom", "goggles", "foamcrown", "binoculars", "lei",
+      "woolscarf", "crane", "merlionhat", "flame", "moon", "bowtie", "cap", "glasses", "whaleshark", "chefhat",
+      "shellcrown",
+    ];
+    expect(Object.keys(THING_ART).sort()).toEqual([...ids].sort());
+    for (const id of ids) {
+      const art = THING_ART[id];
+      expect(art.front, id).toMatch(/^<(g|path)[ >]/);
+      expect(art.tile, id).not.toBe("");
+      expect(art.box[2] * art.box[3], id).toBeGreaterThan(0);
+    }
+    expect(THING_ART.lei.back, "a lei goes round the back of the neck").not.toBe("");
+    expect(THING_ART.bowtie.slot).toBe("neck");
+  });
+
+  it("goes in its slot's place, and what is behind the pet at the back", () => {
+    const markup = petMarkup("leopard", "young", "whole", "p", { head: "boater", neck: "lei" });
+    const head = markup.indexOf('<g id="p-wear-head">');
+    const neck = markup.indexOf('<g id="p-wear-neck">');
+    const back = markup.indexOf('<g id="p-wear-back">');
+    expect(head).toBeGreaterThan(-1);
+    expect(markup.slice(head)).toContain(THING_ART.boater.front.slice(0, 40));
+    expect(markup.slice(neck)).toContain(THING_ART.lei.front.slice(0, 40));
+    expect(markup.slice(back, neck)).toContain(THING_ART.lei.back.slice(0, 40));
+    expect(markup).toContain('<g id="p-wear-face" />');
+    // Worn under the stage's matrix, it grows with the pet.
+    expect(markup.indexOf('<g id="p-stage" transform=')).toBeLessThan(head);
+  });
+
+  it("keeps a worn thing's own ids apart from every other figure's", () => {
+    const markup = petMarkup("dodo", "grown", "fit", "petB", { neck: "lemurscarf" });
+    const ids = [...markup.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.every((id) => id.startsWith("petB-"))).toBe(true);
+    for (const [, ref] of markup.matchAll(/url\(#([^)]+)\)/g)) expect(ids).toContain(ref);
+  });
+
+  it("is a plain tag for a thing the window has no drawing of", () => {
+    expect(petMarkup("lemur", "baby", "whole", "p", { head: "jetpack" })).toContain('fill="#C9C4D3"');
+  });
+
+  it("shows on its own in a tile, fitted to its square, and pale while it is still to earn", () => {
+    const { container } = render(<ThingIcon id="glasses" dim />);
+    const icon = container.querySelector("svg")!;
+    expect(icon.getAttribute("viewBox")).toBe(THING_ART.glasses.box.join(" "));
+    expect(icon.getAttribute("class")).toContain("thing-icon--dim");
+    expect(icon.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
 describe("Home's card for the learner's friend", () => {
   it("says when it grows, as Mobile's level strip does", () => {
     expect(petStripTitle(null, 1)).toBe("Meet Taru");
@@ -192,6 +247,22 @@ describe("the Friends page", () => {
     expect(screen.getByText("Reach each friend’s island to meet them.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Taru’s story" })).toBeInTheDocument();
     expect(screen.getByText("You met · 23 Dec")).toBeInTheDocument();
+  });
+
+  it("opens the Shop from Visit shop and from the shells", async () => {
+    const onShop = vi.fn();
+    render(
+      <PetScreen
+        load={() => Promise.resolve(WITH_TARU)}
+        choose={vi.fn()}
+        onBack={() => {}}
+        onNextStep={() => {}}
+        onShop={onShop}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Visit shop" }));
+    fireEvent.click(screen.getByRole("button", { name: "20 shells. Open the shop" }));
+    expect(onShop).toHaveBeenCalledTimes(2);
   });
 
   it("starts the step Next growth names", async () => {

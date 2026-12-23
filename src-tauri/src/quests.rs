@@ -420,16 +420,28 @@ pub struct ChestOpened {
 }
 
 /// What crossing an island hands over, out of the chest on its card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IslandChest {
     /// The shells the crossing earns.
     pub shells: u32,
     /// The small bonus at random on top; 0 for none.
     pub bonus: u32,
+    /// The island's souvenir, for the pet's closet (`crate::pets`); absent
+    /// for an island with none, and for a learner who had no pet yet when
+    /// they crossed it: theirs all the same, it waits in the closet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub souvenir: Option<Souvenir>,
+}
+
+/// An island's souvenir, as its chest hands it over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Souvenir {
+    pub id: String,
+    pub name: String,
 }
 
 /// The chest crossing an island opens: [`ISLAND_SHELLS`], and a bonus of up
 /// to [`ISLAND_CHEST_BONUS`] as `roll` (from 0 up to but not 1) has it.
 pub fn island_chest(roll: f64) -> IslandChest {
-    IslandChest { shells: ISLAND_SHELLS, bonus: bonus(ISLAND_CHEST_BONUS, roll) }
+    IslandChest { shells: ISLAND_SHELLS, bonus: bonus(ISLAND_CHEST_BONUS, roll), souvenir: None }
 }

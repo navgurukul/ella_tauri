@@ -640,6 +640,25 @@ pub fn souvenir_of(island: u32) -> Option<&'static Thing> {
         .find(|thing| thing.source == Source::Island(island))
 }
 
+/// The souvenir in the chest of the island with id `island`, crossed
+/// `crossed_at`, as Mobile's talk end puts it there: the island's own, for a
+/// learner who had a pet by then. One who had none yet finds none in it:
+/// theirs all the same, it waits in the closet for the pet they choose.
+pub fn chest_souvenir(
+    island: u32,
+    pet: Option<&KeptPet>,
+    crossed_at: DateTime<Utc>,
+) -> Option<crate::quests::Souvenir> {
+    let first = pet?.friends.iter().map(|friend| friend.at).min()?;
+    if first > crossed_at {
+        return None;
+    }
+    souvenir_of(island).map(|thing| crate::quests::Souvenir {
+        id: thing.id.to_owned(),
+        name: thing.name.to_owned(),
+    })
+}
+
 fn island_name(id: u32) -> &'static str {
     ISLANDS
         .iter()

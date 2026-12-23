@@ -1187,6 +1187,19 @@ impl Database {
             .optional()?)
     }
 
+    /// When the shells for `reason` and `of` were kept; `None` before they were.
+    pub fn shells_kept_at(&self, reason: &str, of: &str) -> EllaResult<Option<chrono::DateTime<chrono::Utc>>> {
+        let at: Option<String> = self
+            .connection()?
+            .query_row(
+                "SELECT earned_at FROM shells WHERE reason = ?1 AND ref = ?2",
+                params![reason, of],
+                |row| row.get(0),
+            )
+            .optional()?;
+        at.as_deref().map(utc_at).transpose()
+    }
+
     /// The shells earned and spent, all told: what the learner has, less the
     /// shells they start with (`crate::pets::shells_of`).
     pub fn shells_kept(&self) -> EllaResult<i64> {
@@ -1315,6 +1328,30 @@ impl Database {
             transaction.execute("UPDATE pet_friends SET left_at = NULL WHERE animal = ?1", [animal])?;
             transaction.execute("UPDATE pet SET animal = ?1 WHERE only = 1", [animal])?;
         }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Keeps what the learner's pet wears, slot by slot, and with `spend` the
+    /// shells `item` cost them, bought `at`, all at once (`crate::pets::buy`).
+    /// A thing is bought once: bought again, nothing more is spent.
+    pub fn dress_pet(
+        &self,
+        wears: &std::collections::BTreeMap<String, String>,
+        bought: Option<(&str, u32)>,
+        at: &str,
+    ) -> EllaResult<()> {
+        let wears = serde_json::to_string(wears)
+            .map_err(|error| EllaError::Conflict(format!("could not keep what the pet wears: {error}")))?;
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some((item, price)) = bought {
+            transaction.execute(
+                "INSERT OR IGNORE INTO shells (reason, ref, shells, earned_at) VALUES (?1, ?2, ?3, ?4)",
+                params![crate::pets::BOUGHT_REASON, item, -i64::from(price), at],
+            )?;
+        }
+        transaction.execute("UPDATE pet SET wears = ?1 WHERE only = 1", [wears])?;
         transaction.commit()?;
         Ok(())
     }

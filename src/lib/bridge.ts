@@ -200,6 +200,8 @@ class TauriBridge implements EllaBridge {
   openQuestChest = (day: string) => invoke<ChestOpened>("open_quest_chest", { day });
   petPage = () => invoke<PetPage>("pet_page");
   choosePet = (animal: PetAnimal, meetOnly = false) => invoke<PetPage>("choose_pet", { animal, meetOnly });
+  buyForPet = (item: string) => invoke<PetPage>("buy_for_pet", { item });
+  wearOnPet = (item: string | null, slot: string | null = null) => invoke<PetPage>("wear_on_pet", { item, slot });
   startChore = (choreId: string) => invoke<Session>("start_chore", { choreId });
   getSession = (sessionId: string) => invoke<Session>("get_session", { sessionId });
   speakOpening = (sessionId: string) => invoke<SpokenLine>("speak_opening", { sessionId });

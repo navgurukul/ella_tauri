@@ -4,13 +4,14 @@ import { HomeScreen } from "./HomeScreen";
 import { bridge } from "../lib/bridge";
 import type { AppSnapshot, PathView } from "../types";
 
-function home(snapshot: AppSnapshot, onFriends?: () => void) {
+function home(snapshot: AppSnapshot, onFriends?: () => void, onShells?: () => void) {
   render(
     <HomeScreen
       snapshot={snapshot}
       busy={false}
       onIslands={vi.fn()}
       onFriends={onFriends}
+      onShells={onShells}
       onStart={vi.fn()}
       onLesson={vi.fn()}
       onWord={vi.fn()}
@@ -77,5 +78,25 @@ describe("Home's card for the learner's friend", () => {
     const snapshot = await bridge.bootstrap();
     home({ ...snapshot, path: null }, vi.fn());
     expect(screen.queryByTestId("pet-strip")).toBeNull();
+  });
+});
+
+describe("Home's shells", () => {
+  it("count beside the greeting with the island map on, and open the Shop", async () => {
+    await bridge.saveLearner("Meera", 15);
+    const snapshot = await bridge.bootstrap();
+    const open = vi.fn();
+    home({ ...snapshot, path: ON_THE_MAP, shells: 45 }, vi.fn(), open);
+    const shells = screen.getByRole("button", { name: "45 shells" });
+    expect(shells).toHaveTextContent("45");
+    fireEvent.click(shells);
+    expect(open).toHaveBeenCalled();
+  });
+
+  it("are not there while the map is switched off", async () => {
+    await bridge.saveLearner("Meera", 15);
+    const snapshot = await bridge.bootstrap();
+    home({ ...snapshot, path: null, shells: 45 }, vi.fn(), vi.fn());
+    expect(screen.queryByTestId("home-shells")).toBeNull();
   });
 });

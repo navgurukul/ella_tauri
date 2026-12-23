@@ -987,3 +987,21 @@ fn the_page_before_a_pet_offers_taru_and_the_shop() {
     assert!(json.get("grew_away").is_none());
     assert_eq!(json["closet"][0]["id"], "bowtie");
 }
+
+#[test]
+fn an_islands_chest_holds_its_souvenir_for_a_learner_who_had_a_pet_when_they_crossed_it() {
+    let kept = pet("leopard");
+    let souvenir = chest_souvenir(0, Some(&kept), at(1)).expect("Sri Lanka's tea");
+    assert_eq!((souvenir.id.as_str(), souvenir.name.as_str()), ("tea", "Tea leaves"));
+    assert!(chest_souvenir(0, Some(&kept), at(0)).is_some(), "met as it was crossed");
+    // Crossed before the learner chose a pet: none in the chest, though it
+    // is theirs, waiting in the closet.
+    assert_eq!(chest_souvenir(0, Some(&kept), at(-1)), None);
+    assert_eq!(chest_souvenir(0, None, at(1)), None);
+    // An island with no souvenir has none in its chest.
+    assert_eq!(chest_souvenir(6, Some(&kept), at(1)), None);
+    // The first friend met counts, whoever is with the learner now.
+    let mut later = kept.clone();
+    switch_to(&mut later, "dodo", 3, false);
+    assert!(chest_souvenir(1, Some(&later), at(2)).is_some());
+}
