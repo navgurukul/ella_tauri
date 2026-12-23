@@ -16,6 +16,7 @@ pub mod lesson_steps;
 mod ipc;
 mod machine;
 pub mod news;
+pub mod pets;
 pub mod pin;
 pub mod placement_recheck;
 pub mod profiles;
