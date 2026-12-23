@@ -12,6 +12,7 @@ use crate::{
         TurnResult,
     },
     error::EllaResult,
+    lesson_steps::KeptStep,
     setup::{Setup, SetupProgress},
     telemetry::{self, UpdateStep, UPDATE_STEPS},
     tray,
@@ -236,6 +237,31 @@ pub async fn start_session(
 pub async fn start_lesson(state: State<'_, AppState>) -> Result<Session, String> {
     let service = state.0.clone();
     off_main_thread(move || service.start_lesson()).await
+}
+
+/// Quick practice: the learner's answers to the written step before Ella's
+/// lesson on `skill`, one character a question (the place picked, or `-`).
+/// `done` once every question has its answer: the lesson is then theirs.
+#[tauri::command]
+pub async fn keep_lesson_step(
+    state: State<'_, AppState>,
+    skill: String,
+    answers: String,
+) -> Result<KeptStep, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.keep_lesson_step(&skill, &answers)).await
+}
+
+/// Quick practice: question `index` of the step for `skill` said by Ella,
+/// with its right answer in it.
+#[tauri::command]
+pub async fn speak_lesson_step(
+    state: State<'_, AppState>,
+    skill: String,
+    index: usize,
+) -> Result<SpokenLine, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.speak_lesson_step(&skill, index)).await
 }
 
 /// Word of the day: the talk on today's word, from Home's daily card.

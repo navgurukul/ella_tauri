@@ -28,6 +28,7 @@ import type {
   Message,
   ChainMoved,
   GuessMoved,
+  KeptStep,
   Session,
   SessionSummary,
   SpeechSegment,
@@ -200,6 +201,9 @@ class TauriBridge implements EllaBridge {
   speakWord = (sessionId: string) => invoke<SpokenLine>("speak_word", { sessionId });
   speakGuessStarter = (sessionId: string, index: number) =>
     invoke<SpokenLine>("speak_guess_starter", { sessionId, index });
+  keepLessonStep = (skill: string, answers: string) => invoke<KeptStep>("keep_lesson_step", { skill, answers });
+  speakLessonStep = (skill: string, index: number) =>
+    invoke<SpokenLine>("speak_lesson_step", { skill, index });
   sendTextTurn = (sessionId: string, text: string, button = false) =>
     invoke<TurnResult>("send_text_turn", { sessionId, text, button });
   sendVoiceTurn = ({ sessionId, samples, sampleRate, browserTranscript }: VoiceTurnInput) =>

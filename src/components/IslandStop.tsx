@@ -46,15 +46,19 @@ export type MyStopState = Extract<StopState, "current" | "ready" | "waiting">;
  * stop waiting on the island's goals plays the island's game once it is
  * all that is left (`game`, what playing it says: "Play Guess it"), else
  * starts Ella's lesson when one is `ready`, as the map's own button does,
- * and says so. */
+ * and says so. While a `step` comes before her lesson (Mobile's
+ * `stepNext`), the stop is still the learner's and its tag names the step,
+ * "Quick practice", in place of the count of talks, which is none. */
 export function goLabel(
   state: MyStopState,
   talksLeft: number | undefined,
   ready = false,
   game: string | null = null,
+  step?: string,
 ): { tag: string | null; label: string } {
   if (state === "ready") return { tag: "Start the lesson", label: "Start the lesson with Ella" };
   if (state === "waiting" && game) return { tag: game, label: game };
+  if (step && (state === "current" || ready)) return { tag: step, label: `Start ${step.toLowerCase()}` };
   if (state === "waiting") return ready ? { tag: "Start the lesson", label: "Start the lesson" } : { tag: "Start talking", label: "Start talking" };
   // With no count sent there is nothing to count down: `part` 0 alone would
   // read as two talks to go.
@@ -66,16 +70,19 @@ export function goLabel(
  * puts it, moved out till it clears the button, and kept on the map
  * (`IslandMapLayout.tagOffset`). Without the island's own, above the stop
  * where the next stop is just below it, else below. A waiting stop's tag
- * with a lesson `ready` says what Ella's does, so it is as wide. */
+ * with a lesson `ready` says what Ella's does, so it is as wide; so is one
+ * naming the `step` before her lesson, "Quick practice" (Mobile's
+ * `tagSize`). */
 export function tagOffset(
   look: IslandLook,
   stops: Array<[number, number]>,
   k: number,
   state: StopState,
   ready = false,
+  step = false,
 ): [number, number] {
   const [x, y] = stops[k];
-  const wide = state === "ready" || (state === "waiting" && ready);
+  const wide = state === "ready" || (state === "waiting" && ready) || (step && state !== "ahead" && state !== "cleared");
   let offset: [number, number];
   if (look.tagOffsets.length === stops.length) {
     offset = look.tagOffsets[k];

@@ -1,0 +1,4613 @@
+{
+  "_source": "Ella Mobile's step before each of Ella's lessons (#490), word for word from supabase/functions/ella/lesson_steps_{a0,a1,a2,b1,b2,c1}.ts at 73e9d2b6, by way of a script that loads them. A written step is five questions, the right answer first; a step in a mode names one of Mobile's talk modes, which Desktop does not have yet, so its lesson comes with no step. Read by src-tauri/src/lesson_steps.rs.",
+  "_left_out": {
+    "A2:U1-VOC-02": "Desktop's skill is Idioms; Mobile's step is on everyday collocations.",
+    "B1:U4-GRA-02": "Desktop's skill is Cleft sentences; Mobile's step is on partly agreeing (although, despite)."
+  },
+  "steps": {
+    "A0:U1-VOC-01": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "Grass is ___.",
+          "options": [
+            "green",
+            "blue",
+            "pink"
+          ],
+          "why": "Grass is green, like the leaves on a tree."
+        },
+        {
+          "text": "Milk is ___.",
+          "options": [
+            "white",
+            "black",
+            "red"
+          ],
+          "why": "Milk is white, like a cloud."
+        },
+        {
+          "text": "A tomato is ___.",
+          "options": [
+            "red",
+            "blue",
+            "black"
+          ],
+          "why": "A tomato is red, like an apple."
+        },
+        {
+          "text": "A cat has ___ legs.",
+          "options": [
+            "four",
+            "two",
+            "six"
+          ],
+          "why": "A cat has four legs: one, two, three, four."
+        },
+        {
+          "text": "One, two, three, ___, five.",
+          "options": [
+            "four",
+            "six",
+            "nine"
+          ],
+          "why": "Four comes after three, and five after four."
+        }
+      ]
+    },
+    "A0:U1-VOC-02": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "I sleep on a ___.",
+          "options": [
+            "bed",
+            "cup",
+            "door"
+          ],
+          "why": "A bed is for sleeping."
+        },
+        {
+          "text": "I sit on a ___.",
+          "options": [
+            "chair",
+            "fan",
+            "spoon"
+          ],
+          "why": "A chair is for sitting."
+        },
+        {
+          "text": "I drink water from a ___.",
+          "options": [
+            "glass",
+            "shoe",
+            "bag"
+          ],
+          "why": "We drink water from a glass."
+        },
+        {
+          "text": "A ___ says meow.",
+          "options": [
+            "cat",
+            "dog",
+            "cow"
+          ],
+          "why": "A cat says meow. A dog says woof."
+        },
+        {
+          "text": "A ___ gives us milk.",
+          "options": [
+            "cow",
+            "cat",
+            "hen"
+          ],
+          "why": "We get milk from a cow."
+        }
+      ]
+    },
+    "A0:U1-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "In my bag, there is ___ book.",
+          "options": [
+            "a",
+            "the",
+            "is"
+          ],
+          "why": "We say a book the first time we talk about it."
+        },
+        {
+          "text": "There is a pen too. ___ pen is red.",
+          "options": [
+            "The",
+            "A",
+            "Is"
+          ],
+          "why": "We know which pen now, so we say the pen."
+        },
+        {
+          "text": "My bag is heavy. There is ___ big book in it.",
+          "options": [
+            "a",
+            "the",
+            "is"
+          ],
+          "why": "One big book, and we talk about it for the first time: a book."
+        },
+        {
+          "text": "I have a book. ___ book is new.",
+          "options": [
+            "The",
+            "A",
+            "Is"
+          ],
+          "why": "We said a book before. Now it is the book."
+        },
+        {
+          "text": "Look at ___ moon!",
+          "options": [
+            "the",
+            "a",
+            "is"
+          ],
+          "why": "There is only one moon, so we say the moon."
+        }
+      ]
+    },
+    "A0:U1-FLU-01": {
+      "kind": "mode",
+      "mode": "picture"
+    },
+    "A0:U2-VOC-01": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "What is your name?",
+          "options": [
+            "My name is Ravi.",
+            "I am ten years old.",
+            "I am fine."
+          ],
+          "why": "We answer with My name is, and then the name."
+        },
+        {
+          "text": "How old are you?",
+          "options": [
+            "I am twelve years old.",
+            "My name is Asha.",
+            "I am at school."
+          ],
+          "why": "We say how old we are with I am and years old."
+        },
+        {
+          "text": "What is the name of your school?",
+          "options": [
+            "It is Sunrise School.",
+            "It is my mother.",
+            "I am happy."
+          ],
+          "why": "We say the school's name: It is Sunrise School."
+        },
+        {
+          "text": "Who is in your family?",
+          "options": [
+            "My mum, my dad and my sister.",
+            "I am eleven.",
+            "My school is big."
+          ],
+          "why": "We say the people in our family."
+        },
+        {
+          "text": "What is your mother's name?",
+          "options": [
+            "Her name is Sunita.",
+            "His name is Raju.",
+            "I am Sunita."
+          ],
+          "why": "For a woman or a girl, we say her: Her name is Sunita."
+        }
+      ]
+    },
+    "A0:U2-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "I ___ happy today. It is my birthday!",
+          "options": [
+            "am",
+            "is",
+            "are"
+          ],
+          "why": "With I, we say am: I am happy."
+        },
+        {
+          "text": "I am ___ tired. I want to play!",
+          "options": [
+            "not",
+            "no",
+            "don't"
+          ],
+          "why": "We say I am not: I am not tired."
+        },
+        {
+          "text": "I ___ not sad. I am fine.",
+          "options": [
+            "am",
+            "is",
+            "are"
+          ],
+          "why": "With I, we say am, and am not: I am not sad."
+        },
+        {
+          "text": "I want to sleep. I ___ tired.",
+          "options": [
+            "am",
+            "am not",
+            "is"
+          ],
+          "why": "I want to sleep, so I am tired."
+        },
+        {
+          "text": "I am full. I ___ hungry now.",
+          "options": [
+            "am not",
+            "am",
+            "is not"
+          ],
+          "why": "Full means I can't eat more, so I am not hungry."
+        }
+      ]
+    },
+    "A0:U2-GRA-02": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "I have ___ a dog. His name is Moti.",
+          "options": [
+            "got",
+            "get",
+            "gets"
+          ],
+          "why": "We say I have got: I have got a dog."
+        },
+        {
+          "text": "I ___ got two sisters.",
+          "options": [
+            "have",
+            "has",
+            "am"
+          ],
+          "why": "With I, it is have got, not has got."
+        },
+        {
+          "text": "We have no pets. I ___ got a pet.",
+          "options": [
+            "haven't",
+            "have",
+            "has"
+          ],
+          "why": "We have no pets, so I haven't got a pet."
+        },
+        {
+          "text": "I ___ got a cat. She sleeps on my bed.",
+          "options": [
+            "have",
+            "haven't",
+            "am"
+          ],
+          "why": "The cat sleeps on my bed, so I have got a cat."
+        },
+        {
+          "text": "I haven't ___ a brother. I am the only boy.",
+          "options": [
+            "got",
+            "get",
+            "have"
+          ],
+          "why": "We say I haven't got: I have no brother."
+        }
+      ]
+    },
+    "A0:U2-FLU-01": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "You meet a new friend. What do you say first?",
+          "options": [
+            "Hello! I am Priya.",
+            "Goodbye, Priya!",
+            "Sorry, I am Priya."
+          ],
+          "why": "We start with Hello, and then our name."
+        },
+        {
+          "text": "Your new friend asks: How are you?",
+          "options": [
+            "I am fine, thank you.",
+            "I am from Delhi.",
+            "My name is Asha."
+          ],
+          "why": "How are you? asks how you feel. I am fine is a good answer."
+        },
+        {
+          "text": "Your friend asks: Where are you from?",
+          "options": [
+            "I am from Pune.",
+            "I am ten.",
+            "I like mangoes."
+          ],
+          "why": "We answer where with our town: I am from Pune."
+        },
+        {
+          "text": "Your friend says: I am Rohan. What do you say?",
+          "options": [
+            "Nice to meet you, Rohan!",
+            "Goodbye, Rohan!",
+            "I am Rohan."
+          ],
+          "why": "We say Nice to meet you when we meet someone new."
+        },
+        {
+          "text": "It is time to go home. What do you say?",
+          "options": [
+            "Bye! See you tomorrow.",
+            "Hello! I am Priya.",
+            "How old are you?"
+          ],
+          "why": "We say bye when we go."
+        }
+      ]
+    },
+    "A0:U3-VOC-01": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "Cricket and football are ___.",
+          "options": [
+            "sports",
+            "food",
+            "colours"
+          ],
+          "why": "Cricket and football are sports: games we play."
+        },
+        {
+          "text": "Rice and dal are ___.",
+          "options": [
+            "food",
+            "sports",
+            "animals"
+          ],
+          "why": "Rice and dal are food: we eat them."
+        },
+        {
+          "text": "Red and blue are ___.",
+          "options": [
+            "colours",
+            "animals",
+            "games"
+          ],
+          "why": "Red and blue are colours."
+        },
+        {
+          "text": "Lions and tigers are ___.",
+          "options": [
+            "animals",
+            "colours",
+            "food"
+          ],
+          "why": "Lions and tigers are animals."
+        },
+        {
+          "text": "Mango is my favourite ___.",
+          "options": [
+            "fruit",
+            "sport",
+            "colour"
+          ],
+          "why": "A mango is a fruit: we eat it."
+        }
+      ]
+    },
+    "A0:U3-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "I ___ mangoes. I eat them every day!",
+          "options": [
+            "like",
+            "don't like",
+            "likes"
+          ],
+          "why": "I eat them every day, so I like them."
+        },
+        {
+          "text": "I don't ___ eggs.",
+          "options": [
+            "like",
+            "likes",
+            "liking"
+          ],
+          "why": "After don't, we say like: I don't like eggs."
+        },
+        {
+          "text": "I ___ like cold tea. Yuck!",
+          "options": [
+            "don't",
+            "am",
+            "not"
+          ],
+          "why": "Yuck means I don't like it."
+        },
+        {
+          "text": "I like rice, but I ___ like spicy food.",
+          "options": [
+            "don't",
+            "not",
+            "am"
+          ],
+          "why": "We say I don't like: don't comes before like."
+        },
+        {
+          "text": "Do you like dosa? Yes, I ___ dosa.",
+          "options": [
+            "like",
+            "likes",
+            "liking"
+          ],
+          "why": "With I, we say like, not likes."
+        }
+      ]
+    },
+    "A0:U3-GRA-02": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "I like cats ___ dogs.",
+          "options": [
+            "and",
+            "is",
+            "the"
+          ],
+          "why": "And joins two things: cats and dogs."
+        },
+        {
+          "text": "Monkeys run and ___.",
+          "options": [
+            "jump",
+            "is jump",
+            "the jump"
+          ],
+          "why": "And joins run and jump."
+        },
+        {
+          "text": "I have got a dog ___ a cat.",
+          "options": [
+            "and",
+            "are",
+            "the"
+          ],
+          "why": "And joins a dog and a cat."
+        },
+        {
+          "text": "Elephants are big ___ grey.",
+          "options": [
+            "and",
+            "is",
+            "my"
+          ],
+          "why": "And joins two words: big and grey."
+        },
+        {
+          "text": "My favourite animals are lions ___ tigers.",
+          "options": [
+            "and",
+            "is",
+            "a"
+          ],
+          "why": "And joins lions and tigers."
+        }
+      ]
+    },
+    "A0:U3-FLU-01": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "Do you like cricket?",
+          "options": [
+            "Yes, I like cricket.",
+            "Yes, I am cricket.",
+            "Yes, cricket is me."
+          ],
+          "why": "A full answer says yes, and then I like cricket."
+        },
+        {
+          "text": "Do you like football?",
+          "options": [
+            "No, I don't like football.",
+            "No, I not like football.",
+            "No, I am not football."
+          ],
+          "why": "For no, we say I don't like."
+        },
+        {
+          "text": "Do you like chess?",
+          "options": [
+            "Yes, I like it a lot.",
+            "Yes, I very like chess.",
+            "Yes, I like chess very."
+          ],
+          "why": "We say I like it a lot, not I very like."
+        },
+        {
+          "text": "Do you like kabaddi?",
+          "options": [
+            "Yes, I love kabaddi!",
+            "Yes, I loves kabaddi!",
+            "Yes, kabaddi I am!"
+          ],
+          "why": "With I, we say love, not loves."
+        },
+        {
+          "text": "Do you like running?",
+          "options": [
+            "No, I don't. I like walking.",
+            "No, I doesn't.",
+            "No, I am not running."
+          ],
+          "why": "A full answer can be short: No, I don't. Then say what you like."
+        }
+      ]
+    },
+    "A0:U4-VOC-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "The clock is ___ the wall.",
+          "options": [
+            "on",
+            "under",
+            "in"
+          ],
+          "why": "A clock hangs on the wall."
+        },
+        {
+          "text": "The water is ___ the bottle. I can drink it.",
+          "options": [
+            "in",
+            "on",
+            "under"
+          ],
+          "why": "The water is inside the bottle: in the bottle."
+        },
+        {
+          "text": "My slippers are ___ the bed, on the floor.",
+          "options": [
+            "under",
+            "on",
+            "in"
+          ],
+          "why": "On the floor, below the bed: under the bed."
+        },
+        {
+          "text": "My table is ___ my bed. They are side by side.",
+          "options": [
+            "next to",
+            "under",
+            "in"
+          ],
+          "why": "Side by side means next to."
+        },
+        {
+          "text": "The door is ___ me. I can't see it.",
+          "options": [
+            "behind",
+            "on",
+            "in"
+          ],
+          "why": "I can't see it, so it is behind me."
+        }
+      ]
+    },
+    "A0:U4-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "A fish ___ swim.",
+          "options": [
+            "can",
+            "can't",
+            "cans"
+          ],
+          "why": "A fish can swim: it lives in water."
+        },
+        {
+          "text": "A cow ___ fly.",
+          "options": [
+            "can't",
+            "can",
+            "cans"
+          ],
+          "why": "A cow has no wings, so it can't fly."
+        },
+        {
+          "text": "My friend can ___ very fast.",
+          "options": [
+            "run",
+            "runs",
+            "running"
+          ],
+          "why": "After can, we say run, not runs."
+        },
+        {
+          "text": "Birds can fly, but dogs ___.",
+          "options": [
+            "can't",
+            "can",
+            "are"
+          ],
+          "why": "Dogs have no wings, so they can't fly."
+        },
+        {
+          "text": "My baby brother ___ walk. He is too small.",
+          "options": [
+            "can't",
+            "can",
+            "cans"
+          ],
+          "why": "He is too small, so he can't walk."
+        }
+      ]
+    },
+    "A0:U4-GRA-02": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "___ a pen on the table.",
+          "options": [
+            "There is",
+            "There are",
+            "It"
+          ],
+          "why": "One pen, so we say there is."
+        },
+        {
+          "text": "There ___ two windows in my class.",
+          "options": [
+            "are",
+            "is",
+            "am"
+          ],
+          "why": "Two windows, so we say there are."
+        },
+        {
+          "text": "Where is my bag? It ___ on the chair.",
+          "options": [
+            "is",
+            "are",
+            "am"
+          ],
+          "why": "One bag, so we say it is."
+        },
+        {
+          "text": "There ___ a map on the wall.",
+          "options": [
+            "is",
+            "are",
+            "am"
+          ],
+          "why": "One map, so we say there is."
+        },
+        {
+          "text": "There are twenty desks ___ my class.",
+          "options": [
+            "in",
+            "on",
+            "under"
+          ],
+          "why": "The desks are inside the room: in my class."
+        }
+      ]
+    },
+    "A0:U4-FLU-01": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "What can you do?",
+          "options": [
+            "I can sing.",
+            "I can a song.",
+            "I am sing."
+          ],
+          "why": "We say I can, and then what we do: I can sing."
+        },
+        {
+          "text": "Can you swim?",
+          "options": [
+            "Yes, I can.",
+            "Yes, I can't.",
+            "Yes, I am."
+          ],
+          "why": "With yes, we say I can. With no, we say I can't."
+        },
+        {
+          "text": "Can you ride a bike?",
+          "options": [
+            "No, I can't.",
+            "No, I can.",
+            "No, I don't can."
+          ],
+          "why": "With no, we say I can't."
+        },
+        {
+          "text": "What can your friend do?",
+          "options": [
+            "She can dance well.",
+            "She can dances.",
+            "She cans dance."
+          ],
+          "why": "After can, the word stays as it is: she can dance."
+        },
+        {
+          "text": "What can you make?",
+          "options": [
+            "I can make tea.",
+            "I can making tea.",
+            "I make can tea."
+          ],
+          "why": "We say I can make, not I can making."
+        }
+      ]
+    },
+    "A0:U5-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "Look! Dad ___ cooking.",
+          "options": [
+            "is",
+            "are",
+            "am"
+          ],
+          "why": "For one person, we say is: Dad is cooking."
+        },
+        {
+          "text": "My brothers ___ playing outside.",
+          "options": [
+            "are",
+            "is",
+            "am"
+          ],
+          "why": "For two or more people, we say are."
+        },
+        {
+          "text": "Shh! The baby is ___.",
+          "options": [
+            "sleeping",
+            "sleep",
+            "sleeps"
+          ],
+          "why": "For right now, we say is sleeping."
+        },
+        {
+          "text": "Mum is ___ the newspaper.",
+          "options": [
+            "reading",
+            "read",
+            "reads"
+          ],
+          "why": "For right now, we say is reading."
+        },
+        {
+          "text": "Listen! The dogs are ___.",
+          "options": [
+            "barking",
+            "bark",
+            "barked"
+          ],
+          "why": "For right now, we say are barking."
+        }
+      ]
+    },
+    "A0:U5-GRA-02": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "What are you doing now?",
+          "options": [
+            "I am reading a book.",
+            "I reading a book.",
+            "I am read a book."
+          ],
+          "why": "We say I am reading: am, and then the word with ing."
+        },
+        {
+          "text": "Are you eating?",
+          "options": [
+            "Yes, I am eating rice.",
+            "Yes, I eating rice.",
+            "Yes, I am eat rice."
+          ],
+          "why": "We say I am eating."
+        },
+        {
+          "text": "What is your sister doing?",
+          "options": [
+            "She is drawing a flower.",
+            "She drawing a flower.",
+            "She is draws a flower."
+          ],
+          "why": "We say she is drawing."
+        },
+        {
+          "text": "Are you sleeping?",
+          "options": [
+            "No, I am talking to you!",
+            "No, I am talk to you!",
+            "No, I talking to you!"
+          ],
+          "why": "We say I am talking."
+        },
+        {
+          "text": "What are your friends doing?",
+          "options": [
+            "They are playing cricket.",
+            "They is playing cricket.",
+            "They playing cricket."
+          ],
+          "why": "For they, we say are: they are playing."
+        }
+      ]
+    },
+    "A0:U5-FLU-01": {
+      "kind": "written",
+      "title": "Keep it going",
+      "ask": "Tap what keeps the talk going.",
+      "questions": [
+        {
+          "text": "Ella asks: How are you?",
+          "options": [
+            "I am fine. And you?",
+            "Fine.",
+            "Goodbye."
+          ],
+          "why": "And you? asks Ella back, so the talk goes on."
+        },
+        {
+          "text": "Ella asks: What do you do in the morning?",
+          "options": [
+            "I go to school. And you?",
+            "Nothing.",
+            "Bye."
+          ],
+          "why": "And you? asks Ella back, so the talk goes on."
+        },
+        {
+          "text": "Ella asks: Do you like school?",
+          "options": [
+            "Yes, I do. I like maths.",
+            "Yes.",
+            "Bye."
+          ],
+          "why": "Say a little more, and the talk goes on."
+        },
+        {
+          "text": "Ella says: I have got a cat. What do you say?",
+          "options": [
+            "Nice! What is its name?",
+            "Okay.",
+            "Goodbye."
+          ],
+          "why": "A question about her cat keeps the talk going."
+        },
+        {
+          "text": "Ella asks: What is your favourite colour?",
+          "options": [
+            "Blue. What is yours?",
+            "Blue.",
+            "I don't know."
+          ],
+          "why": "What is yours? asks Ella back, so she can answer."
+        }
+      ]
+    },
+    "A0:U5-FLU-02": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "You forget the word spoon. What can you say?",
+          "options": [
+            "It is small. We eat with it.",
+            "Sorry, goodbye.",
+            "I don't talk now."
+          ],
+          "why": "Say what it is like, and the talk goes on."
+        },
+        {
+          "text": "You don't know a word. What can you ask?",
+          "options": [
+            "How do you say it in English?",
+            "Where is it?",
+            "How old are you?"
+          ],
+          "why": "Ask how to say it, and Ella can help."
+        },
+        {
+          "text": "Ella talks very fast. What can you say?",
+          "options": [
+            "Please say it again, slowly.",
+            "Yes, I am.",
+            "Thank you, bye."
+          ],
+          "why": "Ask Ella to say it again, slowly, and she can help."
+        },
+        {
+          "text": "You want to say beach, but you forget it. What can you say?",
+          "options": [
+            "There is sand and water.",
+            "I am at home.",
+            "Goodbye, Ella."
+          ],
+          "why": "Say what is there, and Ella can find the word."
+        },
+        {
+          "text": "You know only a few words. What can you do?",
+          "options": [
+            "Use the words you know.",
+            "Say nothing at all.",
+            "Stop the talk."
+          ],
+          "why": "A few words are enough. Say them, and keep going."
+        }
+      ]
+    },
+    "A1:U1-VOC-01": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "My friend is very ___. He is taller than his dad.",
+          "options": [
+            "tall",
+            "short",
+            "small"
+          ],
+          "why": "Taller than his dad means he is tall."
+        },
+        {
+          "text": "Meena laughs a lot. She is always ___.",
+          "options": [
+            "happy",
+            "sad",
+            "angry"
+          ],
+          "why": "People who laugh a lot are happy."
+        },
+        {
+          "text": "He didn't sleep last night, so he is ___.",
+          "options": [
+            "tired",
+            "fresh",
+            "tall"
+          ],
+          "why": "When we don't sleep, we feel tired."
+        },
+        {
+          "text": "She does her sums very fast. She is ___.",
+          "options": [
+            "clever",
+            "slow",
+            "silly"
+          ],
+          "why": "Clever means quick to learn and think."
+        },
+        {
+          "text": "He is not afraid of the dark. He is ___.",
+          "options": [
+            "brave",
+            "afraid",
+            "scared"
+          ],
+          "why": "Brave means not afraid."
+        }
+      ]
+    },
+    "A1:U1-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "Look! A man ___ selling bananas.",
+          "options": [
+            "is",
+            "are",
+            "am"
+          ],
+          "why": "For one man, we say is: he is selling."
+        },
+        {
+          "text": "Two boys are ___ cricket on the road.",
+          "options": [
+            "playing",
+            "play",
+            "played"
+          ],
+          "why": "It is happening now, so we say are playing."
+        },
+        {
+          "text": "The bus ___ stopping now.",
+          "options": [
+            "is",
+            "are",
+            "be"
+          ],
+          "why": "One bus, so we say is: it is stopping."
+        },
+        {
+          "text": "Many people are ___ for the bus.",
+          "options": [
+            "waiting",
+            "wait",
+            "waits"
+          ],
+          "why": "It is happening now, so we say are waiting."
+        },
+        {
+          "text": "Look! A woman is ___ the road.",
+          "options": [
+            "crossing",
+            "cross",
+            "crosses"
+          ],
+          "why": "It is happening now, so we say is crossing."
+        }
+      ]
+    },
+    "A1:U1-FLU-01": {
+      "kind": "mode",
+      "mode": "picture"
+    },
+    "A1:U2-VOC-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "Holi was ___ week. Now the colours are gone.",
+          "options": [
+            "last",
+            "next",
+            "tomorrow"
+          ],
+          "why": "Last week is the week before this one."
+        },
+        {
+          "text": "I went to a wedding ___.",
+          "options": [
+            "yesterday",
+            "tomorrow",
+            "next week"
+          ],
+          "why": "Went is the past, so we say yesterday."
+        },
+        {
+          "text": "The kite festival was two days ___.",
+          "options": [
+            "ago",
+            "last",
+            "next"
+          ],
+          "why": "Two days ago means two days before today."
+        },
+        {
+          "text": "___ year, our school had a big Independence Day show.",
+          "options": [
+            "Last",
+            "Next",
+            "Ago"
+          ],
+          "why": "Last year is the year before this one."
+        },
+        {
+          "text": "A long time ___, my grandpa went to a big fair.",
+          "options": [
+            "ago",
+            "last",
+            "next"
+          ],
+          "why": "A long time ago means many years before now."
+        }
+      ]
+    },
+    "A1:U2-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "Last Sunday, I ___ cricket with my friends.",
+          "options": [
+            "played",
+            "play",
+            "playing"
+          ],
+          "why": "Last Sunday is in the past, so we say played."
+        },
+        {
+          "text": "Yesterday we ___ a film at home.",
+          "options": [
+            "watched",
+            "watch",
+            "watching"
+          ],
+          "why": "Yesterday is in the past, so we say watched."
+        },
+        {
+          "text": "Last Saturday, I ___ my room.",
+          "options": [
+            "cleaned",
+            "clean",
+            "cleaning"
+          ],
+          "why": "Last Saturday is in the past, so we say cleaned."
+        },
+        {
+          "text": "Last night, Mum ___ me with my homework.",
+          "options": [
+            "helped",
+            "help",
+            "helps"
+          ],
+          "why": "Last night is in the past, so we say helped."
+        },
+        {
+          "text": "Last weekend, we ___ to the park.",
+          "options": [
+            "walked",
+            "walk",
+            "walking"
+          ],
+          "why": "Last weekend is in the past, so we say walked."
+        }
+      ]
+    },
+    "A1:U2-GRA-02": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "Last year, we ___ to Goa by train.",
+          "options": [
+            "went",
+            "goed",
+            "go"
+          ],
+          "why": "Go becomes went in the past: we went."
+        },
+        {
+          "text": "On the trip, I ___ a big elephant.",
+          "options": [
+            "saw",
+            "seen",
+            "see"
+          ],
+          "why": "See becomes saw in the past: I saw."
+        },
+        {
+          "text": "That night, we ___ fish curry by the sea.",
+          "options": [
+            "ate",
+            "eated",
+            "eat"
+          ],
+          "why": "Eat becomes ate in the past: we ate."
+        },
+        {
+          "text": "We ___ a lot of fun on the trip.",
+          "options": [
+            "had",
+            "haved",
+            "has"
+          ],
+          "why": "Have becomes had in the past: we had fun."
+        },
+        {
+          "text": "Last Sunday, we ___ home late at night.",
+          "options": [
+            "came",
+            "comed",
+            "come"
+          ],
+          "why": "Come becomes came in the past: we came home."
+        }
+      ]
+    },
+    "A1:U2-FLU-01": {
+      "kind": "mode",
+      "mode": "story"
+    },
+    "A1:U3-VOC-01": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "I ___ this song. I sing it every day!",
+          "options": [
+            "love",
+            "hate",
+            "forget"
+          ],
+          "why": "I sing it every day, so I love it."
+        },
+        {
+          "text": "I ___ scary films. I never watch them.",
+          "options": [
+            "hate",
+            "love",
+            "enjoy"
+          ],
+          "why": "I never watch them, so I hate them."
+        },
+        {
+          "text": "I ___ the film is too long.",
+          "options": [
+            "think",
+            "love",
+            "prefer"
+          ],
+          "why": "I think tells what is in my head."
+        },
+        {
+          "text": "I ___ songs to films. Songs are short.",
+          "options": [
+            "prefer",
+            "think",
+            "feel"
+          ],
+          "why": "Prefer means I like one more than the other."
+        },
+        {
+          "text": "I ___ happy when I hear this song.",
+          "options": [
+            "feel",
+            "think",
+            "prefer"
+          ],
+          "why": "We say I feel happy: feel goes with how we are."
+        }
+      ]
+    },
+    "A1:U3-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "I like winter because ___.",
+          "options": [
+            "I can drink hot tea",
+            "it is too hot",
+            "I hate it"
+          ],
+          "why": "Hot tea is nice in the cold: that is why I like winter."
+        },
+        {
+          "text": "I don't like summer ___ it is too hot.",
+          "options": [
+            "because",
+            "but",
+            "or"
+          ],
+          "why": "It is too hot: because gives the reason."
+        },
+        {
+          "text": "I love the rainy season ___ I can play in the rain.",
+          "options": [
+            "because",
+            "but",
+            "or"
+          ],
+          "why": "Because tells why I love the rainy season."
+        },
+        {
+          "text": "Why do you like spring? ___ the flowers are pretty.",
+          "options": [
+            "Because",
+            "But",
+            "Or"
+          ],
+          "why": "We answer why with because."
+        },
+        {
+          "text": "My sister hates winter ___ her hands get cold.",
+          "options": [
+            "because",
+            "but",
+            "or"
+          ],
+          "why": "Because tells why she hates winter."
+        }
+      ]
+    },
+    "A1:U3-GRA-02": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "The city is big, but ___.",
+          "options": [
+            "it is very noisy",
+            "it is very big",
+            "it is a city"
+          ],
+          "why": "After but comes something different: big, but noisy."
+        },
+        {
+          "text": "I like the village, ___ not the city.",
+          "options": [
+            "but",
+            "because",
+            "or"
+          ],
+          "why": "But shows what is different: the village, but not the city."
+        },
+        {
+          "text": "My village is small, ___ it is very green.",
+          "options": [
+            "but",
+            "because",
+            "or"
+          ],
+          "why": "But joins two different ideas: small, but green."
+        },
+        {
+          "text": "City buses are cheap, ___ they are always full.",
+          "options": [
+            "but",
+            "because",
+            "or"
+          ],
+          "why": "But joins a good thing and a bad thing: cheap, but full."
+        },
+        {
+          "text": "I live in the city now, ___ I miss my village.",
+          "options": [
+            "but",
+            "because",
+            "or"
+          ],
+          "why": "But joins two different things: I live here, but I miss my village."
+        }
+      ]
+    },
+    "A1:U3-FLU-01": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "What is your favourite food, and why?",
+          "options": [
+            "Biryani, because it is spicy.",
+            "Biryani.",
+            "Because biryani."
+          ],
+          "why": "Say what you like, then give a reason with because."
+        },
+        {
+          "text": "Do you like dosa? Why?",
+          "options": [
+            "Yes, because it is crispy.",
+            "Yes, but it is crispy.",
+            "Yes, dosa."
+          ],
+          "why": "Because gives the reason you like it."
+        },
+        {
+          "text": "Do you like bitter gourd? Why?",
+          "options": [
+            "No, I don't. It is too bitter.",
+            "No, I don't because.",
+            "No, I like it."
+          ],
+          "why": "Say no, and then give your reason."
+        },
+        {
+          "text": "What do you think of street food?",
+          "options": [
+            "I love it. It is so tasty!",
+            "I think street food.",
+            "Love I it tasty."
+          ],
+          "why": "Give your opinion, and then a reason for it."
+        },
+        {
+          "text": "Which is better, rice or roti? Why?",
+          "options": [
+            "Roti, because it is soft.",
+            "Roti, but rice.",
+            "Because roti."
+          ],
+          "why": "Pick one, and then say why with because."
+        }
+      ]
+    },
+    "A1:U4-VOC-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "I ___ brush my teeth in the morning. Every day!",
+          "options": [
+            "always",
+            "never",
+            "sometimes"
+          ],
+          "why": "Every day means always."
+        },
+        {
+          "text": "I ___ eat meat. I am vegetarian.",
+          "options": [
+            "never",
+            "always",
+            "often"
+          ],
+          "why": "A vegetarian never eats meat."
+        },
+        {
+          "text": "I ___ walk to school, but on rainy days I take the bus.",
+          "options": [
+            "usually",
+            "never",
+            "always"
+          ],
+          "why": "Usually means on most days, but not on all of them."
+        },
+        {
+          "text": "I play cricket ___. Only on some Sundays.",
+          "options": [
+            "sometimes",
+            "always",
+            "every day"
+          ],
+          "why": "Sometimes means now and then, not often."
+        },
+        {
+          "text": "I ___ read before bed, but not every night.",
+          "options": [
+            "often",
+            "never",
+            "always"
+          ],
+          "why": "Often means many times, but not every time."
+        }
+      ]
+    },
+    "A1:U4-VOC-02": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "Today is Monday. ___ is Tuesday.",
+          "options": [
+            "Tomorrow",
+            "Yesterday",
+            "Last week"
+          ],
+          "why": "Tomorrow is the day after today."
+        },
+        {
+          "text": "My exam is ___ week, not this week.",
+          "options": [
+            "next",
+            "last",
+            "ago"
+          ],
+          "why": "Next week is the week after this one."
+        },
+        {
+          "text": "The holidays start ___. Only two days to go!",
+          "options": [
+            "soon",
+            "ago",
+            "yesterday"
+          ],
+          "why": "Soon means in a short time from now."
+        },
+        {
+          "text": "I want to be a doctor ___ day.",
+          "options": [
+            "one",
+            "last",
+            "ago"
+          ],
+          "why": "One day means some time in the future."
+        },
+        {
+          "text": "I will see you ___ morning.",
+          "options": [
+            "tomorrow",
+            "yesterday",
+            "ago"
+          ],
+          "why": "Will is for later, so we say tomorrow morning."
+        }
+      ]
+    },
+    "A1:U4-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "This weekend, I am going ___ visit my aunt.",
+          "options": [
+            "to",
+            "for",
+            "at"
+          ],
+          "why": "We say going to, and then what we will do: going to visit."
+        },
+        {
+          "text": "We are ___ to play cricket on Sunday.",
+          "options": [
+            "going",
+            "go",
+            "went"
+          ],
+          "why": "For a plan, we say are going to."
+        },
+        {
+          "text": "My brother ___ going to cook dinner on Saturday.",
+          "options": [
+            "is",
+            "are",
+            "am"
+          ],
+          "why": "For one person, we say is going to."
+        },
+        {
+          "text": "I'm going to ___ a new film tonight.",
+          "options": [
+            "watch",
+            "watching",
+            "watched"
+          ],
+          "why": "After going to, we say watch, not watching."
+        },
+        {
+          "text": "Are you ___ to come with us?",
+          "options": [
+            "going",
+            "go",
+            "gone"
+          ],
+          "why": "We ask about a plan with are you going to."
+        }
+      ]
+    },
+    "A1:U4-FLU-01": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "What are you going to do on Sunday?",
+          "options": [
+            "I'm going to visit my grandma.",
+            "I going visit grandma.",
+            "I visited my grandma."
+          ],
+          "why": "For a plan, we say I'm going to."
+        },
+        {
+          "text": "Why are you going to save money?",
+          "options": [
+            "Because I want a new bike.",
+            "But I want a new bike.",
+            "I'm going to save."
+          ],
+          "why": "Because gives the reason for your plan."
+        },
+        {
+          "text": "What is your goal for this year?",
+          "options": [
+            "I'm going to learn to swim.",
+            "I learned to swim last year.",
+            "I'm swim this year."
+          ],
+          "why": "A goal is a plan, so we say I'm going to."
+        },
+        {
+          "text": "Why are you going to learn English?",
+          "options": [
+            "Because I want a good job.",
+            "Yes, I am going.",
+            "No, because English."
+          ],
+          "why": "Because gives the reason: I want a good job."
+        },
+        {
+          "text": "What are you going to do after school today?",
+          "options": [
+            "I'm going to play cricket.",
+            "I'm going play cricket.",
+            "I played cricket."
+          ],
+          "why": "We say going to, and then play."
+        }
+      ]
+    },
+    "A1:U5-VOC-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "___, wash the rice. Then cook it.",
+          "options": [
+            "First",
+            "In the end",
+            "After that"
+          ],
+          "why": "First tells what we do before everything else."
+        },
+        {
+          "text": "Put the rice in water. ___, cook it for 15 minutes.",
+          "options": [
+            "Then",
+            "First",
+            "Before"
+          ],
+          "why": "Then tells what comes next."
+        },
+        {
+          "text": "Cook the rice. After ___, add some salt.",
+          "options": [
+            "that",
+            "first",
+            "then"
+          ],
+          "why": "After that means next."
+        },
+        {
+          "text": "We cooked for an hour. ___, the biryani was ready!",
+          "options": [
+            "In the end",
+            "First",
+            "Before"
+          ],
+          "why": "In the end tells what happened last, after everything else."
+        },
+        {
+          "text": "First cut the onions, ___ fry them in oil.",
+          "options": [
+            "then",
+            "first",
+            "before"
+          ],
+          "why": "Then tells the next thing to do."
+        }
+      ]
+    },
+    "A1:U5-GRA-01": {
+      "kind": "mode",
+      "mode": "story"
+    },
+    "A1:U5-FLU-01": {
+      "kind": "written",
+      "title": "Keep it going",
+      "ask": "Tap what keeps the talk going.",
+      "questions": [
+        {
+          "text": "Ella says: I love drawing. What do you say?",
+          "options": [
+            "Really? What do you draw?",
+            "Okay.",
+            "Bye, Ella."
+          ],
+          "why": "A question about her drawing keeps the talk going."
+        },
+        {
+          "text": "Ella asks: What do you do after school?",
+          "options": [
+            "I play cricket. Do you play?",
+            "Nothing.",
+            "I don't know."
+          ],
+          "why": "Answer, then ask her back, and the talk goes on."
+        },
+        {
+          "text": "Ella says: I go running every morning. What do you say?",
+          "options": [
+            "Wow! Where do you run?",
+            "Fine.",
+            "Goodbye."
+          ],
+          "why": "Asking where she runs keeps the talk going."
+        },
+        {
+          "text": "Ella asks: Do you like music?",
+          "options": [
+            "Yes! I love old songs. And you?",
+            "Yes.",
+            "No."
+          ],
+          "why": "Say a little more, then ask And you? to keep it going."
+        },
+        {
+          "text": "Ella asks: What is your hobby?",
+          "options": [
+            "I like cooking. What about you?",
+            "Cooking.",
+            "I have no time. Bye."
+          ],
+          "why": "Answer, then ask What about you? so she can answer too."
+        }
+      ]
+    },
+    "A1:U5-FLU-02": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "You forget the word pilot. What can you say?",
+          "options": [
+            "A person who flies planes.",
+            "I don't know. Bye.",
+            "I am a plane."
+          ],
+          "why": "Say what the person does, and keep going."
+        },
+        {
+          "text": "You want to say nurse but forget it. What can you say?",
+          "options": [
+            "A person who helps sick people.",
+            "Sorry, goodbye.",
+            "I don't want a job."
+          ],
+          "why": "Say what the person does, and Ella can find the word."
+        },
+        {
+          "text": "You are not sure of a word. What can you do?",
+          "options": [
+            "Try the word and go on.",
+            "Stop talking.",
+            "Say sorry and leave."
+          ],
+          "why": "Try it. A small mistake is fine, so keep going."
+        },
+        {
+          "text": "Ella asks something. You need time to think. What can you say?",
+          "options": [
+            "Let me think.",
+            "Goodbye.",
+            "I am thinking you."
+          ],
+          "why": "Let me think gives you time to find your words."
+        },
+        {
+          "text": "You make a small mistake. What can you do?",
+          "options": [
+            "Say it again the right way.",
+            "Stop the talk.",
+            "Say sorry and go."
+          ],
+          "why": "Mistakes are fine. Fix it and keep going."
+        }
+      ]
+    },
+    "A2:U1-VOC-01": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "The water was so ___ that I could see the fish.",
+          "options": [
+            "clear",
+            "crowded",
+            "noisy"
+          ],
+          "why": "Clear water is water you can see through."
+        },
+        {
+          "text": "No cars and no horns. The hills were so ___.",
+          "options": [
+            "peaceful",
+            "noisy",
+            "crowded"
+          ],
+          "why": "Peaceful means calm and quiet."
+        },
+        {
+          "text": "The mountain was ___. Its top was in the clouds.",
+          "options": [
+            "huge",
+            "tiny",
+            "flat"
+          ],
+          "why": "Huge means very, very big."
+        },
+        {
+          "text": "The sunset was ___, with pink and gold in the sky.",
+          "options": [
+            "colourful",
+            "dark",
+            "grey"
+          ],
+          "why": "Colourful means full of colours."
+        },
+        {
+          "text": "After the rain, the air was cool and ___.",
+          "options": [
+            "fresh",
+            "dusty",
+            "loud"
+          ],
+          "why": "Fresh air is clean and cool."
+        }
+      ]
+    },
+    "A2:U1-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "I ___ a lot of new things this year.",
+          "options": [
+            "have learned",
+            "have learn",
+            "am learned"
+          ],
+          "why": "It is have, and then learned: I have learned."
+        },
+        {
+          "text": "My sister ___ a new job this year.",
+          "options": [
+            "has started",
+            "have started",
+            "is started"
+          ],
+          "why": "For he, she or one person, it is has: she has started."
+        },
+        {
+          "text": "We have lived in this house ___ three years.",
+          "options": [
+            "for",
+            "since",
+            "from"
+          ],
+          "why": "For goes with how long: for three years."
+        },
+        {
+          "text": "I have known my best friend ___ 2019.",
+          "options": [
+            "since",
+            "for",
+            "from"
+          ],
+          "why": "Since goes with when it began: since 2019."
+        },
+        {
+          "text": "I have ___ been on a plane. One day, I hope!",
+          "options": [
+            "never",
+            "ever",
+            "yet"
+          ],
+          "why": "Never means not even once, up to now."
+        }
+      ]
+    },
+    "A2:U1-FLU-01": {
+      "kind": "mode",
+      "mode": "minute"
+    },
+    "A2:U2-VOC-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "___ we packed our food, and then we got on the bus.",
+          "options": [
+            "First",
+            "Finally",
+            "But"
+          ],
+          "why": "First tells what happened before the rest."
+        },
+        {
+          "text": "We got on the bus. ___ that, it broke down on the way.",
+          "options": [
+            "After",
+            "First",
+            "Although"
+          ],
+          "why": "After that tells what happened next."
+        },
+        {
+          "text": "We wanted to play by the lake, ___ it started to rain.",
+          "options": [
+            "but",
+            "because",
+            "first"
+          ],
+          "why": "But shows a turn: we wanted one thing, and something else happened."
+        },
+        {
+          "text": "___ it rained all day, we had a lot of fun.",
+          "options": [
+            "Although",
+            "Then",
+            "First"
+          ],
+          "why": "Although joins two things that do not go together: rain, and still fun."
+        },
+        {
+          "text": "We waited and waited. ___, at nine o'clock, we reached home.",
+          "options": [
+            "Finally",
+            "First",
+            "Although"
+          ],
+          "why": "Finally tells what happened at the end, after a long wait."
+        }
+      ]
+    },
+    "A2:U2-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "While I ___ dinner, the lights went out.",
+          "options": [
+            "was cooking",
+            "cook",
+            "am cooking"
+          ],
+          "why": "The cooking was going on when the lights went out."
+        },
+        {
+          "text": "We ___ the match on TV when the power went out.",
+          "options": [
+            "were watching",
+            "was watching",
+            "are watching"
+          ],
+          "why": "For we, it is were: we were watching."
+        },
+        {
+          "text": "I was doing my homework when the fan ___.",
+          "options": [
+            "stopped",
+            "was stopping",
+            "stops"
+          ],
+          "why": "The fan stopped in one moment, so it is stopped."
+        },
+        {
+          "text": "What ___ you doing when the lights went out?",
+          "options": [
+            "were",
+            "did",
+            "are"
+          ],
+          "why": "To ask what was going on then: What were you doing?"
+        },
+        {
+          "text": "My mother was reading and my father ___ when the power came back.",
+          "options": [
+            "was sleeping",
+            "is sleeping",
+            "sleeps"
+          ],
+          "why": "Both were going on at that time: was reading, was sleeping."
+        }
+      ]
+    },
+    "A2:U2-GRA-02": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "When I was a child, I ___ play in the rain.",
+          "options": [
+            "used to",
+            "use to",
+            "am used to"
+          ],
+          "why": "Used to tells about a habit in the past."
+        },
+        {
+          "text": "We used to ___ cricket every evening.",
+          "options": [
+            "play",
+            "played",
+            "playing"
+          ],
+          "why": "After used to, the verb stays simple: play."
+        },
+        {
+          "text": "I used to live in a village. Now I ___ in a city.",
+          "options": [
+            "live",
+            "lived",
+            "used to live"
+          ],
+          "why": "Used to is for before. For now, we say live."
+        },
+        {
+          "text": "___ you use to walk to school?",
+          "options": [
+            "Did",
+            "Do",
+            "Were"
+          ],
+          "why": "The question starts with Did: Did you use to walk?"
+        },
+        {
+          "text": "Last Sunday, I ___ my grandmother.",
+          "options": [
+            "visited",
+            "used to visit",
+            "use to visit"
+          ],
+          "why": "It happened one time, so it is visited. Used to is for habits."
+        }
+      ]
+    },
+    "A2:U2-FLU-01": {
+      "kind": "mode",
+      "mode": "story"
+    },
+    "A2:U3-VOC-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "___ my opinion, children should use phones less.",
+          "options": [
+            "In",
+            "On",
+            "By"
+          ],
+          "why": "We say in my opinion, with in."
+        },
+        {
+          "text": "It seems ___ me that phones help children learn.",
+          "options": [
+            "to",
+            "for",
+            "with"
+          ],
+          "why": "We say it seems to me, with to."
+        },
+        {
+          "text": "I ___ that ten is too young for a phone.",
+          "options": [
+            "believe",
+            "belief",
+            "am believe"
+          ],
+          "why": "Believe is the verb: I believe that ten is too young."
+        },
+        {
+          "text": "___ phones are useful for homework.",
+          "options": [
+            "I think",
+            "I thinking",
+            "My think"
+          ],
+          "why": "To give an opinion, we can start with I think."
+        },
+        {
+          "text": "I ___ think a five-year-old needs a phone.",
+          "options": [
+            "don't",
+            "am not",
+            "no"
+          ],
+          "why": "To say no to an idea, we say I don't think."
+        }
+      ]
+    },
+    "A2:U3-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "If I study hard, I ___ the exam.",
+          "options": [
+            "will pass",
+            "passed",
+            "am passing"
+          ],
+          "why": "What comes of it is in the future, so it is will pass."
+        },
+        {
+          "text": "If it ___ tomorrow, we will study at home.",
+          "options": [
+            "rains",
+            "will rain",
+            "rained"
+          ],
+          "why": "After if, we do not say will: if it rains."
+        },
+        {
+          "text": "If we ___ hurry, we will be late for the exam.",
+          "options": [
+            "don't",
+            "won't",
+            "didn't"
+          ],
+          "why": "After if, it is don't, not won't."
+        },
+        {
+          "text": "I ___ you if I finish my revision early.",
+          "options": [
+            "will call",
+            "called",
+            "calling"
+          ],
+          "why": "The if part can come second too: I will call you if I finish."
+        },
+        {
+          "text": "If she doesn't sleep well, she ___ tired in the exam.",
+          "options": [
+            "will be",
+            "was",
+            "being"
+          ],
+          "why": "What comes of it is in the future, so it is will be."
+        }
+      ]
+    },
+    "A2:U3-GRA-02": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "You ___ ask questions in class. It really helps.",
+          "options": [
+            "should",
+            "shouldn't",
+            "can't"
+          ],
+          "why": "Should is for good advice."
+        },
+        {
+          "text": "You ___ skip breakfast. You will be hungry in class.",
+          "options": [
+            "shouldn't",
+            "should",
+            "must"
+          ],
+          "why": "Shouldn't is advice not to do something."
+        },
+        {
+          "text": "Take an umbrella. It ___ rain later.",
+          "options": [
+            "might",
+            "must",
+            "can't"
+          ],
+          "why": "Might means maybe: it is not sure."
+        },
+        {
+          "text": "You should ___ to your teacher about it.",
+          "options": [
+            "talk",
+            "to talk",
+            "talking"
+          ],
+          "why": "After should, the verb stays simple: should talk."
+        },
+        {
+          "text": "If the homework is hard, you ___ ask a friend. Friends like to help.",
+          "options": [
+            "could",
+            "must not",
+            "shouldn't"
+          ],
+          "why": "Could shows something that is possible."
+        }
+      ]
+    },
+    "A2:U3-FLU-01": {
+      "kind": "mode",
+      "mode": "minute"
+    },
+    "A2:U4-VOC-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "Online classes save time. ___, they save money.",
+          "options": [
+            "In addition",
+            "On the other hand",
+            "Because"
+          ],
+          "why": "In addition adds one more point of the same kind."
+        },
+        {
+          "text": "My internet stopped working. ___, I missed the whole class.",
+          "options": [
+            "As a result",
+            "For example",
+            "On the other hand"
+          ],
+          "why": "As a result tells what happened because of it."
+        },
+        {
+          "text": "Offline classes are fun. ___, the journey takes two hours.",
+          "options": [
+            "On the other hand",
+            "As a result",
+            "In addition"
+          ],
+          "why": "On the other hand brings in the other side."
+        },
+        {
+          "text": "You can learn in many ways online. ___, you can watch videos.",
+          "options": [
+            "For example",
+            "As a result",
+            "On the other hand"
+          ],
+          "why": "For example gives one case of what you just said."
+        },
+        {
+          "text": "In a classroom, you can ask questions. ___, you can meet friends.",
+          "options": [
+            "In addition",
+            "As a result",
+            "For example"
+          ],
+          "why": "In addition adds one more good point."
+        }
+      ]
+    },
+    "A2:U4-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "My grandmother is the person ___ taught me to cook.",
+          "options": [
+            "who",
+            "where",
+            "which"
+          ],
+          "why": "Who is for a person."
+        },
+        {
+          "text": "This is the village ___ I was born.",
+          "options": [
+            "where",
+            "who",
+            "which"
+          ],
+          "why": "Where is for a place."
+        },
+        {
+          "text": "I love the songs ___ my mother sings.",
+          "options": [
+            "that",
+            "who",
+            "where"
+          ],
+          "why": "For a thing, we say that or which."
+        },
+        {
+          "text": "I love my village ___ it is quiet and green.",
+          "options": [
+            "because",
+            "so",
+            "if"
+          ],
+          "why": "Because gives the reason: I love it because it is quiet."
+        },
+        {
+          "text": "The park ___ we play cricket is near my house.",
+          "options": [
+            "where",
+            "who",
+            "what"
+          ],
+          "why": "Where is for a place: the park where we play."
+        }
+      ]
+    },
+    "A2:U4-FLU-01": {
+      "kind": "mode",
+      "mode": "minute"
+    },
+    "A2:U4-FLU-02": {
+      "kind": "mode",
+      "mode": "minute"
+    },
+    "A2:U5-GRA-01": {
+      "kind": "mode",
+      "mode": "story"
+    },
+    "A2:U5-GRA-02": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "Excuse me, could you tell me where ___?",
+          "options": [
+            "the station is",
+            "is the station",
+            "the station does"
+          ],
+          "why": "After could you tell me, the words go as usual: where the station is."
+        },
+        {
+          "text": "___ you tell me the way to the market, please?",
+          "options": [
+            "Could",
+            "Do",
+            "Are"
+          ],
+          "why": "Could you tell me…? is a polite way to ask for help."
+        },
+        {
+          "text": "Do you know when ___?",
+          "options": [
+            "the bus leaves",
+            "does the bus leave",
+            "the bus leave"
+          ],
+          "why": "After do you know, there is no does: when the bus leaves."
+        },
+        {
+          "text": "Do you know ___ this road goes to the market?",
+          "options": [
+            "if",
+            "is",
+            "does"
+          ],
+          "why": "For a yes or no question, we ask: Do you know if…?"
+        },
+        {
+          "text": "Could you tell me how much ___?",
+          "options": [
+            "this ticket costs",
+            "does this ticket cost",
+            "costs this ticket"
+          ],
+          "why": "The words go as in a normal sentence: this ticket costs."
+        }
+      ]
+    },
+    "B1:U1-VOC-01": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "The story was so ___ that I could not look away for a second.",
+          "options": [
+            "gripping",
+            "dull",
+            "predictable"
+          ],
+          "why": "Gripping means it holds your attention all the way."
+        },
+        {
+          "text": "It was so ___ that I guessed the ending in ten minutes.",
+          "options": [
+            "predictable",
+            "gripping",
+            "original"
+          ],
+          "why": "Predictable means you can guess what will happen."
+        },
+        {
+          "text": "The comedy was ___. The whole hall was laughing.",
+          "options": [
+            "hilarious",
+            "moving",
+            "tense"
+          ],
+          "why": "Hilarious means very, very funny."
+        },
+        {
+          "text": "The shots of the Himalayas were ___. I had never seen such beauty.",
+          "options": [
+            "breathtaking",
+            "ordinary",
+            "blurry"
+          ],
+          "why": "Breathtaking means so beautiful that it surprises you."
+        },
+        {
+          "text": "The acting was so ___ that I believed every word.",
+          "options": [
+            "convincing",
+            "boring",
+            "careless"
+          ],
+          "why": "Convincing acting makes you believe it is real."
+        }
+      ]
+    },
+    "B1:U1-VOC-02": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "After weeks of thinking, I finally ___ a decision.",
+          "options": [
+            "made",
+            "did",
+            "put"
+          ],
+          "why": "We make a decision: I made a decision."
+        },
+        {
+          "text": "Leaving my job was scary, but I was ready to ___ a risk.",
+          "options": [
+            "take",
+            "make",
+            "do"
+          ],
+          "why": "We take a risk."
+        },
+        {
+          "text": "Before you sign the form, ___ attention to every line.",
+          "options": [
+            "pay",
+            "make",
+            "do"
+          ],
+          "why": "We pay attention to something."
+        },
+        {
+          "text": "My uncle ___ me some good advice: follow what you love.",
+          "options": [
+            "gave",
+            "made",
+            "did"
+          ],
+          "why": "We give advice: he gave me advice."
+        },
+        {
+          "text": "I ___ my mind twice before I chose my college.",
+          "options": [
+            "changed",
+            "moved",
+            "turned"
+          ],
+          "why": "I changed my mind: I decided something new."
+        }
+      ]
+    },
+    "B1:U1-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "If I ___ the mayor, I would fix the roads first.",
+          "options": [
+            "were",
+            "am",
+            "will be"
+          ],
+          "why": "For something not real, we say if I were: if I were the mayor."
+        },
+        {
+          "text": "I would plant more trees if I ___ the money.",
+          "options": [
+            "had",
+            "have",
+            "will have"
+          ],
+          "why": "With would in the other part, it is had: if I had the money."
+        },
+        {
+          "text": "What ___ you change if you ran the town?",
+          "options": [
+            "would",
+            "will",
+            "do"
+          ],
+          "why": "You are not in charge of the town, so we say would: what would you change?"
+        },
+        {
+          "text": "If the streets ___ cleaner, more tourists would come.",
+          "options": [
+            "were",
+            "are",
+            "will be"
+          ],
+          "why": "With would in the other part, we say if they were."
+        },
+        {
+          "text": "If our town had more buses, fewer people ___ drive.",
+          "options": [
+            "would",
+            "will",
+            "are"
+          ],
+          "why": "Had in the if part goes with would: fewer people would drive."
+        }
+      ]
+    },
+    "B1:U1-FLU-01": {
+      "kind": "mode",
+      "mode": "minute"
+    },
+    "B1:U2-VOC-01": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "You think AI helps, but you are not sure. What do you say?",
+          "options": [
+            "AI might help some students.",
+            "AI always helps every student.",
+            "AI never helps anyone."
+          ],
+          "why": "Might shows you think so, but you are not sure."
+        },
+        {
+          "text": "Only one study says an AI app helps. What do you say?",
+          "options": [
+            "There is some evidence it helps.",
+            "It is a fact that it helps.",
+            "Everyone knows it helps."
+          ],
+          "why": "One study is not proof, so we say there is some evidence."
+        },
+        {
+          "text": "You want to share an idea without pushing it. What fits?",
+          "options": [
+            "It could be argued AI saves time.",
+            "AI saves time, full stop.",
+            "Only a fool says AI wastes time."
+          ],
+          "why": "It could be argued brings in an idea gently."
+        },
+        {
+          "text": "You partly agree that AI will replace teachers. What do you say?",
+          "options": [
+            "To some extent, that may be true.",
+            "That is completely true.",
+            "That is completely wrong."
+          ],
+          "why": "To some extent means partly, not fully."
+        },
+        {
+          "text": "Students often use AI, but not always. How do you say it?",
+          "options": [
+            "Students tend to use AI.",
+            "Students always use AI.",
+            "Students never use AI."
+          ],
+          "why": "Tend to means it often happens, but not always."
+        }
+      ]
+    },
+    "B1:U2-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "If I had studied harder, I ___ the exam.",
+          "options": [
+            "would have passed",
+            "will pass",
+            "have passed"
+          ],
+          "why": "For a past that did not happen, we say would have: I would have passed."
+        },
+        {
+          "text": "If I ___ about the scholarship, I would have applied.",
+          "options": [
+            "had known",
+            "know",
+            "have known"
+          ],
+          "why": "The if part takes had: if I had known."
+        },
+        {
+          "text": "If we had left earlier, we ___ the train.",
+          "options": [
+            "wouldn't have missed",
+            "won't miss",
+            "don't miss"
+          ],
+          "why": "The other part takes would have: we wouldn't have missed it."
+        },
+        {
+          "text": "She would have got the job if she ___ to the interview.",
+          "options": [
+            "had gone",
+            "goes",
+            "will go"
+          ],
+          "why": "The if part takes had: if she had gone."
+        },
+        {
+          "text": "What would you have done if you ___ failed?",
+          "options": [
+            "had",
+            "have",
+            "will"
+          ],
+          "why": "With would have in the other part, it is if you had failed."
+        }
+      ]
+    },
+    "B1:U2-GRA-02": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "My uncle told me ___ hard for the exam.",
+          "options": [
+            "to study",
+            "study",
+            "studying"
+          ],
+          "why": "After told me, we use to: he told me to study."
+        },
+        {
+          "text": "She told me ___ worry about the marks.",
+          "options": [
+            "not to",
+            "don't",
+            "no"
+          ],
+          "why": "To report don't, we say not to: she told me not to worry."
+        },
+        {
+          "text": "My teacher asked me ___ I was okay.",
+          "options": [
+            "if",
+            "that",
+            "what"
+          ],
+          "why": "A yes or no question is reported with if: she asked if I was okay."
+        },
+        {
+          "text": "He asked me where I ___ to study.",
+          "options": [
+            "wanted",
+            "did I want",
+            "do I want"
+          ],
+          "why": "In a reported question, we say where I wanted, not did I want."
+        },
+        {
+          "text": "My mother ___ me to trust myself.",
+          "options": [
+            "told",
+            "said",
+            "spoke"
+          ],
+          "why": "We tell someone to do something: she told me to trust myself."
+        }
+      ]
+    },
+    "B1:U2-FLU-01": {
+      "kind": "mode",
+      "mode": "minute"
+    },
+    "B1:U3-VOC-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "___, let me tell you about my first day at school.",
+          "options": [
+            "Right",
+            "Because",
+            "Unless"
+          ],
+          "why": "We say right to start, or to move on, when we speak."
+        },
+        {
+          "text": "We missed the bus. ___, we walked all the way to school.",
+          "options": [
+            "So",
+            "Unless",
+            "Although"
+          ],
+          "why": "So tells what happened next because of it."
+        },
+        {
+          "text": "___, back to my story: the headmaster walked in!",
+          "options": [
+            "Anyway",
+            "Despite",
+            "Instead of"
+          ],
+          "why": "Anyway takes you back to your main story."
+        },
+        {
+          "text": "Oh, ___ the way, that teacher still lives near us.",
+          "options": [
+            "by",
+            "on",
+            "in"
+          ],
+          "why": "By the way brings in something extra."
+        },
+        {
+          "text": "___ I was saying, the bus broke down on the way.",
+          "options": [
+            "As",
+            "What",
+            "Who"
+          ],
+          "why": "As I was saying takes you back to what you were talking about."
+        }
+      ]
+    },
+    "B1:U3-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "Mysore silk ___ in Karnataka.",
+          "options": [
+            "is made",
+            "makes",
+            "is making"
+          ],
+          "why": "The silk does not make anything; it is made."
+        },
+        {
+          "text": "The tea leaves ___ by hand early in the morning.",
+          "options": [
+            "are picked",
+            "pick",
+            "are picking"
+          ],
+          "why": "People pick the leaves, so the leaves are picked."
+        },
+        {
+          "text": "The farmers ___ the rice in October.",
+          "options": [
+            "harvest",
+            "are harvested",
+            "is harvested"
+          ],
+          "why": "The farmers do the work, so it is active: they harvest."
+        },
+        {
+          "text": "These mats ___ from coconut leaves.",
+          "options": [
+            "are woven",
+            "weave",
+            "are weaving"
+          ],
+          "why": "The mats do not weave anything; they are woven."
+        },
+        {
+          "text": "My grandmother ___ these baskets herself.",
+          "options": [
+            "made",
+            "was made",
+            "is made"
+          ],
+          "why": "She did the work, so it is active: she made them."
+        }
+      ]
+    },
+    "B1:U3-FLU-01": {
+      "kind": "mode",
+      "mode": "minute"
+    },
+    "B1:U4-VOC-01": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "Do you have any ___ for that, like a study or numbers?",
+          "options": [
+            "evidence",
+            "claim",
+            "opinion"
+          ],
+          "why": "Evidence is facts, like a study or numbers, that show something is true."
+        },
+        {
+          "text": "Many teachers ___ that exams cause too much stress.",
+          "options": [
+            "argue",
+            "evidence",
+            "against"
+          ],
+          "why": "To argue is to give reasons for what you believe."
+        },
+        {
+          "text": "You say exams are useless. Let me ___ that: they teach discipline.",
+          "options": [
+            "counter",
+            "support",
+            "agree"
+          ],
+          "why": "To counter a point is to answer it with the other side."
+        },
+        {
+          "text": "I say exams cause stress. These numbers ___ it: 7 in 10 feel stressed.",
+          "options": [
+            "support",
+            "counter",
+            "claim"
+          ],
+          "why": "Numbers that support a point help show it is true."
+        },
+        {
+          "text": "Without proof, it is only a ___, not a fact.",
+          "options": [
+            "claim",
+            "evidence",
+            "support"
+          ],
+          "why": "A claim is said to be true, but it is not shown yet."
+        }
+      ]
+    },
+    "B1:U4-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "I have two reasons. ___, students need rest.",
+          "options": [
+            "Firstly",
+            "Finally",
+            "However"
+          ],
+          "why": "Firstly brings in the first of your points."
+        },
+        {
+          "text": "Holidays help students rest. ___, families get time together.",
+          "options": [
+            "Moreover",
+            "However",
+            "Instead"
+          ],
+          "why": "Moreover adds one more point on the same side."
+        },
+        {
+          "text": "Students are worn out. ___, they need a longer break.",
+          "options": [
+            "Therefore",
+            "However",
+            "Although"
+          ],
+          "why": "Therefore brings in what follows from what you just said."
+        },
+        {
+          "text": "More holidays sound good. ___, the syllabus may not get finished.",
+          "options": [
+            "However",
+            "Therefore",
+            "Moreover"
+          ],
+          "why": "However brings in the other side."
+        },
+        {
+          "text": "To ___ up, more holidays would help everyone.",
+          "options": [
+            "sum",
+            "add",
+            "start"
+          ],
+          "why": "To sum up brings your points together at the end."
+        }
+      ]
+    },
+    "B1:U4-FLU-01": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "Your friend says only cricket matters. How do you politely disagree?",
+          "options": [
+            "I see why, but I'm not so sure.",
+            "That's a really silly idea.",
+            "You're right, as always."
+          ],
+          "why": "Saying I see why shows you listened. Then you say you disagree."
+        },
+        {
+          "text": "Someone says marks show who is clever. How do you politely disagree?",
+          "options": [
+            "Marks don't tell the whole story.",
+            "Only fools believe that.",
+            "Yes, marks show everything."
+          ],
+          "why": "Saying marks don't tell the whole story disagrees calmly."
+        },
+        {
+          "text": "How do you respectfully disagree with your teacher?",
+          "options": [
+            "With respect, I don't agree.",
+            "You don't know what you're saying.",
+            "Okay, ma'am, you know best."
+          ],
+          "why": "With respect makes it kind, and you still say what you think."
+        },
+        {
+          "text": "Your friend makes a fair point, but you still disagree. What fits?",
+          "options": [
+            "Fair point, but I'm not convinced.",
+            "That's fair, so I fully agree.",
+            "Rubbish, that's not a point."
+          ],
+          "why": "You accept the good point, then say where you stand."
+        },
+        {
+          "text": "Everyone says city life is better. You disagree. What do you say?",
+          "options": [
+            "Many think so, but I don't.",
+            "You're all wrong about everything.",
+            "City life is better, I suppose."
+          ],
+          "why": "Saying many think so respects others; then you give your own view."
+        }
+      ]
+    },
+    "B1:U5-VOC-01": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "You ask your manager for a day off. What fits best?",
+          "options": [
+            "Could I take Friday off, please?",
+            "I'm taking Friday off, bro.",
+            "Friday off. Bye."
+          ],
+          "why": "A polite question with please fits a manager."
+        },
+        {
+          "text": "You tell a close friend you got the day off. What fits?",
+          "options": [
+            "Guess what? I got Friday off!",
+            "I hereby inform you of my leave.",
+            "Kindly note my leave on Friday."
+          ],
+          "why": "With a close friend, casual and happy words are just right."
+        },
+        {
+          "text": "Your manager worries about the work. How do you persuade her?",
+          "options": [
+            "I'll finish my work by Thursday.",
+            "Because I want to, that's all.",
+            "That's not your business."
+          ],
+          "why": "Showing that your work will be done helps persuade her."
+        },
+        {
+          "text": "You end a formal email asking for leave. How do you close?",
+          "options": [
+            "Thank you for your time.",
+            "Cheers, see ya!",
+            "Bye bye, take care!"
+          ],
+          "why": "A formal email ends politely: thank you for your time."
+        },
+        {
+          "text": "You ask a teammate to cover for you. What fits?",
+          "options": [
+            "Can you cover for me on Friday?",
+            "Dear Sir or Madam, cover me.",
+            "Cover me on Friday. Do it."
+          ],
+          "why": "A friendly, simple question fits a teammate."
+        }
+      ]
+    },
+    "B1:U5-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "I ___ my first marathon last year.",
+          "options": [
+            "ran",
+            "have run",
+            "run"
+          ],
+          "why": "Last year is a finished time, so it is ran, not have run."
+        },
+        {
+          "text": "By the time I was eighteen, I ___ two state medals.",
+          "options": [
+            "had won",
+            "have won",
+            "win"
+          ],
+          "why": "The medals came before I was eighteen, so we say had: I had won."
+        },
+        {
+          "text": "I ___ for the state team last month.",
+          "options": [
+            "was chosen",
+            "chose",
+            "was choosing"
+          ],
+          "why": "Someone else chose me, so it is was chosen."
+        },
+        {
+          "text": "If I hadn't practised every day, I ___ won.",
+          "options": [
+            "wouldn't have",
+            "won't have",
+            "didn't"
+          ],
+          "why": "With hadn't in the if part, the other part is wouldn't have."
+        },
+        {
+          "text": "I am used to ___ up at five for practice.",
+          "options": [
+            "getting",
+            "get",
+            "got"
+          ],
+          "why": "After be used to, we say getting: I am used to getting up."
+        }
+      ]
+    },
+    "B2:U1-VOC-01": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "I would like to ___ how air pollution affects children's health.",
+          "options": [
+            "investigate",
+            "abolish",
+            "postpone"
+          ],
+          "why": "To investigate is to study something carefully to find out the facts."
+        },
+        {
+          "text": "My ___ is that students who sleep more get better marks.",
+          "options": [
+            "hypothesis",
+            "syllabus",
+            "semester"
+          ],
+          "why": "A hypothesis is an idea you test to see if it is true."
+        },
+        {
+          "text": "The results were ___: the difference was too big to be chance.",
+          "options": [
+            "significant",
+            "temporary",
+            "optional"
+          ],
+          "why": "Significant results are too big to be just chance."
+        },
+        {
+          "text": "Before you trust a study, ___ how it was done.",
+          "options": [
+            "evaluate",
+            "overlook",
+            "celebrate"
+          ],
+          "why": "To evaluate is to judge how good or careful something is."
+        },
+        {
+          "text": "I want to study the ___ of social media on teenagers.",
+          "options": [
+            "impact",
+            "income",
+            "instinct"
+          ],
+          "why": "The impact of something is the effect it has."
+        }
+      ]
+    },
+    "B2:U1-VOC-02": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "I want to leave a ___ that helps people long after I am gone.",
+          "options": [
+            "legacy",
+            "grievance",
+            "deadline"
+          ],
+          "why": "A legacy is what you leave behind for others."
+        },
+        {
+          "text": "I want to be remembered for my ___: I never lied, even when it cost me.",
+          "options": [
+            "integrity",
+            "hostility",
+            "ambiguity"
+          ],
+          "why": "Integrity means being honest and doing right, even when it is hard."
+        },
+        {
+          "text": "It is a ___: the more I give away, the richer I feel.",
+          "options": [
+            "paradox",
+            "dilemma",
+            "consensus"
+          ],
+          "why": "A paradox is something that seems impossible but is true."
+        },
+        {
+          "text": "Think about the ___ of your choices: they shape how you are remembered.",
+          "options": [
+            "implications",
+            "coincidences",
+            "rumours"
+          ],
+          "why": "Implications are what a choice may lead to later."
+        },
+        {
+          "text": "I hope people remember my ___ to helping others.",
+          "options": [
+            "commitment",
+            "reluctance",
+            "resemblance"
+          ],
+          "why": "Commitment to something means you keep giving it your time and effort."
+        }
+      ]
+    },
+    "B2:U1-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "Never ___ such a kind person in my life.",
+          "options": [
+            "have I met",
+            "I have met",
+            "I met"
+          ],
+          "why": "After never at the start, have comes before I: never have I met."
+        },
+        {
+          "text": "Rarely ___ someone so calm under pressure.",
+          "options": [
+            "have I seen",
+            "I have seen",
+            "I saw"
+          ],
+          "why": "After rarely at the start, we say have I seen, not I have seen."
+        },
+        {
+          "text": "Not only ___ kind, she was also very brave.",
+          "options": [
+            "was she",
+            "she was",
+            "she is"
+          ],
+          "why": "After not only at the start, was comes before she: was she kind."
+        },
+        {
+          "text": "Little ___ that she would change my life.",
+          "options": [
+            "did I know",
+            "I knew",
+            "I know"
+          ],
+          "why": "Little did I know is a fixed way to say I had no idea."
+        },
+        {
+          "text": "Hardly ___ sat down when she began her story.",
+          "options": [
+            "had I",
+            "I had",
+            "did I"
+          ],
+          "why": "After hardly at the start, we say had I: hardly had I sat down."
+        }
+      ]
+    },
+    "B2:U1-FLU-01": {
+      "kind": "mode",
+      "mode": "minute"
+    },
+    "B2:U2-VOC-01": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "The ___ in traffic has made our roads unsafe.",
+          "options": [
+            "rise",
+            "rose",
+            "risen"
+          ],
+          "why": "Rise is the noun here: the rise in traffic."
+        },
+        {
+          "text": "The city's ___ to act has made the floods worse.",
+          "options": [
+            "failure",
+            "fail",
+            "failed"
+          ],
+          "why": "Failure is the noun of fail: the failure to act."
+        },
+        {
+          "text": "The ___ of trees has made our summers hotter.",
+          "options": [
+            "loss",
+            "lose",
+            "lost"
+          ],
+          "why": "Loss is the noun of lose: the loss of trees."
+        },
+        {
+          "text": "Poor ___ of waste is a big cause of the smell.",
+          "options": [
+            "management",
+            "manage",
+            "managed"
+          ],
+          "why": "Management is the noun of manage: poor management of waste."
+        },
+        {
+          "text": "The rapid ___ of the city has left too few parks.",
+          "options": [
+            "growth",
+            "grow",
+            "grown"
+          ],
+          "why": "Growth is the noun of grow: the growth of the city."
+        }
+      ]
+    },
+    "B2:U2-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "I missed the train. I ___ left home earlier.",
+          "options": [
+            "should have",
+            "must have",
+            "can't have"
+          ],
+          "why": "Should have is for a good idea that did not happen."
+        },
+        {
+          "text": "The door was open. Someone ___ forgotten to lock it.",
+          "options": [
+            "must have",
+            "should have",
+            "needn't have"
+          ],
+          "why": "Must have is for what we are almost sure happened."
+        },
+        {
+          "text": "It ___ been Ravi who broke it. He was away in Pune all week.",
+          "options": [
+            "can't have",
+            "must have",
+            "should have"
+          ],
+          "why": "Can't have is for what we are sure did not happen."
+        },
+        {
+          "text": "Why didn't you call me? I ___ helped you.",
+          "options": [
+            "could have",
+            "must have",
+            "can't have"
+          ],
+          "why": "Could have is for what was possible but did not happen."
+        },
+        {
+          "text": "I'm not sure why the bus was late. It ___ been the rain.",
+          "options": [
+            "might have",
+            "should have",
+            "needn't have"
+          ],
+          "why": "Might have is for what maybe happened, when we are not sure."
+        }
+      ]
+    },
+    "B2:U2-GRA-02": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "The phone ___ in my pocket has changed how I live.",
+          "options": [
+            "sitting",
+            "sits",
+            "is sitting"
+          ],
+          "why": "Sitting in my pocket tells us which phone: the phone sitting there."
+        },
+        {
+          "text": "___ in 1876, the telephone brought the world closer.",
+          "options": [
+            "Invented",
+            "Inventing",
+            "Invent"
+          ],
+          "why": "The telephone was invented, so we start with invented."
+        },
+        {
+          "text": "Anyone ___ a smartphone can now pay with a QR code.",
+          "options": [
+            "with",
+            "who",
+            "has"
+          ],
+          "why": "Anyone with a smartphone is short for anyone who has one."
+        },
+        {
+          "text": "The machine ___ most in our kitchen is the mixer.",
+          "options": [
+            "used",
+            "using",
+            "uses"
+          ],
+          "why": "We use it most, so it is the machine used most."
+        },
+        {
+          "text": "Mobile phones, ___ by almost everyone now, were rare in 2000.",
+          "options": [
+            "owned",
+            "owning",
+            "owns"
+          ],
+          "why": "Almost everyone owns one, so we say owned by almost everyone."
+        }
+      ]
+    },
+    "B2:U2-FLU-01": {
+      "kind": "mode",
+      "mode": "minute"
+    },
+    "B2:U3-VOC-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "Working from home saves time. ___, it can feel lonely.",
+          "options": [
+            "Nevertheless",
+            "Consequently",
+            "Furthermore"
+          ],
+          "why": "Nevertheless brings in something that goes against what came before."
+        },
+        {
+          "text": "The internet kept failing. ___, I missed two meetings.",
+          "options": [
+            "Consequently",
+            "Nevertheless",
+            "Whereas"
+          ],
+          "why": "Consequently brings in a result: the internet failed, so I missed them."
+        },
+        {
+          "text": "I work better at home, ___ my brother needs an office.",
+          "options": [
+            "whereas",
+            "consequently",
+            "furthermore"
+          ],
+          "why": "Whereas shows how two people or things are different."
+        },
+        {
+          "text": "Home is quiet. ___, there is no long journey to work.",
+          "options": [
+            "Furthermore",
+            "Nevertheless",
+            "Whereas"
+          ],
+          "why": "Furthermore adds one more point on the same side."
+        },
+        {
+          "text": "___ the noise outside, I finished the report on time.",
+          "options": [
+            "Despite",
+            "Although",
+            "Consequently"
+          ],
+          "why": "Despite goes before a noun: despite the noise."
+        }
+      ]
+    },
+    "B2:U3-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "I liked the first book, but the second ___ was even better.",
+          "options": [
+            "one",
+            "it",
+            "ones"
+          ],
+          "why": "One stands in for book, so we need not say book again."
+        },
+        {
+          "text": "Will there be a third season? I hope ___.",
+          "options": [
+            "so",
+            "yes",
+            "it"
+          ],
+          "why": "I hope so stands in for I hope there will be one."
+        },
+        {
+          "text": "Is the new season as good? I'm afraid ___.",
+          "options": [
+            "not",
+            "no",
+            "none"
+          ],
+          "why": "I'm afraid not stands in for it is not as good."
+        },
+        {
+          "text": "The early episodes were slow, but the later ___ were brilliant.",
+          "options": [
+            "ones",
+            "one",
+            "them"
+          ],
+          "why": "Ones stands in for episodes, as there is more than one."
+        },
+        {
+          "text": "I read the book before seeing the film. You should do ___.",
+          "options": [
+            "the same",
+            "same thing",
+            "it same"
+          ],
+          "why": "Do the same stands in for read the book first."
+        }
+      ]
+    },
+    "B2:U3-FLU-01": {
+      "kind": "mode",
+      "mode": "minute"
+    },
+    "B2:U3-FLU-02": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "Someone talks over you in a meeting. How do you carry on?",
+          "options": [
+            "Sorry, could I just finish?",
+            "Stop talking, you're being rude.",
+            "Okay, never mind, it's nothing."
+          ],
+          "why": "Could I just finish asks politely to keep your turn."
+        },
+        {
+          "text": "You want to add to a colleague's idea. What fits?",
+          "options": [
+            "I'd like to build on that idea.",
+            "That idea is useless, honestly.",
+            "Whatever, I don't really mind."
+          ],
+          "why": "Building on an idea adds yours to it and gives them credit."
+        },
+        {
+          "text": "Others are talking and you want a turn. What do you say?",
+          "options": [
+            "Could I just say something?",
+            "Everyone, stop talking now.",
+            "I'll just stay quiet, I guess."
+          ],
+          "why": "Could I just say something asks for a turn without pushing."
+        },
+        {
+          "text": "The talk has moved away from your point. How do you bring it back?",
+          "options": [
+            "Can I go back to my point?",
+            "Nobody listened to me anyway.",
+            "Forget it, it doesn't matter."
+          ],
+          "why": "Asking to go back to your point steers the talk back to it."
+        },
+        {
+          "text": "Your manager doubts your idea. How do you stand firm?",
+          "options": [
+            "I see your point, but hear me out.",
+            "You're wrong, as usual.",
+            "Okay, let's drop my idea then."
+          ],
+          "why": "Hear me out asks for a fair hearing, and stays polite."
+        }
+      ]
+    },
+    "B2:U4-VOC-01": {
+      "kind": "written",
+      "title": "Pick the meaning",
+      "ask": "What does this sentence mean?",
+      "questions": [
+        {
+          "text": "The news came out of the blue.",
+          "options": [
+            "Nobody expected it.",
+            "It came from the sky.",
+            "It was very sad."
+          ],
+          "why": "Out of the blue means suddenly, with no warning."
+        },
+        {
+          "text": "The new plan has hit a wall.",
+          "options": [
+            "It cannot move forward.",
+            "It hurt someone badly.",
+            "It was built very fast."
+          ],
+          "why": "To hit a wall is to get stuck and not move forward."
+        },
+        {
+          "text": "The video went viral overnight.",
+          "options": [
+            "Lots of people shared it fast.",
+            "It made many people ill.",
+            "It was filmed at night."
+          ],
+          "why": "Going viral means being shared by lots of people very fast."
+        },
+        {
+          "text": "The scandal was just the tip of the iceberg.",
+          "options": [
+            "There was much more hidden.",
+            "It was a cold, sad story.",
+            "Nothing more was hidden."
+          ],
+          "why": "The tip of the iceberg is the small part you see of a much bigger problem."
+        },
+        {
+          "text": "Officials declined to comment at this stage.",
+          "options": [
+            "They are saying nothing for now.",
+            "They are angry about it.",
+            "They have closed the case."
+          ],
+          "why": "Declined to comment is a formal way to say they would not say anything."
+        }
+      ]
+    },
+    "B2:U4-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "It was only after the trip ___ I understood her.",
+          "options": [
+            "that",
+            "what",
+            "who"
+          ],
+          "why": "To stress when, we say it was only after the trip that I understood."
+        },
+        {
+          "text": "Strange ___, I agreed with him in the end.",
+          "options": [
+            "as it may seem",
+            "it may seem as",
+            "may it seem"
+          ],
+          "why": "Strange as it may seem means though it may seem strange."
+        },
+        {
+          "text": "I didn't want to change my mind, but in the end I ___.",
+          "options": [
+            "did",
+            "was",
+            "do"
+          ],
+          "why": "Did stands in for changed my mind, so we need not say it again."
+        },
+        {
+          "text": "Much ___ I liked his idea, I could not agree with it.",
+          "options": [
+            "as",
+            "like",
+            "so"
+          ],
+          "why": "Much as I liked it means although I liked it a lot."
+        },
+        {
+          "text": "All I wanted ___ to hear her side of the story.",
+          "options": [
+            "was",
+            "were",
+            "it was"
+          ],
+          "why": "All I wanted was puts the focus on one thing: to hear her side."
+        }
+      ]
+    },
+    "B2:U4-FLU-01": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "You're chatting with friends about a film. What fits?",
+          "options": [
+            "Honestly, it was so good!",
+            "I wish to state my approval.",
+            "Kindly note that I enjoyed it."
+          ],
+          "why": "With friends, short and relaxed words fit best."
+        },
+        {
+          "text": "The chat turns into a serious debate. How do you make your point?",
+          "options": [
+            "I'd argue the ending was weak.",
+            "Ugh, the ending was rubbish.",
+            "Whatever, who even cares?"
+          ],
+          "why": "In a serious debate, I'd argue sounds calm and careful."
+        },
+        {
+          "text": "In the debate, you want to use facts. What fits?",
+          "options": [
+            "The figures suggest otherwise.",
+            "Trust me, I just know.",
+            "Come on, everybody knows that."
+          ],
+          "why": "Pointing to the figures backs up what you say with facts."
+        },
+        {
+          "text": "The debate gets heated. How do you calm things down?",
+          "options": [
+            "Let's agree to disagree.",
+            "You're all being silly now.",
+            "Fine, I'm leaving, then."
+          ],
+          "why": "Let's agree to disagree ends a debate kindly, with no winner."
+        },
+        {
+          "text": "Afterwards, you thank your friend for the chat. What fits?",
+          "options": [
+            "Thanks, that was so much fun!",
+            "I hereby thank you for the debate.",
+            "The debate is now concluded."
+          ],
+          "why": "Back with a friend, a casual thanks fits again."
+        }
+      ]
+    },
+    "B2:U5-VOC-01": {
+      "kind": "written",
+      "title": "Pick the meaning",
+      "ask": "What does this sentence mean?",
+      "questions": [
+        {
+          "text": "Two hours in traffic? Just what I needed!",
+          "options": [
+            "I was annoyed by it.",
+            "I was happy about it.",
+            "I needed the extra time."
+          ],
+          "why": "Said about something bad, just what I needed means the opposite."
+        },
+        {
+          "text": "The power went off mid-match. Perfect timing, as always!",
+          "options": [
+            "The timing was terrible.",
+            "The timing was perfect.",
+            "The power cut was planned."
+          ],
+          "why": "Perfect timing, said about a bad moment, means the timing was terrible."
+        },
+        {
+          "text": "My brother is a real early bird: he wakes up at noon.",
+          "options": [
+            "He gets up very late.",
+            "He gets up very early.",
+            "He likes watching birds."
+          ],
+          "why": "Waking at noon shows that early bird is meant as a joke."
+        },
+        {
+          "text": "I'm not saying the food was bad, but even the dog left it.",
+          "options": [
+            "The food was very bad.",
+            "The food was quite good.",
+            "The dog was not hungry."
+          ],
+          "why": "Saying even the dog left it is a funny way to say the food was bad."
+        },
+        {
+          "text": "Losing my phone on day one was not my finest moment.",
+          "options": [
+            "It was a bad moment.",
+            "It was my best moment.",
+            "It was a normal moment."
+          ],
+          "why": "Not my finest moment is a gentle, funny way to say it went badly."
+        }
+      ]
+    },
+    "B2:U5-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "By 2030, I ___ my degree.",
+          "options": [
+            "will have finished",
+            "have finished",
+            "had finished"
+          ],
+          "why": "By a time in the future, we say will have: I will have finished."
+        },
+        {
+          "text": "I'm looking forward to ___ my own business.",
+          "options": [
+            "starting",
+            "start",
+            "started"
+          ],
+          "why": "After looking forward to, we say starting, not start."
+        },
+        {
+          "text": "This time next year, I ___ in Bengaluru.",
+          "options": [
+            "will be working",
+            "will working",
+            "am work"
+          ],
+          "why": "For something going on at a future time, we say will be working."
+        },
+        {
+          "text": "I want to save enough money ___ buy a flat.",
+          "options": [
+            "to",
+            "for",
+            "for to"
+          ],
+          "why": "We say to for a purpose: save money to buy a flat."
+        },
+        {
+          "text": "If everything ___ to plan, I'll move abroad.",
+          "options": [
+            "goes",
+            "will go",
+            "went"
+          ],
+          "why": "With I'll in the other part, the if part takes goes, not will go."
+        }
+      ]
+    },
+    "B2:U5-FLU-01": {
+      "kind": "mode",
+      "mode": "minute"
+    },
+    "C1:U1-VOC-01": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "The old temple ___ with the sound of evening bells.",
+          "options": [
+            "echoed",
+            "glittered",
+            "trickled"
+          ],
+          "why": "The temple echoed: the sound of the bells filled it."
+        },
+        {
+          "text": "Morning mist ___ over the lake like a soft grey blanket.",
+          "options": [
+            "lingered",
+            "rushed",
+            "crashed"
+          ],
+          "why": "Mist that lingered over the lake stayed there, slow to leave."
+        },
+        {
+          "text": "My grandmother's kitchen was ___ with the smell of cardamom.",
+          "options": [
+            "fragrant",
+            "deafening",
+            "spotless"
+          ],
+          "why": "Fragrant means full of a sweet, pleasant smell."
+        },
+        {
+          "text": "The narrow lanes ___ with life: hawkers, bikes and children.",
+          "options": [
+            "teemed",
+            "slumbered",
+            "faded"
+          ],
+          "why": "Lanes that teemed with life were full of busy people."
+        },
+        {
+          "text": "Even now, the smell of rain ___ memories of my village.",
+          "options": [
+            "stirs",
+            "delays",
+            "borrows"
+          ],
+          "why": "The smell stirs memories: it brings them back to mind."
+        }
+      ]
+    },
+    "C1:U1-VOC-02": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "You visit your neighbour on Eid. What do you say?",
+          "options": [
+            "Eid Mubarak! Thanks for having me.",
+            "Happy Diwali to you all!",
+            "Eid is a nice holiday, I guess."
+          ],
+          "why": "Eid Mubarak is the greeting for Eid, and thanks fits a guest."
+        },
+        {
+          "text": "A colleague from Kerala wishes you on Onam. How do you reply?",
+          "options": [
+            "Happy Onam to you too!",
+            "Thanks, but it's not my festival.",
+            "What's Onam? Never heard of it."
+          ],
+          "why": "Wishing them a happy Onam back is warm, even if it's not your festival."
+        },
+        {
+          "text": "You're at a friend's wedding reception. What fits?",
+          "options": [
+            "Congratulations! You look lovely.",
+            "The food is late, isn't it?",
+            "Many happy returns of the day!"
+          ],
+          "why": "At a wedding, we congratulate the couple."
+        },
+        {
+          "text": "Your manager in London wishes you a Merry Christmas. How do you reply?",
+          "options": [
+            "Thank you! Merry Christmas to you.",
+            "Thx, same 2 u.",
+            "Merry Xmas, bro!"
+          ],
+          "why": "A full, polite reply fits a manager, even if you don't celebrate it."
+        },
+        {
+          "text": "Your Chinese colleague celebrates the Lunar New Year. What fits?",
+          "options": [
+            "Happy Lunar New Year to you!",
+            "Isn't New Year in January?",
+            "Happy Diwali, my friend!"
+          ],
+          "why": "Wishing them a happy Lunar New Year fits the festival."
+        }
+      ]
+    },
+    "C1:U1-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "___ it not for the old map, they would still be lost.",
+          "options": [
+            "Were",
+            "Had",
+            "Did"
+          ],
+          "why": "Were it not for the map means if it weren't for the map."
+        },
+        {
+          "text": "No sooner had she left ___ the storm began.",
+          "options": [
+            "than",
+            "when",
+            "then"
+          ],
+          "why": "With no sooner, we always say than: no sooner had she left than."
+        },
+        {
+          "text": "So fierce ___ the storm that the ship broke in two.",
+          "options": [
+            "was",
+            "did",
+            "had"
+          ],
+          "why": "In story style, so fierce comes first, then was: so fierce was the storm."
+        },
+        {
+          "text": "___ I known the ending, I would never have started the book.",
+          "options": [
+            "Had",
+            "If",
+            "Have"
+          ],
+          "why": "Had I known means if I had known, in a more literary way."
+        },
+        {
+          "text": "Such ___ his courage that the whole village followed him.",
+          "options": [
+            "was",
+            "were",
+            "had"
+          ],
+          "why": "Such was his courage means his courage was so great."
+        }
+      ]
+    },
+    "C1:U1-FLU-01": {
+      "kind": "mode",
+      "mode": "minute"
+    },
+    "C1:U2-VOC-01": {
+      "kind": "written",
+      "title": "Pick the meaning",
+      "ask": "What does this sentence mean?",
+      "questions": [
+        {
+          "text": "The sky wept all afternoon.",
+          "options": [
+            "It rained all afternoon.",
+            "The sky stayed clear and dry.",
+            "Someone cried outside."
+          ],
+          "why": "When a poem says the sky wept, it means it rained."
+        },
+        {
+          "text": "The first rain was a love letter to the thirsty earth.",
+          "options": [
+            "The rain was welcome and gentle.",
+            "Someone wrote a letter.",
+            "The rain damaged the land."
+          ],
+          "why": "Calling rain a love letter shows how welcome it was to the dry land."
+        },
+        {
+          "text": "The clouds marched in from the sea.",
+          "options": [
+            "The clouds came in steadily.",
+            "Soldiers came from the sea.",
+            "The clouds broke up quickly."
+          ],
+          "why": "Marched makes the clouds sound like an army, coming on and on."
+        },
+        {
+          "text": "The city held its breath before the storm.",
+          "options": [
+            "Everything went still and waited.",
+            "People stopped breathing.",
+            "The city was very noisy."
+          ],
+          "why": "Holding its breath means the city went quiet, waiting for something."
+        },
+        {
+          "text": "The rain drummed on the tin roof.",
+          "options": [
+            "The rain made a beating sound.",
+            "Someone played the drums.",
+            "The rain fell very softly."
+          ],
+          "why": "Drummed tells us the rain made a loud, steady beat."
+        }
+      ]
+    },
+    "C1:U2-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "She spoke of hope, of courage and ___.",
+          "options": [
+            "of love",
+            "loving",
+            "to love"
+          ],
+          "why": "Each idea starts with of, so the rhythm stays: of hope, of courage, of love."
+        },
+        {
+          "text": "It was not the end; it was the ___.",
+          "options": [
+            "beginning",
+            "finish",
+            "ending"
+          ],
+          "why": "The end and the beginning are opposites, and the contrast makes it strong."
+        },
+        {
+          "text": "We came as strangers; we leave as ___.",
+          "options": [
+            "friends",
+            "friendly",
+            "friendship"
+          ],
+          "why": "Strangers and friends are opposites, which makes the line moving."
+        },
+        {
+          "text": "Education is not a race to win but a journey to ___.",
+          "options": [
+            "enjoy",
+            "enjoying",
+            "enjoyed"
+          ],
+          "why": "To win and to enjoy match: a race to win, a journey to enjoy."
+        },
+        {
+          "text": "She gave us her time, her heart and her ___.",
+          "options": [
+            "trust",
+            "trusted",
+            "trusting"
+          ],
+          "why": "Three nouns in a row, her time, her heart, her trust, give it rhythm."
+        }
+      ]
+    },
+    "C1:U2-GRA-02": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "It gives me great pleasure ___ our chief guest.",
+          "options": [
+            "to welcome",
+            "for welcoming",
+            "welcome"
+          ],
+          "why": "After it gives me great pleasure, we say to: to welcome our guest."
+        },
+        {
+          "text": "On ___ of the whole school, I thank our teachers.",
+          "options": [
+            "behalf",
+            "behind",
+            "part"
+          ],
+          "why": "On behalf of means speaking for: for the whole school."
+        },
+        {
+          "text": "___ you need anything, please ask our volunteers.",
+          "options": [
+            "Should",
+            "Would",
+            "Shall"
+          ],
+          "why": "Should you need is a formal way to say if you need."
+        },
+        {
+          "text": "It is with great pride ___ I present this year's winners.",
+          "options": [
+            "that",
+            "what",
+            "which"
+          ],
+          "why": "We say it is with great pride that I present, to stress the pride."
+        },
+        {
+          "text": "May I invite you all to join me ___ our hosts?",
+          "options": [
+            "in thanking",
+            "in thank",
+            "on thanking"
+          ],
+          "why": "Join me in takes an -ing verb: join me in thanking our hosts."
+        }
+      ]
+    },
+    "C1:U2-FLU-01": {
+      "kind": "mode",
+      "mode": "minute"
+    },
+    "C1:U3-VOC-01": {
+      "kind": "written",
+      "title": "Pick the meaning",
+      "ask": "What does this sentence mean?",
+      "questions": [
+        {
+          "text": "Maths is my Achilles' heel.",
+          "options": [
+            "Maths is my weak point.",
+            "Maths hurts my feet.",
+            "Maths is my best subject."
+          ],
+          "why": "An Achilles' heel is the one weak spot of someone strong."
+        },
+        {
+          "text": "My brother sleeps like Kumbhakarna.",
+          "options": [
+            "He sleeps for a very long time.",
+            "He sleeps very lightly.",
+            "He never goes to bed."
+          ],
+          "why": "Kumbhakarna, from the Ramayana, slept for months at a time."
+        },
+        {
+          "text": "Cleaning up the river is a Herculean task.",
+          "options": [
+            "It needs huge effort.",
+            "It needs a strong man.",
+            "It is quick and easy."
+          ],
+          "why": "Herculean, from the strong hero Hercules, means needing huge effort."
+        },
+        {
+          "text": "Talking about their marks opened a Pandora's box.",
+          "options": [
+            "It caused many new problems.",
+            "It opened a gift box.",
+            "It solved every problem."
+          ],
+          "why": "Opening Pandora's box means starting many troubles you can't stop."
+        },
+        {
+          "text": "My parents drew a Lakshman rekha: home by nine.",
+          "options": [
+            "They set a strict limit.",
+            "They drew a picture.",
+            "They let me stay out late."
+          ],
+          "why": "A Lakshman rekha, from the Ramayana, is a line you must not cross."
+        }
+      ]
+    },
+    "C1:U3-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "The minister is said ___ the report before it was released.",
+          "options": [
+            "to have seen",
+            "to see",
+            "seeing"
+          ],
+          "why": "For something earlier, we say is said to have seen."
+        },
+        {
+          "text": "It ___ that the bridge was built too quickly.",
+          "options": [
+            "is believed",
+            "believing",
+            "is believing"
+          ],
+          "why": "We say it is believed, a passive way to say people believe."
+        },
+        {
+          "text": "The singer is reported ___ in hospital now.",
+          "options": [
+            "to be",
+            "to have been",
+            "being"
+          ],
+          "why": "For now, we say is reported to be: she is in hospital now."
+        },
+        {
+          "text": "The thieves are thought ___ escaped through the window.",
+          "options": [
+            "to have",
+            "to",
+            "having"
+          ],
+          "why": "Are thought to have escaped means people think they escaped."
+        },
+        {
+          "text": "Fifty homes ___ to have been damaged in the storm.",
+          "options": [
+            "are reported",
+            "report",
+            "are reporting"
+          ],
+          "why": "Homes cannot report, so we say they are reported to have been damaged."
+        }
+      ]
+    },
+    "C1:U3-FLU-01": {
+      "kind": "written",
+      "title": "Pick the meaning",
+      "ask": "What does this sentence mean?",
+      "questions": [
+        {
+          "text": "You can say that again!",
+          "options": [
+            "I totally agree.",
+            "Please repeat it.",
+            "I didn't hear you."
+          ],
+          "why": "You can say that again means I agree completely."
+        },
+        {
+          "text": "Thanks, but I'll take a rain check.",
+          "options": [
+            "Not now, maybe another time.",
+            "I'll check the weather.",
+            "Yes, I'll come right now."
+          ],
+          "why": "A rain check means saying no for now, but maybe later."
+        },
+        {
+          "text": "Sorry I'm late, my bad.",
+          "options": [
+            "It was my mistake.",
+            "I had a bad day.",
+            "My bag is heavy."
+          ],
+          "why": "My bad is a casual way to say it was my mistake."
+        },
+        {
+          "text": "I'm on the fence about the job.",
+          "options": [
+            "I can't decide yet.",
+            "I'm sitting outside.",
+            "I've said yes already."
+          ],
+          "why": "On the fence means not able to decide."
+        },
+        {
+          "text": "His story? That's a bit of a stretch.",
+          "options": [
+            "It's hard to believe.",
+            "It's a very long story.",
+            "It's good exercise."
+          ],
+          "why": "A bit of a stretch means hard to believe."
+        }
+      ]
+    },
+    "C1:U3-FLU-02": {
+      "kind": "written",
+      "title": "Pick the one that fits",
+      "ask": "Tap the one that fits.",
+      "questions": [
+        {
+          "text": "Priya hasn't spoken yet. How do you bring her in?",
+          "options": [
+            "Priya, what's your take on this?",
+            "Priya, you're very quiet, why?",
+            "Let's move on without Priya."
+          ],
+          "why": "Asking for her take invites her in warmly."
+        },
+        {
+          "text": "The group keeps repeating the same points. What do you say?",
+          "options": [
+            "We're going round in circles.",
+            "This is so boring, honestly.",
+            "Let's repeat it once more."
+          ],
+          "why": "Going round in circles names the problem kindly, so the group can move on."
+        },
+        {
+          "text": "Two people are talking at once. How do you take the floor?",
+          "options": [
+            "Can I add something quickly?",
+            "Both of you, stop talking now.",
+            "I'll just wait, I suppose."
+          ],
+          "why": "Asking to add something quickly takes your turn without a fight."
+        },
+        {
+          "text": "Time is short. How do you wrap up the discussion?",
+          "options": [
+            "To sum up, we agree on two things.",
+            "Okay, bye, everyone.",
+            "Let's start a new topic now."
+          ],
+          "why": "To sum up brings the main points together at the end."
+        },
+        {
+          "text": "Someone goes off topic, and time is short. What fits?",
+          "options": [
+            "Good point; let's come back to it.",
+            "That's off topic, so no.",
+            "Sure, let's talk about that now."
+          ],
+          "why": "Saying you will come back to it is kind, and keeps the talk on track."
+        }
+      ]
+    },
+    "C1:U4-VOC-01": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "Jugaad is a clever, ___ fix made with whatever is at hand.",
+          "options": [
+            "makeshift",
+            "permanent",
+            "costly"
+          ],
+          "why": "Makeshift means made quickly from what you have, for now."
+        },
+        {
+          "text": "Chalta hai is a ___ attitude: it will do, so why try harder?",
+          "options": [
+            "complacent",
+            "ambitious",
+            "anxious"
+          ],
+          "why": "Complacent means too pleased with things to try harder."
+        },
+        {
+          "text": "Timepass is something you do ___, just to fill the hours.",
+          "options": [
+            "aimlessly",
+            "urgently",
+            "bravely"
+          ],
+          "why": "Aimlessly means with no real aim or purpose."
+        },
+        {
+          "text": "Nazar is the belief that ___ looks can bring bad luck.",
+          "options": [
+            "envious",
+            "honest",
+            "sleepy"
+          ],
+          "why": "Envious means wanting what someone else has."
+        },
+        {
+          "text": "Adda is a long, ___ chat with friends, about anything at all.",
+          "options": [
+            "leisurely",
+            "urgent",
+            "formal"
+          ],
+          "why": "Leisurely means slow and relaxed, with no hurry."
+        }
+      ]
+    },
+    "C1:U4-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "The number of stray dogs ___ growing every year.",
+          "options": [
+            "is",
+            "are",
+            "have"
+          ],
+          "why": "The number of takes is, as it is one number."
+        },
+        {
+          "text": "Hardly anyone ___ about it until the news broke.",
+          "options": [
+            "knew",
+            "didn't know",
+            "not knew"
+          ],
+          "why": "Hardly already means almost not, so we say hardly anyone knew."
+        },
+        {
+          "text": "Every child ___ the right to a good school.",
+          "options": [
+            "has",
+            "have",
+            "having"
+          ],
+          "why": "Every child is one child, so we say has."
+        },
+        {
+          "text": "Not only ___ wasteful, it is also unfair.",
+          "options": [
+            "is it",
+            "it is",
+            "it"
+          ],
+          "why": "After not only at the start, we say is it: not only is it wasteful."
+        },
+        {
+          "text": "I'd like everyone ___ about this more.",
+          "options": [
+            "to think",
+            "think",
+            "thinks"
+          ],
+          "why": "After I'd like someone, we say to: I'd like everyone to think."
+        }
+      ]
+    },
+    "C1:U5-VOC-01": {
+      "kind": "written",
+      "title": "Pick the word",
+      "ask": "Tap the word that fits.",
+      "questions": [
+        {
+          "text": "Phones are now ___: you see them in every hand, everywhere.",
+          "options": [
+            "ubiquitous",
+            "obsolete",
+            "fragile"
+          ],
+          "why": "Ubiquitous means found everywhere."
+        },
+        {
+          "text": "She is ___ about her research: she checks every detail twice.",
+          "options": [
+            "meticulous",
+            "reckless",
+            "indifferent"
+          ],
+          "why": "Meticulous means very careful about every detail."
+        },
+        {
+          "text": "Cutting more trees will only ___ the floods: they'll get worse.",
+          "options": [
+            "exacerbate",
+            "alleviate",
+            "eradicate"
+          ],
+          "why": "To exacerbate is to make a problem worse."
+        },
+        {
+          "text": "Let's be ___: we have little money, so start small.",
+          "options": [
+            "pragmatic",
+            "idealistic",
+            "nostalgic"
+          ],
+          "why": "Pragmatic means dealing with things as they really are."
+        },
+        {
+          "text": "There's a ___ difference between the two words: tiny, but real.",
+          "options": [
+            "subtle",
+            "glaring",
+            "massive"
+          ],
+          "why": "A subtle difference is small and hard to notice, but real."
+        }
+      ]
+    },
+    "C1:U5-GRA-01": {
+      "kind": "written",
+      "title": "Fill in the blanks",
+      "ask": "Tap what fits in the blank.",
+      "questions": [
+        {
+          "text": "By 2050, people ___ on Mars for ten years.",
+          "options": [
+            "will have been living",
+            "will live",
+            "are living"
+          ],
+          "why": "For ten years up to 2050, we say will have been living."
+        },
+        {
+          "text": "Were we ___ act now, we could still save the reefs.",
+          "options": [
+            "to",
+            "will",
+            "would"
+          ],
+          "why": "Were we to act is a formal way to say if we acted."
+        },
+        {
+          "text": "If we had acted sooner, we ___ in this mess now.",
+          "options": [
+            "wouldn't be",
+            "wouldn't have been",
+            "won't be"
+          ],
+          "why": "With now, the result is in the present: we wouldn't be in this mess."
+        },
+        {
+          "text": "The more we rely on machines, ___ we may think for ourselves.",
+          "options": [
+            "the less",
+            "less",
+            "the fewer"
+          ],
+          "why": "Both halves start with the, and fewer is for things we count: the less."
+        },
+        {
+          "text": "Whatever the future ___, I want to face it with courage.",
+          "options": [
+            "holds",
+            "hold",
+            "holding"
+          ],
+          "why": "The future is one thing, so we say whatever the future holds."
+        }
+      ]
+    },
+    "C1:U5-FLU-01": {
+      "kind": "mode",
+      "mode": "minute"
+    }
+  }
+}

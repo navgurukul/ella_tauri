@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { CircleCheck, LoaderCircle, X } from "lucide-react";
 import { CastScreen } from "./components/CastScreen";
 import { HomeScreen } from "./components/HomeScreen";
-import { IslandMapScreen, crossingTitle } from "./components/IslandMap";
+import { IslandMapScreen, crossingTitle, withStep } from "./components/IslandMap";
 import { LessonNudge } from "./components/LessonNudge";
+import { LessonStepScreen } from "./components/LessonStep";
 import { LevelsScreen } from "./components/LevelsScreen";
 import { MicRecheck, OnboardingFlow, PinChange, PinGate, type ObStep } from "./components/OnboardingFlow";
 import { PlacementTalk } from "./components/PlacementTalk";
@@ -38,6 +39,7 @@ import type {
   CastId,
   IslandCrossing,
   LearnerProgress,
+  LessonStep,
   Session,
   SessionSummary,
   Standing,
@@ -81,6 +83,7 @@ type Screen =
   | "pin"
   | "placement"
   | "talk"
+  | "step"
   | "summary";
 
 /** Which nav item each screen that shows the sidebar lights up. */
@@ -116,6 +119,9 @@ export default function App() {
    * going straight to the learner picker. */
   const [onboardingStart, setOnboardingStart] = useState<ObStep>("welcome");
   const [session, setSession] = useState<Session | null>(null);
+  /** Quick practice open: the step before Ella's lesson, as it was when
+   * opened. Home's lesson loses it the moment it is done. */
+  const [step, setStep] = useState<LessonStep | null>(null);
   // The partner whose card started a topic, for the talk it started. Dr
   // Wobble's goal opens the doctor's topic, which Home offers as Ella's own,
   // so only where it was started from says the talk is his. It is kept while
@@ -404,13 +410,16 @@ export default function App() {
    * badges are the backend's own sums over the learner's whole history. If it
    * fails, the screen keeps what it has; if the learner was changed, or logged
    * out or in, while it was on its way, it is stale and dropped. */
-  async function refreshSnapshot() {
+  /** Reads Home again, and answers what it read: `null` when it could not. */
+  async function refreshSnapshot(): Promise<AppSnapshot | null> {
     const edits = learnerEdits.current;
     try {
       const fresh = await bridge.bootstrap();
       if (learnerEdits.current === edits) adopt(fresh);
+      return fresh;
     } catch {
       // The next re-read catches up.
+      return null;
     }
   }
 
@@ -513,8 +522,40 @@ export default function App() {
   /** Ella's lesson, the one she has ready: Home's Today's talk once she has
    * one, the mentor card's "Start the lesson", or "Talk with Ella" when she
    * asks for a chat first. */
-  async function handleLesson() {
-    if (checkFirst()) return;
+  async function handleLesson(from: AppSnapshot | null = snapshot, begin: () => Promise<void> = startLessonNow) {
+    if (checkFirst(from)) return;
+    // Quick practice first, while its step is still to do: the lesson opens
+    // from the step's end.
+    const due = from?.lesson?.step;
+    if (due) {
+      setStep(due);
+      setScreen("step");
+      return;
+    }
+    await begin();
+  }
+
+  /** A lesson is being started: a second press, by Enter or a click, while
+   * the first is still under way starts no second one. */
+  const lessonStarting = useRef(false);
+
+  /** Runs `start` unless a lesson is already being started. */
+  async function startingOnce(start: () => Promise<void>) {
+    if (lessonStarting.current) return;
+    lessonStarting.current = true;
+    try {
+      await start();
+    } finally {
+      lessonStarting.current = false;
+    }
+  }
+
+  /** Ella's lesson itself, with no step before it. */
+  async function startLessonNow() {
+    await startingOnce(beginLesson);
+  }
+
+  async function beginLesson() {
     await run(async () => {
       const created = await bridge.startLesson();
       talkStarted("lesson", created);
@@ -522,6 +563,17 @@ export default function App() {
       setTopicPartner(null);
       setFinished(null);
       setScreen("talk");
+    });
+  }
+
+  /** "Start the lesson" at Quick practice's end: through `handleLesson`, on
+   * Home read again, as every lesson starts. The level check, should it have
+   * fallen due, comes first; and should the lesson have moved to another
+   * skill meanwhile, that skill's step comes before it. */
+  async function lessonFromStep() {
+    await startingOnce(async () => {
+      const fresh = (await refreshSnapshot()) ?? snapshot;
+      await handleLesson(fresh, beginLesson);
     });
   }
 
@@ -695,8 +747,8 @@ export default function App() {
 
   /** Opens the level check in place of a talk while one is owed. True when
    * it did, and the talk asked for waits. */
-  function checkFirst(): boolean {
-    if (!snapshot?.placement_recheck_due) return false;
+  function checkFirst(from: AppSnapshot | null = snapshot): boolean {
+    if (!from?.placement_recheck_due) return false;
     openLevelCheck(false);
     return true;
   }
@@ -981,7 +1033,7 @@ export default function App() {
   }
 
   const nav = NAV_FOR[screen];
-  const immersive = screen === "talk" || screen === "placement" || screen === "summary";
+  const immersive = screen === "talk" || screen === "placement" || screen === "summary" || screen === "step";
   const openLevels = () => setScreen("levels");
   // My words has the learner's words and they have not opened it to see
   // them, on this laptop: Profile's card and the sidebar's row say so, as
@@ -1025,7 +1077,7 @@ export default function App() {
         )}
         {screen === "islands" && snapshot.path && (
           <IslandMapScreen
-            path={snapshot.path}
+            path={withStep(snapshot.path, snapshot.lesson)}
             busy={busy}
             onLesson={() => void handleLesson()}
             onTalk={() => throughEllaFirst(topicLabel(null), () => void handleStartTopic(null))}
@@ -1135,6 +1187,22 @@ export default function App() {
             onSessionChange={setSession}
             onClosing={(closing) => assessOnce(closing.session_id)}
             onComplete={handleComplete}
+          />
+        )}
+        {screen === "step" && step && (
+          <LessonStepScreen
+            key={step.skill}
+            step={step}
+            // The step stays on screen until the lesson opens over it, so a
+            // lesson that cannot start leaves its end, not an empty screen.
+            onLesson={() => void lessonFromStep()}
+            busy={busy}
+            onLeave={() => {
+              setStep(null);
+              setScreen("home");
+              void refreshSnapshot();
+            }}
+            onKept={() => void refreshSnapshot()}
           />
         )}
         {screen === "summary" && finished && summary && (

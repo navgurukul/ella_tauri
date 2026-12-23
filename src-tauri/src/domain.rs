@@ -319,6 +319,11 @@ pub struct MentorLesson {
     /// The learner went past it in a talk since it was ready. The window then
     /// asks them to talk to Ella first before any other talk.
     pub overdue: bool,
+    /// Quick practice: the step to do before it (`crate::lesson_steps`), with
+    /// the island map on, while it is still to do. `None` once it is done,
+    /// and for a skill with no written step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<crate::lesson_steps::StepView>,
 }
 
 /// Where the learner stands in the curriculum, as the window shows it: a
