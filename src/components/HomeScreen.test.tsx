@@ -1,14 +1,16 @@
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { HomeScreen } from "./HomeScreen";
 import { bridge } from "../lib/bridge";
-import type { AppSnapshot } from "../types";
+import type { AppSnapshot, PathView } from "../types";
 
-function home(snapshot: AppSnapshot) {
+function home(snapshot: AppSnapshot, onFriends?: () => void) {
   render(
     <HomeScreen
       snapshot={snapshot}
       busy={false}
+      onIslands={vi.fn()}
+      onFriends={onFriends}
       onStart={vi.fn()}
       onLesson={vi.fn()}
       onWord={vi.fn()}
@@ -43,5 +45,37 @@ describe("Home's daily row", () => {
     const two = home({ ...snapshot, word: null, news: null, guess: true, chain: true });
     expect(two?.children).toHaveLength(2);
     expect(two).not.toHaveClass("is-two-rows");
+  });
+});
+
+/** The learner on Sri Lanka: the island map is on. */
+const ON_THE_MAP: PathView = {
+  island: 0,
+  islands: [{ name: "Sri Lanka", stops: 4 }],
+  walked: 1,
+  part: 1,
+  ready: false,
+  talks_left: 1,
+  goals: [{ kind: "words", have: 4, need: 10 }],
+  done: false,
+};
+
+describe("Home's card for the learner's friend", () => {
+  it("comes with the island map, under the level, and opens Friends", async () => {
+    await bridge.saveLearner("Meera", 15);
+    const snapshot = await bridge.bootstrap();
+    const open = vi.fn();
+    home({ ...snapshot, path: ON_THE_MAP, pet: { animal: "lemur", stage: "young", wears: {}, grows_in: 4 } }, open);
+    const strip = screen.getByTestId("pet-strip");
+    expect(strip).toHaveTextContent("Kiko grows in 4 steps");
+    fireEvent.click(strip);
+    expect(open).toHaveBeenCalled();
+  });
+
+  it("is not there while the map is switched off", async () => {
+    await bridge.saveLearner("Meera", 15);
+    const snapshot = await bridge.bootstrap();
+    home({ ...snapshot, path: null }, vi.fn());
+    expect(screen.queryByTestId("pet-strip")).toBeNull();
   });
 });

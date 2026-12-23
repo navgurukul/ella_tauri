@@ -3,6 +3,7 @@ import { CircleCheck, LoaderCircle, X } from "lucide-react";
 import { CastScreen } from "./components/CastScreen";
 import { HomeScreen } from "./components/HomeScreen";
 import { IslandMapScreen, crossingTitle, withStep } from "./components/IslandMap";
+import { PetScreen } from "./components/Pets";
 import { LessonNudge } from "./components/LessonNudge";
 import { LessonStepScreen } from "./components/LessonStep";
 import { LevelsScreen } from "./components/LevelsScreen";
@@ -82,6 +83,7 @@ type Screen =
   | "profile"
   | "levels"
   | "islands"
+  | "pets"
   | "words"
   | "miccheck"
   | "pin"
@@ -96,6 +98,7 @@ const NAV_FOR: Partial<Record<Screen, NavKey | null>> = {
   topics: "home",
   cast: "cast",
   islands: "islands",
+  pets: "home",
   profile: null,
   levels: null,
   words: null,
@@ -324,9 +327,10 @@ export default function App() {
     if (shown) void refreshSnapshot();
   }, [day, shown]);
 
-  // The map goes with its path, as when a re-read finds it switched off:
-  // Home then, rather than a blank page until another screen is picked.
-  const mapGone = screen === "islands" && snapshot !== null && !snapshot.path;
+  // The map goes with its path, as when a re-read finds it switched off, and
+  // the friends who live on its islands with it: Home then, rather than a
+  // blank page until another screen is picked.
+  const mapGone = (screen === "islands" || screen === "pets") && snapshot !== null && !snapshot.path;
   useEffect(() => {
     if (mapGone) setScreen("home");
   }, [mapGone]);
@@ -1146,6 +1150,19 @@ export default function App() {
             onLevelCheck={() => openLevelCheck(true)}
             onIslands={() => setScreen("islands")}
             onQuests={tapQuests}
+            onFriends={bridge.petPage ? () => setScreen("pets") : undefined}
+          />
+        )}
+        {screen === "pets" && snapshot.path && bridge.petPage && bridge.choosePet && (
+          <PetScreen
+            load={bridge.petPage}
+            choose={bridge.choosePet}
+            onBack={() => setScreen("home")}
+            onChanged={() => void refreshSnapshot()}
+            onNextStep={() => {
+              if (snapshot.lesson) void handleLesson();
+              else setScreen("home");
+            }}
           />
         )}
         {screen === "islands" && snapshot.path && (
