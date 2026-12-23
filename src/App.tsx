@@ -11,6 +11,7 @@ import { LevelsScreen } from "./components/LevelsScreen";
 import { MicRecheck, OnboardingFlow, PinChange, PinGate, type ObStep } from "./components/OnboardingFlow";
 import { PlacementTalk } from "./components/PlacementTalk";
 import { ChestCelebration, QuestsSheet } from "./components/Quests";
+import { PetGrew, grewUp, type Growing } from "./components/PetGrew";
 import { ProfileScreen } from "./components/ProfileScreen";
 import { SetupScreen } from "./components/SetupScreen";
 import { Sidebar, type NavKey } from "./components/Sidebar";
@@ -43,6 +44,7 @@ import type {
   ChestOpened,
   IslandCrossing,
   QuestKind,
+  PetAnimal,
   QuestsAfterTalk,
   TalkPet,
   LearnerProgress,
@@ -174,6 +176,20 @@ export default function App() {
   // What the talk just had earned in shells and how it grew the pet
   // (`talkPet`), for its recap.
   const [talkPet, setTalkPet] = useState<{ sessionId: string; pet: TalkPet } | null>(null);
+  // The pet growing bigger, over the whole window, and what comes after it.
+  const [growing, setGrowing] = useState<{ growing: Growing; then: () => void } | null>(null);
+  // A friend to introduce as the Friends page opens: one waiting on an island
+  // a talk crossed to.
+  const [introduce, setIntroduce] = useState<PetAnimal | null>(null);
+  // Which talk's growing has been celebrated, so it is celebrated once.
+  const celebrated = useRef<string | null>(null);
+  // The talk whose recap the learner has left, for an answer that comes after.
+  const leftRecap = useRef<string | null>(null);
+  // The introduction is for the Friends page as a crossing opens it, not
+  // for the next time it is opened.
+  useEffect(() => {
+    if (screen !== "pets") setIntroduce(null);
+  }, [screen]);
   const [chestOpening, setChestOpening] = useState<Promise<ChestOpened | null> | null>(null);
   // A talk the learner picked while Ella's lesson is overdue, held while she
   // asks them to talk to her first: what they picked, and how to open it.
@@ -975,8 +991,39 @@ export default function App() {
       .then((pet) => {
         if (!pet || signIns.current !== signIn) return;
         setTalkPet({ sessionId, pet });
+        // Come after the learner left its recap: celebrated where they are.
+        if (leftRecap.current === sessionId && pet.pet_grew) celebrate(sessionId, pet, () => undefined);
       })
       .catch(() => undefined);
+  }
+
+  /** Celebrates the pet the talk `sessionId` grew bigger, once, then runs
+   * `then`; straight to `then` for a talk that grew it no bigger. */
+  function celebrate(sessionId: string, pet: TalkPet | null, then: () => void) {
+    const grew = pet?.pet_grew;
+    if (!grew || !grewUp(grew) || celebrated.current === sessionId) {
+      then();
+      return;
+    }
+    celebrated.current = sessionId;
+    setGrowing({ growing: grew, then });
+  }
+
+  /** On the way out of the recap of the talk `sessionId`: the pet it grew
+   * bigger, then the friend waiting on the island it crossed to, whom Ella
+   * introduces on the Friends page; and otherwise `then`. */
+  function leaveRecap(sessionId: string, then: () => void) {
+    leftRecap.current = sessionId;
+    const pet = talkPet?.sessionId === sessionId ? talkPet.pet : null;
+    const friend = crossed?.sessionId === sessionId ? crossed.crossing.friend : undefined;
+    celebrate(sessionId, pet, () => {
+      if (friend && snapshot?.path && bridge.petPage && bridge.choosePet) {
+        setIntroduce(friend.id);
+        setScreen("pets");
+      } else {
+        then();
+      }
+    });
   }
 
   /**
@@ -998,6 +1045,8 @@ export default function App() {
       setCrossed(null);
       setAfterTalk(null);
       setTalkPet(null);
+      setGrowing(null);
+      setIntroduce(null);
       setOnboardingStart(start);
       setScreen("onboarding");
     });
@@ -1194,7 +1243,11 @@ export default function App() {
           <PetScreen
             load={bridge.petPage}
             choose={bridge.choosePet}
-            onBack={() => setScreen("home")}
+            introduce={introduce ?? undefined}
+            onBack={() => {
+              setIntroduce(null);
+              setScreen("home");
+            }}
             onChanged={() => void refreshSnapshot()}
             onNextStep={() => {
               if (snapshot.lesson) void handleLesson();
@@ -1371,9 +1424,11 @@ export default function App() {
             onCelebrated={() =>
               setMovedOn((current) => (current?.session_id === summary.session_id ? null : current))
             }
-            onDone={() => setScreen("home")}
+            onDone={() => leaveRecap(summary.session_id, () => setScreen("home"))}
             onTryAgain={(choreId) =>
-              throughEllaFirst(partnerName(chorePartner(choreId)) ?? "this talk", () => void handleStartChore(choreId))
+              leaveRecap(summary.session_id, () =>
+                throughEllaFirst(partnerName(chorePartner(choreId)) ?? "this talk", () => void handleStartChore(choreId)),
+              )
             }
             onLevels={openLevels}
             crossing={crossed?.sessionId === summary.session_id ? crossed.crossing : null}
@@ -1421,6 +1476,17 @@ export default function App() {
         />
       )}
       {chestOpening && <ChestCelebration opening={chestOpening} onDone={() => setChestOpening(null)} />}
+      {growing && (
+        <PetGrew
+          growing={growing.growing}
+          wears={snapshot.pet?.wears}
+          onDone={() => {
+            const then = growing.then;
+            setGrowing(null);
+            then();
+          }}
+        />
+      )}
       {nudge && snapshot.lesson && (
         <LessonNudge
           lesson={snapshot.lesson}

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { THING_ART } from "../lib/closetArt";
-import { PET_POSES } from "../lib/petArt";
+import { PET_FACES, PET_POSES } from "../lib/petArt";
 import {
   PetFigure,
   PetScreen,
@@ -103,6 +103,30 @@ describe("a friend's drawing", () => {
     expect(svg.getAttribute("aria-hidden")).toBe("true");
     render(<PetFigure animal="dodo" stage="young" label="Pip" />);
     expect(screen.getByRole("img", { name: "Pip" })).toHaveAttribute("viewBox", "0 0 320 420");
+  });
+
+  it("puts on an excited or proud face, its own parts in place of the resting ones and nothing else", () => {
+    for (const [animal] of ANIMALS) {
+      for (const stage of ["baby", "young", "grown"] as const) {
+        const resting = petMarkup(animal, stage, "whole", "p");
+        for (const face of ["excited", "proud"] as const) {
+          const parts = PET_FACES[animal][stage][face];
+          expect(parts.length).toBeGreaterThan(0);
+          const faced = petMarkup(animal, stage, "whole", "p", {}, face);
+          expect(faced).not.toBe(resting);
+          for (const part of parts) expect(faced).toContain(part.replace(/ id="([^"]+)"/g, ' id="p-$1"'));
+          // The rest of the drawing is the resting one's: as long, give or take its face.
+          expect(faced.replace(/<g id="p-(ears|brows|eyes|mouth)"[\s\S]*$/, "")).toBe(
+            resting.replace(/<g id="p-(ears|brows|eyes|mouth)"[\s\S]*$/, ""),
+          );
+        }
+      }
+    }
+    // Kiko has no brows; Tilly's ears turn with her face.
+    expect(PET_FACES.lemur.young.excited.some((part) => part.startsWith('<g id="brows"'))).toBe(false);
+    expect(PET_FACES.devil.young.excited.some((part) => part.startsWith('<g id="ears"'))).toBe(true);
+    const { container } = render(<PetFigure animal="leopard" stage="young" face="proud" />);
+    expect(container.querySelector("svg")).toHaveAttribute("data-face", "proud");
   });
 
   it("is nothing for an animal there is no drawing of", () => {
@@ -356,6 +380,42 @@ describe("the Friends page", () => {
     render(<PetScreen load={() => Promise.resolve(page({ pet: TARU, animals }))} choose={vi.fn()} onBack={() => {}} onNextStep={() => {}} />);
     expect(await screen.findByRole("button", { name: "Pip grew while you were away. Have Pip with you" })).toBeInTheDocument();
     expect(screen.getByTestId("friend-grew-away")).toBeInTheDocument();
+  });
+
+  it("opens on Ella introducing the friend waiting on an island a talk crossed to, and only one still to meet", async () => {
+    const reached = page({ pet: TARU, animals: friends({ leopard: "with", dodo: "open" }) });
+    const met = page({ pet: TARU, animals: friends({ leopard: "with", dodo: "met" }) });
+    const choose = vi.fn().mockResolvedValue(met);
+    const { unmount } = render(
+      <PetScreen load={() => Promise.resolve(reached)} choose={choose} introduce="dodo" onBack={() => {}} onNextStep={() => {}} />,
+    );
+    expect(await screen.findByText("Welcome to Mauritius! This is Pip. Taru will stay with you.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Meet Pip" }));
+    expect(choose).toHaveBeenCalledWith("dodo", true);
+    expect(await screen.findByRole("button", { name: "Pip. Have Pip with you" })).toBeInTheDocument();
+    unmount();
+    // Met already: the page as it is.
+    render(<PetScreen load={() => Promise.resolve(met)} choose={vi.fn()} introduce="dodo" onBack={() => {}} onNextStep={() => {}} />);
+    expect(await screen.findByRole("heading", { name: "Taru" })).toBeInTheDocument();
+    expect(screen.queryByText(/Welcome to Mauritius/)).toBeNull();
+  });
+
+  it("celebrates a friend come back to that grew bigger while it was away, and not one that did not", async () => {
+    const both = page({ pet: TARU, animals: friends({ leopard: "with", dodo: "met" }) });
+    const pip: PetView = { ...TARU, animal: "dodo", name: "Pip", kind: "Dodo", from: "Mauritius", stage: "young" };
+    const back = page({
+      pet: pip,
+      animals: friends({ leopard: "met", dodo: "with" }),
+      grew_away: { animal: "dodo", stage: "young", was: "baby", times: 2 },
+    });
+    render(<PetScreen load={() => Promise.resolve(both)} choose={vi.fn().mockResolvedValue(back)} onBack={() => {}} onNextStep={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Pip. Have Pip with you" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Switch to Pip" }));
+    });
+    const party = await screen.findByRole("dialog", { name: "Pip grew while you were away!" });
+    expect(party).toHaveTextContent("Every step you finish helps all your friends grow.");
+    expect(screen.getByTestId("pet-grew-stage")).toHaveTextContent("Young dodo");
   });
 
   it("says why the page did not load, and loads it again", async () => {

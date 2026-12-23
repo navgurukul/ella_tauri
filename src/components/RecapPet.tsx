@@ -86,7 +86,7 @@ export function FriendWaitingTile({ friend }: { friend: FriendWaiting }) {
       data-testid="recap-friend-waiting"
     >
       <span aria-hidden="true">
-        <PetPortrait animal={friend.id} stage="baby" />
+        <PetPortrait animal={friend.id} stage="baby" face="excited" />
       </span>
       <div className="recap-friend__text" aria-hidden="true">
         <p className="recap-badge__label recap-friend__eyebrow">New friend</p>
