@@ -315,6 +315,40 @@ describe("the Friends page", () => {
     expect(await screen.findByRole("heading", { name: "Pip" })).toBeInTheDocument();
   });
 
+  it("keeps the keyboard in the switch box, the page behind it inert, and gives focus back to the tile", async () => {
+    const both = page({ pet: TARU, animals: friends({ leopard: "with", dodo: "met" }) });
+    const choose = vi.fn();
+    const root = document.createElement("div");
+    root.id = "root";
+    document.body.append(root);
+    render(<PetScreen load={() => Promise.resolve(both)} choose={choose} onBack={() => {}} onNextStep={() => {}} />, {
+      container: root,
+    });
+    const tile = await screen.findByRole("button", { name: "Pip. Have Pip with you" });
+    tile.focus();
+    fireEvent.click(tile);
+    const dialog = screen.getByRole("dialog", { name: "Switch to Pip?" });
+    // Portalled beside the app, which goes inert behind it.
+    expect(root.contains(dialog)).toBe(false);
+    expect(root).toHaveAttribute("inert");
+    const switchTo = screen.getByRole("button", { name: "Switch to Pip" });
+    const keep = screen.getByRole("button", { name: "Keep Taru" });
+    expect(switchTo).toHaveFocus();
+    // Tab goes round the box's two buttons, never out of it.
+    keep.focus();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(switchTo).toHaveFocus();
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(keep).toHaveFocus();
+    // Escape keeps Taru, and the tile has the focus again.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(choose).not.toHaveBeenCalled();
+    expect(root).not.toHaveAttribute("inert");
+    expect(tile).toHaveFocus();
+    root.remove();
+  });
+
   it("marks a friend that grew while it was away", async () => {
     const animals = friends({ leopard: "with", dodo: "met" }).map((friend) =>
       friend.id === "dodo" ? { ...friend, stage: "young" as const, grew_away: 2 } : friend,
