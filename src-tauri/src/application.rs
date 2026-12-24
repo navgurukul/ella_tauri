@@ -947,11 +947,13 @@ impl AppService {
     /// Where the learner stands with their goal as Home is sent it: asked
     /// for none while the last talk they finished turned to support, as
     /// Mobile's recap of such a talk hands no ask; the next talk's does.
+    /// Onboarding's placement chat counts: one that turned to support skips
+    /// the streak goal page, as Mobile's first talk does (#818).
     fn goal_shown(&self) -> EllaResult<streak_goals::GoalStanding> {
         let (_, _, mut standing) = self.goal_standing()?;
         if standing.ask {
             let talks = self.database.ended_talks(&today())?;
-            if let Some((id, _)) = talks.iter().rev().find(|(_, talk)| talk.kind.as_deref() != Some(PLACEMENT_KIND)) {
+            if let Some((id, _)) = talks.last() {
                 if turned_to_support(&self.database.session(id)?) {
                     standing.ask = false;
                 }
@@ -8498,6 +8500,30 @@ mod curriculum_flow_tests {
         service.assess_session(&session.id).unwrap();
         let held = service.bootstrap().unwrap().streak_goal.unwrap();
         assert!(!held.ask, "no ask after a talk that turned to support");
+        assert_eq!(held.choices, vec![7, 14, 30], "the goals are still there to choose");
+        talk_on(&service, "booking-a-cab");
+        assert!(service.bootstrap().unwrap().streak_goal.unwrap().ask);
+    }
+
+    #[test]
+    fn a_placement_chat_asks_for_a_goal_unless_it_turned_to_support() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        let placement = service.start_placement().unwrap();
+        service.send_text_turn(&placement.id, "I like to cook with my mother").unwrap();
+        service.complete_session(&placement.id).unwrap();
+        let asked = service.bootstrap().unwrap().streak_goal.unwrap();
+        assert!(asked.ask, "the page asks after a first talk");
+        assert_eq!(asked.choices, vec![7, 14, 30]);
+
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        let placement = service.start_placement().unwrap();
+        service.send_text_turn(&placement.id, "I had a hard day at school").unwrap();
+        service.database.ella_said(&placement.id, safety::CONCERN_LINE).unwrap();
+        service.complete_session(&placement.id).unwrap();
+        let held = service.bootstrap().unwrap().streak_goal.unwrap();
+        assert!(!held.ask, "no page after a first talk that turned to support");
         assert_eq!(held.choices, vec![7, 14, 30], "the goals are still there to choose");
         talk_on(&service, "booking-a-cab");
         assert!(service.bootstrap().unwrap().streak_goal.unwrap().ask);

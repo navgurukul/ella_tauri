@@ -5600,6 +5600,24 @@ button.quests-sheet__chest { cursor: pointer; }
 .goal-sheet__set { display: flex; align-items: center; justify-content: center; width: 100%; margin-top: 16px; min-height: 56px; }
 .goal-sheet__later { display: flex; align-items: center; justify-content: center; width: 100%; margin-top: 8px; min-height: 48px; }
 
+/* The streak goal page after onboarding's placement chat (Mobile's
+   streak_goal_page.dart): the page's words, flame and goals in a column that
+   scrolls if it must, its two buttons held at the foot. */
+.goal-page { display: flex; flex-direction: column; height: 100%; min-height: 100vh; background: var(--canvas); }
+.goal-page__scroll { flex: 1; overflow-y: auto; padding: 28px 22px 12px; }
+.goal-page.is-tight .goal-page__scroll { padding-top: 10px; }
+.goal-page__body { display: flex; flex-direction: column; width: 100%; max-width: 440px; margin: 0 auto; animation: goal-page-up 420ms ease-out both; }
+.goal-page__title { margin: 0; font-size: 24px; line-height: 1.2; text-align: center; }
+.goal-page__line { margin: 8px 0 0; font-size: 16px; font-weight: 600; line-height: 1.4; text-align: center; color: var(--ink-62); }
+.goal-page.is-tight .goal-page__line { margin-top: 4px; }
+.goal-page__stage { display: flex; justify-content: center; }
+.goal-page__flame { display: block; overflow: visible; }
+.goal-page__foot { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 440px; margin: 0 auto; padding: 0 22px 14px; box-sizing: content-box; }
+.goal-page__commit { width: 100%; background: var(--orange); color: var(--white); }
+.goal-page__commit:not(:disabled):hover { background: #e86e00; }
+.goal-page__later { width: 100%; min-height: 48px; }
+@keyframes goal-page-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .goal-page__body { animation: none; } }
 .goal-options { display: grid; gap: 10px; }
 .goal-option {
   display: flex;

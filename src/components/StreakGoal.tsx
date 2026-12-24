@@ -4,8 +4,8 @@
 // Home's streak card (`_GoalCard`, `_StreakPill`). Every line is Mobile's.
 //
 // What differs from Mobile: Home has no streak sheet, so its streak card
-// carries the goal, and "Pick a goal" there opens this same sheet; and a
-// goal is kept on the laptop, so it is never kept aside to send later.
+// carries the goal, and "Pick a goal" there opens this same sheet. The page
+// that asks after onboarding's placement chat is `StreakGoalPage`.
 import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSheet } from "./Badges";

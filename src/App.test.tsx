@@ -8,7 +8,8 @@ import { levelsAt } from "./lib/curriculum";
 import { dayKey } from "./lib/days";
 import { learnerKey, wordsSeenKey } from "./lib/myWords";
 import { dayNumber, offeredTopics } from "./lib/topics";
-import type { AppSnapshot, Assessment, EllaBridge, PhonemeSpan, SpeechSegment, TurnResult } from "./types";
+import type { AppSnapshot, Assessment, EllaBridge, PhonemeSpan, SpeechSegment, StreakGoalStanding, TurnResult } from "./types";
+import { goalPledgeKey } from "./lib/streakGoalPledge";
 
 /**
  * Noon on the first day from October 2026 on which a new learner, at Step 1 of
@@ -1539,6 +1540,132 @@ describe("Ella levels", () => {
     expect(card).toHaveTextContent("Step 1 of 5");
     expect(card).toHaveTextContent("0% to level 4");
     expect((await bridge.bootstrap()).standing?.placed).toBe(true);
+  });
+
+  /** The streak goal standing the backend sends a signed-in learner, as the
+   * test sets it, and its set_streak_goal, which keeps what it is sent. */
+  function streakGoals(standing: () => StreakGoalStanding, set: (days: number) => Promise<StreakGoalStanding>) {
+    const read = bridge.bootstrap.bind(bridge);
+    const boot = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      return snapshot.learner ? { ...snapshot, streak_goal: standing() } : snapshot;
+    });
+    const kept = vi.fn(set);
+    (bridge as EllaBridge).setStreakGoal = kept;
+    return {
+      kept,
+      done: () => {
+        boot.mockRestore();
+        delete (bridge as EllaBridge).setStreakGoal;
+      },
+    };
+  }
+
+  it("asks a new learner to commit to a streak goal after the placement chat, as Mobile, and keeps it", async () => {
+    let goal: number | null = null;
+    const goals = streakGoals(
+      () => (goal ? { goal: { days: goal, reached: false } } : { choices: [7, 14, 30], ask: true }),
+      async (days) => {
+        goal = days || null;
+        return { goal: { days, reached: false } };
+      },
+    );
+    const sent = vi.spyOn(analytics, "event");
+    try {
+      await reachPlacement("Aarav");
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      expect(await screen.findByRole("heading", { name: "Commit to a streak goal" })).toBeInTheDocument();
+      expect(screen.getByText("Talk with Ella 7 days in a row. Good!")).toBeInTheDocument();
+      expect(sent.mock.calls.some(([name]) => name === "tutorial_complete")).toBe(true);
+      fireEvent.click(screen.getByRole("radio", { name: "30 days in a row, Amazing" }));
+      expect(screen.getByText("Talk with Ella 30 days in a row. Amazing!")).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Commit to my goal" }));
+      });
+      await screen.findByText("Namaste, Aarav!");
+      expect(goals.kept).toHaveBeenCalledWith(30);
+      expect(sent).toHaveBeenCalledWith("streak_goal_set", { days: 30 });
+      expect(await screen.findByTestId("streak-goal")).toHaveTextContent("of 30");
+      expect(screen.queryByTestId("streak-goal-page")).toBeNull();
+    } finally {
+      goals.done();
+    }
+  });
+
+  it("goes straight home after a placement chat that turned to support, and for a learner already on a goal", async () => {
+    let standing: StreakGoalStanding = { choices: [7, 14, 30] };
+    const goals = streakGoals(
+      () => standing,
+      async () => standing,
+    );
+    try {
+      await reachPlacement("Riya");
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await screen.findByText("Namaste, Riya!");
+      expect(screen.queryByTestId("streak-goal-page")).toBeNull();
+      expect(goals.kept).not.toHaveBeenCalled();
+    } finally {
+      goals.done();
+    }
+    cleanup();
+    window.localStorage.clear();
+    standing = { goal: { days: 7, reached: false } };
+    const again = streakGoals(
+      () => standing,
+      async () => standing,
+    );
+    try {
+      await reachPlacement("Kabir");
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await screen.findByText("Namaste, Kabir!");
+      expect(screen.queryByTestId("streak-goal-page")).toBeNull();
+    } finally {
+      again.done();
+    }
+  });
+
+  it("keeps a goal that could not be kept yet on the laptop, and answers the next recap's ask with it", async () => {
+    let goal: number | null = null;
+    let streak = false;
+    const goals = streakGoals(
+      () => (goal ? { goal: { days: goal, reached: false } } : streak ? { choices: [7, 14, 30], ask: true } : {}),
+      async (days) => {
+        if (!streak) throw new Error("A goal needs a streak: talk with Ella first.");
+        goal = days || null;
+        return { goal: { days, reached: false } };
+      },
+    );
+    try {
+      // A skipped chat begins no streak: the page offers the first goals.
+      await reachPlacement("Meera");
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await screen.findByRole("heading", { name: "Commit to a streak goal" });
+      fireEvent.click(screen.getByRole("radio", { name: "14 days in a row, Great" }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Commit to my goal" }));
+      });
+      await screen.findByText("Namaste, Meera!");
+      const pledge = goalPledgeKey(learnerKey(await bridge.bootstrap()));
+      await waitFor(() => expect(window.localStorage.getItem(pledge)).toBe("14"));
+
+      // The first talk's recap asks: the goal kept answers it, unasked.
+      streak = true;
+      fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+      await screen.findByText("End talk");
+      await typeAnswers(3);
+      fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+      await screen.findByRole("heading", { name: "Nice talking, Meera!" });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      });
+      await screen.findByText("Namaste, Meera!");
+      await waitFor(() => expect(goals.kept).toHaveBeenLastCalledWith(14));
+      expect(screen.queryByRole("dialog", { name: "Pick a goal" })).toBeNull();
+      expect(window.localStorage.getItem(pledge)).toBeNull();
+      expect(await screen.findByTestId("streak-goal")).toHaveTextContent("of 14");
+    } finally {
+      goals.done();
+    }
   });
 
   it("counts the tutorial done when onboarding's placement chat is skipped, and never again from Find my level", async () => {
