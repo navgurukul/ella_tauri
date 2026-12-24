@@ -16,6 +16,7 @@ pub mod lesson_steps;
 mod ipc;
 mod machine;
 pub mod news;
+pub mod onboarding_intro;
 pub mod pets;
 pub mod pin;
 pub mod placement_recheck;
@@ -250,6 +251,8 @@ pub fn run() {
             ipc::chain_next,
             ipc::keep_lesson_step,
             ipc::speak_lesson_step,
+            ipc::speak_intro,
+            ipc::keep_onboarding_answer,
             ipc::speak_guess_starter,
             ipc::start_placement,
             ipc::start_chore,

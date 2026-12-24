@@ -880,6 +880,9 @@ button { font-family: inherit; }
 .ella--thinking .ella__eye-line { opacity: 1; }
 .ella--speaking .ella__mouth--smile { opacity: 0; }
 .ella--speaking .ella__mouth--open { opacity: 1; }
+/* The age step's bigger face speaks in Ella's introduction: her open mouth
+   where her smile is. */
+.ella--age .ella__mouth--open { top: 136px; left: 362px; width: 36px; height: 28px; }
 
 /* A talk partner's mouth, drawn once as one path over their face
    (`MouthDrawing`): their smile at rest, an open mouth while they talk. */
@@ -2759,6 +2762,61 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
   pointer-events: none;
 }
 .ob-step--top { align-items: flex-start; padding: 130px 44px 0; }
+/* Ella's introduction (Mobile's _IntroStep): her hello, four cards and three
+   questions above her, a bar of one segment a page at the top. She steps
+   aside, small in the corner, for the long list of languages, and on a
+   window too short for a page above her. */
+.intro { position: absolute; inset: 0; }
+.intro__top { position: absolute; top: 28px; left: 36px; right: 36px; z-index: 20; display: flex; align-items: center; gap: 18px; height: 46px; }
+.intro__back { position: static; flex: none; }
+.intro__bar { display: flex; flex: 1; gap: 4px; max-width: 520px; margin: 0 auto; padding: 0; list-style: none; }
+.intro__bar li { position: relative; flex: 1; height: 6px; overflow: hidden; border-radius: 3px; background: var(--ink-12, rgba(38, 38, 38, 0.12)); }
+.intro__bar li.is-done { background: var(--violet); }
+.intro__bar li i { position: absolute; inset: 0; background: var(--violet); transform-origin: left; animation: intro-clock linear both; }
+@keyframes intro-clock { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.intro__page { position: absolute; inset: 110px 44px auto; z-index: 10; display: flex; flex-direction: column; align-items: center; max-width: 640px; margin: 0 auto; text-align: center; animation: intro-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.intro__tap { padding: 0; border: none; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.intro__tap:focus-visible { outline: 3px solid var(--violet); outline-offset: 8px; border-radius: 24px; }
+.intro__hello { display: flex; flex-direction: column; gap: 10px; margin-top: 40px; padding: 28px 36px; border-radius: 24px; background: var(--white); box-shadow: 0 18px 40px rgba(124, 58, 237, 0.16); }
+.intro__hello-title { font-size: 34px; line-height: 1.15; }
+.intro__hello-line { font-size: 16px; font-weight: 600; color: var(--ink-70, rgba(38, 38, 38, 0.7)); }
+.intro__icon { display: flex; align-items: center; justify-content: center; width: 96px; height: 96px; margin-bottom: 22px; border-radius: 50%; background: var(--lilac, #efe5ff); color: var(--violet); }
+.intro__title { font-size: 30px; line-height: 1.15; }
+.intro__line { margin-top: 10px; font-size: 16px; font-weight: 500; line-height: 1.4; color: var(--ink-62); }
+.intro__hint { margin-top: 18px; font-size: 13px; font-weight: 600; color: var(--ink-40, rgba(38, 38, 38, 0.4)); }
+.intro__asked { margin: 0 0 22px; font-size: 28px; line-height: 1.2; }
+.intro__question.is-long .intro__asked { font-size: 24px; }
+.intro__choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.intro__question.is-long .intro__choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; width: 520px; max-width: 100%; }
+.intro__choice { min-height: 48px; padding: 0 22px; border: 1.5px solid var(--ink-14, rgba(38, 38, 38, 0.14)); border-radius: var(--r-pill); background: var(--white); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.intro__choice:hover { border-color: var(--violet); }
+.intro__choice.is-picked { border-color: var(--violet); background: var(--violet); color: var(--white); }
+.intro__skip { margin-top: 18px; font-size: 14px; color: var(--ink-50, rgba(38, 38, 38, 0.5)); text-decoration: underline; }
+.intro-word { transition: color 120ms; }
+.intro-word.is-now { color: var(--violet); }
+.intro-word.is-ahead { opacity: 0.45; }
+.ella--intro { transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1); }
+/* Aside, she peeks up small from the corner rather than leaving the window. */
+.ella--intro:not(.is-up) { transform: translate(560px, 40px) rotate(14deg) scale(0.42); }
+.ella--intro.is-up.is-hopping { animation: intro-hop 900ms ease-out 1 both; }
+@keyframes intro-pop { from { opacity: 0; transform: translateY(16px) scale(0.92); } to { opacity: 1; transform: none; } }
+@keyframes intro-hop {
+  0% { transform: translateY(0); }
+  40% { transform: translateY(-60px); }
+  80% { transform: translateY(0); }
+  90% { transform: scale(1.06, 0.92); }
+  100% { transform: none; }
+}
+@media (max-height: 760px) {
+  .ella--intro.is-up { transform: translate(560px, 40px) rotate(14deg) scale(0.42); animation: none; }
+  .intro__page { top: 96px; }
+}
+.intro.is-still .intro__page,
+.intro.is-still .ella--intro { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .intro__page, .ella--intro { animation: none; }
+}
+
 .ob-step__column {
   display: flex;
   flex-direction: column;

@@ -16,6 +16,8 @@ import { tooShort, wentWell } from "./notes";
 import { catalogueTopic, dayNumber, offeredTopics, openingFor, RECENT_TOPICS } from "./topics";
 import type {
   AppSnapshot,
+  IntroField,
+  OnboardingAnswers,
   ProfileEntry,
   Assessment,
   DayActivity,
@@ -214,6 +216,9 @@ class TauriBridge implements EllaBridge {
   keepLessonStep = (skill: string, answers: string) => invoke<KeptStep>("keep_lesson_step", { skill, answers });
   speakLessonStep = (skill: string, index: number) =>
     invoke<SpokenLine>("speak_lesson_step", { skill, index });
+  speakIntro = (page: number) => invoke<SpokenLine>("speak_intro", { page });
+  keepOnboardingAnswer = (field: IntroField, value: string | null) =>
+    invoke<OnboardingAnswers>("keep_onboarding_answer", { field, value });
   sendTextTurn = (sessionId: string, text: string, button = false) =>
     invoke<TurnResult>("send_text_turn", { sessionId, text, button });
   sendVoiceTurn = ({ sessionId, samples, sampleRate, browserTranscript }: VoiceTurnInput) =>

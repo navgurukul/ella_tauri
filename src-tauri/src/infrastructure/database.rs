@@ -308,6 +308,7 @@ fn migrate_connection(connection: &Connection) -> EllaResult<()> {
     add_quests(connection)?;
     add_lesson_steps(connection)?;
     add_pets(connection)?;
+    add_onboarding_answers(connection)?;
     Ok(())
 }
 
@@ -381,6 +382,38 @@ impl Database {
         self.connection()?
             .execute("UPDATE learner SET signed_out = 1 WHERE id = 1", [])?;
         Ok(())
+    }
+
+    /// What the learner answered in Ella's introduction.
+    pub fn onboarding_answers(&self) -> EllaResult<crate::onboarding_intro::OnboardingAnswers> {
+        let connection = self.connection()?;
+        let answers = connection
+            .query_row(
+                "SELECT mother_tongue, practice_time, daily_minutes FROM learner WHERE id = 1",
+                [],
+                |row| {
+                    Ok(crate::onboarding_intro::OnboardingAnswers {
+                        mother_tongue: row.get(0)?,
+                        practice_time: row.get(1)?,
+                        daily_minutes: row.get(2)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(answers.unwrap_or_default())
+    }
+
+    /// Keeps one answer, or with `None` drops it, as `onboarding_intro::answer`
+    /// names its column. Only while signed in: false, with nothing written,
+    /// otherwise.
+    pub fn keep_onboarding_answer(&self, column: &str, value: Option<&str>) -> EllaResult<bool> {
+        let sql = match column {
+            "mother_tongue" => "UPDATE learner SET mother_tongue = ?1 WHERE id = 1 AND signed_out = 0",
+            "practice_time" => "UPDATE learner SET practice_time = ?1 WHERE id = 1 AND signed_out = 0",
+            "daily_minutes" => "UPDATE learner SET daily_minutes = CAST(?1 AS INTEGER) WHERE id = 1 AND signed_out = 0",
+            _ => return Err(EllaError::Validation("Ella does not ask that.".into())),
+        };
+        Ok(self.connection()?.execute(sql, params![value])? > 0)
     }
 
     /// Store the avatar colour and hand back the learner with it. Only while
@@ -2434,6 +2467,22 @@ fn add_learner_profile(connection: &Connection) -> EllaResult<()> {
     Ok(())
 }
 
+/// What the learner tapped in Ella's introduction (`crate::onboarding_intro`),
+/// each one of its question's choices, or null: not asked, or skipped. Added
+/// the way `age` was, so v0.1.6 can still open the database.
+fn add_onboarding_answers(connection: &Connection) -> EllaResult<()> {
+    for (column, ddl) in [
+        ("mother_tongue", "ALTER TABLE learner ADD COLUMN mother_tongue TEXT"),
+        ("practice_time", "ALTER TABLE learner ADD COLUMN practice_time TEXT"),
+        ("daily_minutes", "ALTER TABLE learner ADD COLUMN daily_minutes INTEGER"),
+    ] {
+        if !has_column(connection, "learner", column)? {
+            connection.execute(ddl, [])?;
+        }
+    }
+    Ok(())
+}
+
 /// The learner's PIN (`crate::pin`), hashed. Null until they choose one:
 /// learners saved before PINs choose theirs the next time they are in.
 /// Added the way `age` was, so v0.1.6 can still open the database.
@@ -3978,7 +4027,10 @@ mod tests {
                     "level_code",
                     "step",
                     "placed",
-                    "pin_hash"
+                    "pin_hash",
+                    "mother_tongue",
+                    "practice_time",
+                    "daily_minutes"
                 ]
                 .map(|column| format!("Text({column:?})"))
             );
@@ -4377,8 +4429,8 @@ mod tests {
         assert_eq!(database.ledger_state("a2").unwrap(), Some((400, true)));
     }
 
-    const RAVI_SIGNED_IN: &str = "Integer(1) | Text(\"Ravi\") | Integer(20) | Text(\"Morning Meadow\") | Text(\"2026-09-21T08:00:00+00:00\") | Null | Text(\"films\") | Text(\"#FF8800\") | Integer(0) | Null | Null | Integer(0) | Null";
-    const ASHA_SIGNED_OUT: &str = "Integer(1) | Text(\"Asha\") | Integer(14) | Text(\"Morning Meadow\") | Text(\"2026-09-20T08:00:00+00:00\") | Text(\"AH-sha\") | Text(\"cricket\") | Text(\"#7C5CFF\") | Integer(1) | Null | Null | Integer(0) | Null";
+    const RAVI_SIGNED_IN: &str = "Integer(1) | Text(\"Ravi\") | Integer(20) | Text(\"Morning Meadow\") | Text(\"2026-09-21T08:00:00+00:00\") | Null | Text(\"films\") | Text(\"#FF8800\") | Integer(0) | Null | Null | Integer(0) | Null | Null | Null | Null";
+    const ASHA_SIGNED_OUT: &str = "Integer(1) | Text(\"Asha\") | Integer(14) | Text(\"Morning Meadow\") | Text(\"2026-09-20T08:00:00+00:00\") | Text(\"AH-sha\") | Text(\"cricket\") | Text(\"#7C5CFF\") | Integer(1) | Null | Null | Integer(0) | Null | Null | Null | Null";
 
     #[test]
     fn the_multi_learner_layout_folds_back_into_whoever_was_signed_in() {
@@ -5111,7 +5163,7 @@ mod tests {
         assert_eq!(changed.len(), 1, "only the learner row changes: {changed:?}");
         // `signed_out` was 0, followed by the level, the step and the placement
         // nothing has set yet, and no PIN.
-        assert!(changed[0].starts_with("learner:") && changed[0].ends_with("Integer(0) | Null | Null | Integer(0) | Null"));
+        assert!(changed[0].starts_with("learner:") && changed[0].ends_with("Integer(0) | Null | Null | Integer(0) | Null | Null | Null | Null"));
         assert_eq!(after.len(), before.len(), "nothing was deleted");
         assert_eq!(database.session(&session).unwrap().messages.len(), 5);
 
