@@ -1005,3 +1005,32 @@ fn an_islands_chest_holds_its_souvenir_for_a_learner_who_had_a_pet_when_they_cro
     switch_to(&mut later, "dodo", 3, false);
     assert!(chest_souvenir(1, Some(&later), at(2)).is_some());
 }
+
+#[test]
+fn a_streak_goal_reached_earns_its_shells_by_its_run_and_days_after_the_milestone() {
+    let talk = TalkDone {
+        id: "talk-1".into(),
+        milestone: Some(7),
+        goal: Some(("2026-12-18".into(), 7)),
+        ..TalkDone::default()
+    };
+    let earned = earnings(&talk, MONDAY);
+    assert_eq!(
+        earned.iter().map(|earning| earning.reason).collect::<Vec<_>>(),
+        vec![DAY_REASON, MILESTONE_REASON, crate::streak_goals::GOAL_REASON]
+    );
+    assert_eq!(
+        earned[2],
+        Earning {
+            reason: crate::streak_goals::GOAL_REASON,
+            of: "2026-12-18:7".into(),
+            shells: 25,
+            days: Some(7)
+        }
+    );
+    // A goal off the ladder earns nothing.
+    assert_eq!(
+        earnings(&TalkDone { milestone: None, goal: Some(("2026-12-18".into(), 9)), ..talk }, MONDAY).len(),
+        1
+    );
+}

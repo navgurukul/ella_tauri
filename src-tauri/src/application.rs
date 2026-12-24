@@ -44,6 +44,7 @@ use crate::{
     placement_recheck,
     pets,
     quests,
+    streak_goals,
     vocab,
     notes,
     progress::{self, ProgressMap, SkillProgress},
@@ -538,6 +539,7 @@ impl AppService {
         let mut quests = None;
         let mut shells = None;
         let mut pet = None;
+        let mut streak_goal = None;
         if let Some(learner) = &learner {
             if self.island_map {
                 path = self.island_path(learner).unwrap_or_else(|error| {
@@ -554,6 +556,10 @@ impl AppService {
                 });
                 pet = self.home_pet().unwrap_or_else(|error| {
                     eprintln!("[pets] could not read the learner's pet: {error}");
+                    None
+                });
+                streak_goal = self.goal_shown().map(Some).unwrap_or_else(|error| {
+                    eprintln!("[streak goals] could not read the learner's goal: {error}");
                     None
                 });
             }
@@ -619,6 +625,7 @@ impl AppService {
             quests,
             shells,
             pet,
+            streak_goal,
             engine_status: self.engine.status(),
         })
     }
@@ -885,6 +892,14 @@ impl AppService {
                 counted_before,
             )
         };
+        // The streak goal this talk reached, by the run it is on: once, by
+        // the talk that made today count, as the milestone is.
+        let goal = if support || !days.contains(&day) {
+            None
+        } else {
+            let (run, _, standing) = self.goal_standing()?;
+            streak_goals::reached_now(&standing, run.start, run.days, counted_before)
+        };
         let now_at = position_of(&assessment.standing);
         let crossed = self
             .database
@@ -902,6 +917,7 @@ impl AppService {
                 .filter(|_| assessment.advanced == Some(Advance::Level))
                 .map(|position| position.level.clone()),
             milestone,
+            goal,
         };
         let now = Utc::now().to_rfc3339();
         for earning in pets::earnings(&talk, &day) {
@@ -914,6 +930,55 @@ impl AppService {
             }
         }
         Ok(())
+    }
+
+    /// The learner's run of days talked, the goal kept last for it, and where
+    /// they stand with it (`streak_goals::standing`), by the laptop's day.
+    fn goal_standing(&self) -> EllaResult<(streak_goals::Run, Option<u32>, streak_goals::GoalStanding)> {
+        let days: Vec<String> = self.database.progress()?.days.into_iter().map(|day| day.day).collect();
+        let run = streak_goals::run_of(&days, Local::now().date_naive());
+        let latest = match run.start {
+            Some(start) => self.database.streak_goal(&start.format("%Y-%m-%d").to_string())?,
+            None => None,
+        };
+        Ok((run, latest, streak_goals::standing(latest, run.days)))
+    }
+
+    /// Where the learner stands with their goal as Home is sent it: asked
+    /// for none while the last talk they finished turned to support, as
+    /// Mobile's recap of such a talk hands no ask; the next talk's does.
+    fn goal_shown(&self) -> EllaResult<streak_goals::GoalStanding> {
+        let (_, _, mut standing) = self.goal_standing()?;
+        if standing.ask {
+            let talks = self.database.ended_talks(&today())?;
+            if let Some((id, _)) = talks.iter().rev().find(|(_, talk)| talk.kind.as_deref() != Some(PLACEMENT_KIND)) {
+                if turned_to_support(&self.database.session(id)?) {
+                    standing.ask = false;
+                }
+            }
+        }
+        Ok(standing)
+    }
+
+    /// Sets the learner's streak goal to `days`, 0 being "Not now", as Ella
+    /// Mobile's route does (`streak_goals::may_set`): only with the island
+    /// map on, on a streak, and to one of the goals offered. Answers with
+    /// where they stand after.
+    pub fn set_streak_goal(&self, days: u32) -> EllaResult<streak_goals::GoalStanding> {
+        if !self.island_map {
+            return Err(EllaError::NotFound("There are no streak goals here yet.".into()));
+        }
+        self.database
+            .signed_in_learner()?
+            .ok_or_else(|| EllaError::Conflict("Tell Ella your name first.".into()))?;
+        let (run, latest, _) = self.goal_standing()?;
+        if streak_goals::may_set(latest, run.days, days)? {
+            if let Some(start) = run.start {
+                self.database
+                    .keep_streak_goal(&start.format("%Y-%m-%d").to_string(), days, &Utc::now().to_rfc3339())?;
+            }
+        }
+        Ok(self.goal_standing()?.2)
     }
 
     /// The pet's page (`pets::page`), with the island map on.
@@ -6182,6 +6247,7 @@ mod tests {
             "saved_learner",
             "shells",
             "standing",
+            "streak_goal",
             "talks_to_lesson",
             "tomorrow_topic",
             "topics",
@@ -6197,6 +6263,7 @@ mod tests {
         assert_eq!(fresh["path"], serde_json::Value::Null, "signed out: no island map");
         assert_eq!(fresh["quests"], serde_json::Value::Null, "signed out: no quests");
         assert_eq!(fresh["shells"], serde_json::Value::Null, "signed out: no shells");
+        assert_eq!(fresh["streak_goal"], serde_json::Value::Null, "signed out: no streak goal");
         assert_eq!(fresh["talks_to_lesson"], serde_json::Value::Null, "signed out: nothing to count down");
         assert_eq!(fresh["saved_learner"], serde_json::Value::Null);
         assert_eq!(fresh["placement_recheck_due"], false, "signed out: no level check owed");
@@ -8366,6 +8433,83 @@ mod curriculum_flow_tests {
         );
         let fourth = talk_on(&service, "doctor-clinic");
         assert!(shells_of_talk(&service, &fourth.session_id).is_empty(), "day three counted already");
+    }
+
+    #[test]
+    fn a_streak_goal_is_set_as_mobile_allows_and_the_talk_that_reaches_it_earns_its_shells_once() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        // No streak yet: nothing to choose, and no goal can be set.
+        assert_eq!(service.bootstrap().unwrap().streak_goal, Some(streak_goals::GoalStanding::default()));
+        assert!(service.set_streak_goal(7).is_err());
+        for days in (1..=6).rev() {
+            let talk = talk_on(&service, "street-food");
+            service.database.backdate(&talk.session_id, days).unwrap();
+        }
+        // Six days to yesterday: asked, from 7, 14 and 30.
+        let asked = service.bootstrap().unwrap().streak_goal.unwrap();
+        assert_eq!(asked, streak_goals::GoalStanding { goal: None, choices: vec![7, 14, 30], ask: true });
+        assert!(service.set_streak_goal(50).is_err(), "not one of the choices");
+        let set = service.set_streak_goal(7).unwrap();
+        assert_eq!(set.goal, Some(streak_goals::Goal { days: 7, reached: false }));
+        assert!(!set.ask && set.choices.is_empty());
+        assert!(service.set_streak_goal(0).is_err(), "Not now never drops a goal that runs");
+        assert_eq!(service.set_streak_goal(7).unwrap(), set, "the same again changes nothing");
+        // Day seven: the goal is reached, its shells kept by the run and the
+        // goal, and the next is asked.
+        let run = (Local::now().date_naive() - chrono::Duration::days(6)).format("%Y-%m-%d").to_string();
+        let seventh = talk_on(&service, "booking-a-cab");
+        assert!(
+            shells_of_talk(&service, &seventh.session_id)
+                .contains(&(streak_goals::GOAL_REASON.to_owned(), format!("{run}:7"), 25)),
+            "the 7-day goal's shells: {:?}",
+            shells_of_talk(&service, &seventh.session_id)
+        );
+        let reached = service.bootstrap().unwrap().streak_goal.unwrap();
+        assert_eq!(
+            reached,
+            streak_goals::GoalStanding {
+                goal: Some(streak_goals::Goal { days: 7, reached: true }),
+                choices: vec![14, 30, 50],
+                ask: true
+            }
+        );
+        let again = talk_on(&service, "doctor-clinic");
+        assert!(
+            !shells_of_talk(&service, &again.session_id).iter().any(|(reason, _, _)| reason == streak_goals::GOAL_REASON),
+            "today counted already"
+        );
+        // Not now: not asked again this run, the goals still there to choose.
+        let later = service.set_streak_goal(0).unwrap();
+        assert_eq!(later, streak_goals::GoalStanding { goal: None, choices: vec![14, 30, 50], ask: false });
+        assert_eq!(service.set_streak_goal(14).unwrap().goal, Some(streak_goals::Goal { days: 14, reached: false }));
+    }
+
+    #[test]
+    fn a_talk_turned_to_support_asks_for_no_goal_and_the_next_talk_does() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        let talk = talk_on(&service, "street-food");
+        service.database.backdate(&talk.session_id, 1).unwrap();
+        let session = service.start_session("street-food").unwrap();
+        service.send_text_turn(&session.id, "I had a hard day at school").unwrap();
+        service.database.ella_said(&session.id, safety::CONCERN_LINE).unwrap();
+        service.complete_session(&session.id).unwrap();
+        service.assess_session(&session.id).unwrap();
+        let held = service.bootstrap().unwrap().streak_goal.unwrap();
+        assert!(!held.ask, "no ask after a talk that turned to support");
+        assert_eq!(held.choices, vec![7, 14, 30], "the goals are still there to choose");
+        talk_on(&service, "booking-a-cab");
+        assert!(service.bootstrap().unwrap().streak_goal.unwrap().ask);
+    }
+
+    #[test]
+    fn streak_goals_are_neither_shown_nor_set_with_the_map_off() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard));
+        talk_on(&service, "street-food");
+        assert_eq!(service.bootstrap().unwrap().streak_goal, None);
+        assert!(service.set_streak_goal(7).is_err());
     }
 
     /// A talk on `topic_id` begun yesterday, left open, then taken up again,

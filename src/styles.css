@@ -5587,6 +5587,63 @@ button.quests-sheet__chest { cursor: pointer; }
 .quest-row__bar > span { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
 .quests-sheet__go { display: flex; align-items: center; justify-content: center; gap: 8px; width: calc(100% - 48px); margin: 16px 24px 0; min-height: 56px; }
 
+/* Streak goals (`StreakGoal.tsx`), in Mobile's streak colours: the ink
+   #8A3D00, the wash #FFEBD9 and the flame's orange. */
+.goal-sheet__card { padding: 0 0 22px; overflow-x: hidden; }
+.goal-sheet__stage { display: flex; justify-content: center; align-items: flex-end; height: 128px; padding-top: 22px; background: #ffebd9; overflow: hidden; }
+.goal-sheet__stage .ella { position: relative; right: auto; bottom: auto; flex: none; }
+.goal-sheet__body { padding: 18px 24px 0; }
+.goal-sheet__kicker { margin: 0; font-family: var(--mono, monospace); font-size: 11.5px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #8a3d00; }
+.goal-sheet__title { margin: 6px 0 4px; font-size: 26px; line-height: 30px; }
+.goal-sheet__line { margin: 0 0 16px; font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--ink-72); }
+.goal-sheet__failed { margin: 12px 0 0; font-size: 13.5px; font-weight: 700; color: var(--pink, #ff2d87); }
+.goal-sheet__set { display: flex; align-items: center; justify-content: center; width: 100%; margin-top: 16px; min-height: 56px; }
+.goal-sheet__later { display: flex; align-items: center; justify-content: center; width: 100%; margin-top: 8px; min-height: 48px; }
+
+.goal-options { display: grid; gap: 10px; }
+.goal-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 10px 18px 10px 16px;
+  border: 2px solid rgba(38, 38, 38, 0.12);
+  border-radius: 18px;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+.goal-option.is-picked { border-color: var(--orange); background: #ffebd9; }
+.goal-option:focus-visible { outline: 2px solid var(--violet); outline-offset: 3px; }
+.goal-option:disabled { cursor: default; }
+.goal-option__days { flex: 1; font-size: 18px; line-height: 22px; }
+.goal-option__size { font-size: 14px; font-weight: 700; color: #8a3d00; }
+.flame--goal { width: 19px; height: 22px; }
+.flame--goal i:first-child { left: 2px; top: 4px; width: 15px; height: 15px; background: var(--orange); }
+.flame--goal i:last-child { left: 6px; top: 11px; width: 7px; height: 7px; background: #ffd547; }
+.flame--goal.is-unlit i:first-child { background: rgba(38, 38, 38, 0.18); }
+.flame--goal.is-unlit i:last-child { background: var(--white); }
+
+/* The goal on Home's streak card: white on its orange. */
+.streak-head__goal { font-size: 0.62em; color: rgba(255, 255, 255, 0.62); }
+.streak-goal { display: block; width: 100%; margin-top: 14px; padding: 12px 14px; border: none; border-radius: 16px; background: rgba(255, 255, 255, 0.16); color: var(--white); font: inherit; text-align: left; }
+.streak-goal--pick { cursor: pointer; }
+.streak-goal--pick:hover { background: rgba(255, 255, 255, 0.24); }
+.streak-goal--pick:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }
+.streak-goal__label { display: block; margin: 0; font-size: 11px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.8; }
+.streak-goal__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.streak-goal__day { display: block; font-size: 17px; line-height: 22px; }
+.streak-goal__left { font-size: 13px; font-weight: 700; opacity: 0.9; }
+.streak-goal__bar { height: 8px; margin-top: 8px; overflow: hidden; border-radius: 4px; background: rgba(255, 255, 255, 0.28); }
+.streak-goal__bar i { display: block; height: 100%; border-radius: 4px; background: var(--white); }
+
+@media (prefers-reduced-motion: reduce) {
+  .goal-option { transition: none; }
+}
+
 .chest-celebration {
   position: fixed;
   inset: 0;

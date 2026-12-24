@@ -9,6 +9,7 @@ import { DailyWordCard } from "./WordOfTheDay";
 import { IslandStrip, QUICK_PRACTICE, withStep } from "./IslandMap";
 import { PetStrip } from "./Pets";
 import { ShellGlyph } from "./Quests";
+import { GoalOnStreak, runningGoal } from "./StreakGoal";
 import {
   moreTalks,
   recommendedTopicId,
@@ -52,6 +53,7 @@ export function HomeScreen({
   onQuests,
   onFriends,
   onShells,
+  onPickGoal,
 }: {
   snapshot: AppSnapshot;
   /** The island map, from its card on the rail, while it is switched on. */
@@ -64,6 +66,8 @@ export function HomeScreen({
   /** Where the shells counter leads, with the island map on: the Shop, where
    * they are spent, or before the learner has a friend, Friends. */
   onShells?: () => void;
+  /** Opens the sheet to pick a streak goal, while none runs. */
+  onPickGoal?: () => void;
   busy: boolean;
   /** How Ella greets the learner, as on Ella Mobile: eager for the next talk,
    * or happy once they have finished one. */
@@ -89,6 +93,8 @@ export function HomeScreen({
   const name = snapshot.learner?.name ?? "friend";
   const digest = weeklyDigest(snapshot.progress);
   const run = streak(snapshot.progress);
+  // The streak goal that runs, as Mobile's streak pill shows it: "4/7".
+  const goal = runningGoal(snapshot.streak_goal);
   // `streak` marks today "done" once the learner has given an answer today, so
   // a remaining "today" cell means they have not said anything to Ella yet.
   const talkedToday = !run.week.some((day) => day.state === "today");
@@ -267,9 +273,16 @@ export function HomeScreen({
             <div className="streak-head">
               <FlameGlyph />
               <div>
-                <strong className="display">
-                  {run.days} {run.days === 1 ? "day" : "days"}
-                </strong>
+                {goal ? (
+                  <strong className="display" aria-label={`${run.days} of ${goal.days} days`}>
+                    {run.days}
+                    <span className="streak-head__goal">/{goal.days}</span> {goal.days === 1 ? "day" : "days"}
+                  </strong>
+                ) : (
+                  <strong className="display">
+                    {run.days} {run.days === 1 ? "day" : "days"}
+                  </strong>
+                )}
                 <small>talking streak</small>
               </div>
             </div>
@@ -290,6 +303,7 @@ export function HomeScreen({
                 ? "Nice, today is already done."
                 : `Talk today to make it ${run.days + 1}!`}
             </p>
+            <GoalOnStreak standing={snapshot.streak_goal} days={run.days} onPick={onPickGoal} />
           </section>
 
           <section className="card card--week">

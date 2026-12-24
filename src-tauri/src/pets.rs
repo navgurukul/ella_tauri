@@ -25,9 +25,10 @@
 //!   each is earned once; buying never touches XP.
 //!
 //! What differs from Mobile:
-//! - Desktop has neither Mobile's streak goals nor the chest at the end of a
-//!   placement, so neither earns shells here yet; a streak milestone earns
-//!   its shells, though the recap has no celebration of its own for it.
+//! - Desktop has no chest at the end of a placement, so it earns no shells
+//!   here yet; a streak milestone earns its shells, though the recap has no
+//!   celebration of its own for it. A streak goal reached earns its own
+//!   (`crate::streak_goals`).
 //! - The day is the laptop's own, as the streak's is.
 //!
 //! Every number and every line here is Mobile's, changed there first.
@@ -133,6 +134,9 @@ pub struct TalkDone {
     pub level_up: Option<String>,
     /// The streak milestone it reached, in days.
     pub milestone: Option<u32>,
+    /// The streak goal it reached: the run's first day and the goal's days
+    /// (`crate::streak_goals::reached_now`).
+    pub goal: Option<(String, u32)>,
 }
 
 /// One thing a talk can earn shells for: its reason and what it was for,
@@ -147,8 +151,8 @@ pub struct Earning {
 }
 
 /// What `talk`, ending on `day` (`YYYY-MM-DD`), may earn, in the order the
-/// recap lists it: the day's first talk, a streak milestone, a stop, an
-/// island and a level. Each is earned once, by its reason and what it was
+/// recap lists it: the day's first talk, a streak milestone, a streak goal,
+/// a stop, an island and a level. Each is earned once, by its reason and what it was
 /// for: kept again, it adds nothing. The island chest's bonus is
 /// `crate::quests`', kept as the crossing is.
 pub fn earnings(talk: &TalkDone, day: &str) -> Vec<Earning> {
@@ -169,6 +173,13 @@ pub fn earnings(talk: &TalkDone, day: &str) -> Vec<Earning> {
         .and_then(|days| milestone_shells(days).map(|shells| (days, shells)))
     {
         earn(MILESTONE_REASON, day.to_owned(), shells, Some(days));
+    }
+    if let Some((run, days, shells)) = talk
+        .goal
+        .as_ref()
+        .and_then(|(run, days)| crate::streak_goals::goal_shells(*days).map(|shells| (run, *days, shells)))
+    {
+        earn(crate::streak_goals::GOAL_REASON, crate::streak_goals::goal_ref(run, days), shells, Some(days));
     }
     if talk.kind.as_deref() == Some(LESSON_KIND) && talk.counted {
         earn(STOP_REASON, talk.id.clone(), EARN_STOP, None);

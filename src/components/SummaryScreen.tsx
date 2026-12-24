@@ -35,6 +35,7 @@ import type {
   SkillAim,
   SkillGrowth,
   Standing,
+  StreakGoalStanding,
   TalkWords,
   WordShown,
   WordsRecap,
@@ -77,7 +78,12 @@ export function SummaryScreen({
   crossing = null,
   onIslands,
   quests = null,
+  streakGoal = null,
 }: {
+  /** Where the learner stands with their streak goal, once the backend's
+   * figures with this talk in them arrive: the recap says a goal reached,
+   * and counts tomorrow towards one that runs. */
+  streakGoal?: StreakGoalStanding | null;
   /** The island this talk crossed, once the backend says so: shown in a
    * talk's band, never a role's (`recapShowsCrossing`). */
   crossing?: IslandCrossing | null;
@@ -119,6 +125,11 @@ export function SummaryScreen({
   }, [assessment?.session_id, assessment?.advanced]);
 
   const [streakRun] = useState(() => streakRecap(before, summary.turns > 0));
+  // The goal this talk reached, by making today count (Mobile's "Goal
+  // reached!"); and the one that runs, for tomorrow's "Day 5 of 7".
+  const goal = streakGoal?.goal ?? null;
+  const goalReached = Boolean(goal?.reached && goal.days === streakRun.to && streakRun.to > streakRun.from);
+  const goalAhead = goal && !goal.reached && streakRun.to + 1 <= goal.days ? goal.days : null;
 
   const chore = summary.chore ?? null;
   const notes = assessment?.notes ?? null;
@@ -227,7 +238,7 @@ export function SummaryScreen({
             </div>
           )}
           {questsAlone && questsDone && <RecapQuestsTile quests={questsDone} />}
-          <StreakTile run={streakRun} />
+          <StreakTile run={goalReached ? { ...streakRun, chip: "Goal reached!" } : streakRun} />
         </div>
 
         <footer className="recap__foot">
@@ -238,7 +249,9 @@ export function SummaryScreen({
             {streakRun.counted && (
               <span className="recap-next__day">
                 <FlameGlyph className="flame--chip" />
-                <span className="display">Day {streakRun.to + 1}</span>
+                <span className="display">
+                  {goalAhead ? `Day ${streakRun.to + 1} of ${goalAhead}` : `Day ${streakRun.to + 1}`}
+                </span>
               </span>
             )}
           </div>
