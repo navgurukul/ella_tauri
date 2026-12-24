@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { IslandMapScreen } from "./IslandMap";
-import { ellaBounce, goLabel, tagOffset } from "./IslandStop";
+import { ellaBounce, goLabel, petStands, tagOffset, type StopPet } from "./IslandStop";
 import { AVATARS } from "../lib/avatar";
 import { LOOKS, MAP, Trail } from "../lib/islandLook";
 import { StopButton, type StopState } from "../lib/islandArt/trailStone";
@@ -24,7 +24,7 @@ function path(change: Partial<PathView> = {}): PathView {
   };
 }
 
-function renderMap(change: Partial<PathView> = {}, busy = false) {
+function renderMap(change: Partial<PathView> = {}, busy = false, pet: StopPet | null = null) {
   const onLesson = vi.fn();
   const onTalk = vi.fn();
   const view = render(
@@ -38,6 +38,7 @@ function renderMap(change: Partial<PathView> = {}, busy = false) {
       onNews={vi.fn()}
       newsToday={false}
       avatar={AVATARS[2]}
+      pet={pet}
     />,
   );
   const stop = view.container.querySelector(".island-stop") as SVGGElement;
@@ -95,6 +96,52 @@ describe("the learner's stop on the island map, as Mobile's", () => {
     expect((tag as HTMLElement).style.background).not.toBe("");
     fireEvent.click(stop.querySelector('[role="button"]')!);
     expect(onTalk).toHaveBeenCalledTimes(1);
+  });
+
+  const TARU: StopPet = { animal: "leopard", stage: "young", wears: {} };
+
+  it("is their pet once they have one, standing on a walked stone in their button's place, and starts a talk", () => {
+    const { stop, onTalk } = renderMap({ part: 1, talks_left: 1 }, false, TARU);
+    expect(stop.getAttribute("data-state")).toBe("current");
+    const friend = stop.querySelector(".island-go__friend") as SVGGElement;
+    expect(friend.getAttribute("data-animal")).toBe("leopard");
+    expect(friend.getAttribute("data-stage")).toBe("young");
+    // As wide as the button, the stone drawn under it.
+    const figure = friend.querySelector(".pet-figure") as SVGSVGElement;
+    expect(figure.getAttribute("width")).toBe("68");
+    expect(figure.getAttribute("data-stage")).toBe("young");
+    expect(friend.querySelectorAll("path").length).toBeGreaterThan(0);
+    expect(friend.firstElementChild).not.toBe(figure);
+    // No button: no avatar, ring or badge; the tag still says what is next.
+    expect(stop.querySelector(".avatar-rising-in")).toBeNull();
+    expect(stop.querySelector(".island-go__ring")).toBeNull();
+    expect(stop.querySelector(".ella-face")).toBeNull();
+    expect(screen.getByText("1 more talk", { selector: ".island-tag__pill" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Start a talk" }));
+    expect(onTalk).toHaveBeenCalledTimes(1);
+  });
+
+  it("has the pet wait on the walked path's last stop, with no tick, and wear its things", () => {
+    const { stop } = renderMap({ walked: 4, part: 0, talks_left: 2 }, false, { ...TARU, wears: { head: "cap" } });
+    expect(stop.getAttribute("data-state")).toBe("waiting");
+    expect(stop.querySelector(".island-go__friend")).not.toBeNull();
+    expect(stop.querySelector(".island-go__tick")).toBeNull();
+    expect(stop.querySelector('.pet-figure [id$="wear-head"]')!.childElementCount).toBeGreaterThan(0);
+  });
+
+  it("gives the stop to Ella once her lesson is ready, the pet or no", () => {
+    const { stop } = renderMap({ ready: true, part: 2, talks_left: undefined }, false, TARU);
+    expect(stop.querySelector(".island-ella")).not.toBeNull();
+    expect(stop.querySelector(".island-go__friend")).toBeNull();
+  });
+
+  it("keeps the button on Andaman's last stop while it waits, as Mobile does, and the pet on its others", () => {
+    const andaman = LOOKS.find((look) => look.name === "Andaman")!;
+    expect(petStands(TARU, "waiting", andaman)).toBe(false);
+    expect(petStands(TARU, "current", andaman)).toBe(true);
+    expect(petStands(TARU, "waiting", LOOKS[0])).toBe(true);
+    expect(petStands(TARU, "ready", LOOKS[0])).toBe(false);
+    expect(petStands(null, "current", LOOKS[0])).toBe(false);
   });
 
   it("starts nothing while the app is busy", () => {

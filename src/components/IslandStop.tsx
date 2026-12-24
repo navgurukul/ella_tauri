@@ -8,17 +8,23 @@
  * on the stop herself, happy, with no button round her, and hops three
  * times. Once the path is walked the learner waits on its last stop: their
  * button, its ring full, a tick on its badge. Beside it, a tag says what is
- * next, and the stop starts it.
+ * next, and the stop starts it. Once the learner has a pet, it stands on a
+ * stone on their stop in their button's place (Mobile's #349), Ella still
+ * taking the stop once her lesson is ready.
  *
  * The stops ahead and those cleared are drawn with the trail
  * (`islandArt/trailStone.ts`). Lengths are the map's own points, from the
  * stop's middle.
  */
-import { useEffect, useId, useRef, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, type KeyboardEvent } from "react";
 import { MAP, type IslandLook } from "../lib/islandLook";
-import { StopButton, type StopState } from "../lib/islandArt/trailStone";
+import { ArtCanvas } from "../lib/islandArt/canvas";
+import { StopButton, TrailStonePaint, type StopState } from "../lib/islandArt/trailStone";
 import type { Avatar } from "../lib/avatar";
+import type { HomePet } from "../types";
+import { IslandArt } from "./IslandArt";
 import { AvatarRisingIn } from "./LearnerAvatar";
+import { PetFigure } from "./Pets";
 
 const INK = "#262626";
 const WHITE = "#FFFFFF";
@@ -36,11 +42,28 @@ const WINDOW = RING - BUTTON.ring - 2;
 const TAG_SPACE = 124;
 const TAG_EDGE = 4;
 
+/** The learner's pet on their stop (`IslandStopButton`'s friend): as wide
+ * as the button, in its place, on a walked stone stretched under its feet,
+ * the stone's middle `stoneBelow` under the stop's. */
+const FRIEND = { size: 2 * BUTTON.radius, stoneBelow: 30, stretch: [2.3, 1.15] as const, turn: -0.06 };
+
+/** Whether the learner's pet stands on their stop in `state`: not once
+ * Ella's lesson is ready, when she does; nor on Andaman's last stop while
+ * it waits, as on Mobile, where their button stays. */
+export function petStands(pet: StopPet | null | undefined, state: MyStopState, look: IslandLook): boolean {
+  if (!pet || state === "ready") return false;
+  return look.name !== "Andaman" || state === "current";
+}
+
 /** The still moment before Ella's hops, and the hops, in milliseconds. */
 const HOP_WAIT = 400;
 const HOP = 1500;
 
 export type MyStopState = Extract<StopState, "current" | "ready" | "waiting">;
+
+/** The learner's pet as their stop draws it: which, how grown, and what it
+ * wears. */
+export type StopPet = Pick<HomePet, "animal" | "stage" | "wears">;
 
 /** What the tag on the learner's stop says, and what the stop does. A
  * stop waiting on the island's goals plays the island's game once it is
@@ -139,6 +162,7 @@ export function IslandGoStop({
   share,
   look,
   avatar,
+  pet = null,
   tag,
   tagAt,
   label,
@@ -151,6 +175,8 @@ export function IslandGoStop({
   share: number;
   look: IslandLook;
   avatar: Avatar;
+  /** The learner's pet, as it is and what it wears, once they have one. */
+  pet?: StopPet | null;
   tag: string | null;
   /** The tag's middle, from the stop. */
   tagAt: [number, number];
@@ -185,6 +211,8 @@ export function IslandGoStop({
         <circle cx={x} cy={y} r={BUTTON.radius + 5} className="island-go__focus" />
         {state === "ready" ? (
           <IslandElla at={at} />
+        ) : pet && petStands(pet, state, look) ? (
+          <StopFriend at={at} look={look} pet={pet} />
         ) : (
           <StopFace at={at} color={look.color} share={state === "waiting" ? 1 : share} avatar={avatar} tick={state === "waiting"} />
         )}
@@ -205,6 +233,39 @@ export function IslandGoStop({
           </div>
         </foreignObject>
       )}
+    </g>
+  );
+}
+
+/** The learner's pet standing on their stop, on a stone of the trail's
+ * walked stretch, in the island's colours. */
+function StopFriend({
+  at: [x, y],
+  look,
+  pet,
+}: {
+  at: [number, number];
+  look: IslandLook;
+  pet: StopPet;
+}) {
+  const stone = useMemo(() => {
+    const canvas = new ArtCanvas();
+    canvas.translate(x, y + FRIEND.stoneBelow);
+    canvas.scale(FRIEND.stretch[0], FRIEND.stretch[1]);
+    TrailStonePaint.walked(look.color, look.deep).draw(canvas, [0, 0], FRIEND.turn, 0);
+    return canvas.marks;
+  }, [x, y, look.color, look.deep]);
+  const half = FRIEND.size / 2;
+  return (
+    <g className="island-go__friend" data-animal={pet.animal} data-stage={pet.stage}>
+      <IslandArt marks={stone} />
+      <PetFigure
+        animal={pet.animal}
+        stage={pet.stage}
+        wears={pet.wears}
+        crop="fit"
+        at={{ x: x - half, y: y - half, size: FRIEND.size }}
+      />
     </g>
   );
 }

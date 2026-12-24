@@ -2224,6 +2224,37 @@ describe("Ella levels", () => {
     }
   });
 
+  it("stands the learner's pet on their stop on the map, in their button's place", async () => {
+    await saveLearner("Asha", 14);
+    const PATH = {
+      island: 0,
+      islands: [{ name: "Sri Lanka", stops: 4 }],
+      walked: 1,
+      part: 1,
+      ready: false,
+      talks_left: 1,
+      goals: [{ kind: "words", have: 4, need: 10 }],
+      done: false,
+    };
+    const read = bridge.bootstrap.bind(bridge);
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      if (!snapshot.learner) return snapshot;
+      return { ...snapshot, news: null, path: PATH, pet: { animal: "dodo" as const, stage: "young" as const, wears: {} } };
+    });
+    try {
+      render(<App />);
+      await screen.findByText("Namaste, Asha!");
+      fireEvent.click(screen.getByRole("button", { name: "Island map" }));
+      const friend = document.querySelector(".island-stop .island-go__friend");
+      expect(friend).toHaveAttribute("data-animal", "dodo");
+      expect(friend).toHaveAttribute("data-stage", "young");
+      expect(document.querySelector(".island-stop .avatar-rising-in")).toBeNull();
+    } finally {
+      home.mockRestore();
+    }
+  });
+
   it("opens the day's chest from Home's island card once all three quests are done, and shows it open after", async () => {
     await saveLearner("Asha", 14);
     const PATH = {

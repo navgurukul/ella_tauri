@@ -9,7 +9,7 @@ import { IslandBoat } from "./IslandBoat";
 import { GoalTile, goalColours } from "./IslandGoalArt";
 import { IslandStamp } from "./IslandStamp";
 import { QuestsBadge } from "./Quests";
-import { IslandGoStop, goLabel, tagOffset, type MyStopState } from "./IslandStop";
+import { IslandGoStop, goLabel, tagOffset, type MyStopState, type StopPet } from "./IslandStop";
 
 /**
  * The island map, ported from Ella Mobile (`island_map.dart`,
@@ -232,6 +232,7 @@ export function IslandMapScreen({
   onGuess = () => {},
   onChain = () => {},
   avatar = DEFAULT_AVATAR,
+  pet = null,
   arrival = null,
   onArrived,
   quests = null,
@@ -255,6 +256,8 @@ export function IslandMapScreen({
   onChain?: () => void;
   /** The learner's avatar, in their button on their stop. */
   avatar?: Avatar;
+  /** Their pet, on their stop in their button's place, once they have one. */
+  pet?: StopPet | null;
   /** An island crossed that the map has not yet shown the learner moving
    * on from: it plays the crossing, once, as the map opens. */
   arrival?: IslandCrossing | null;
@@ -318,13 +321,14 @@ export function IslandMapScreen({
 
       <div className="islands-grid">
         {playing && stage !== null ? (
-          <CrossingStage crossing={playing} path={path} avatar={avatar} busy={busy} onGo={go} />
+          <CrossingStage crossing={playing} path={path} avatar={avatar} pet={pet} busy={busy} onGo={go} />
         ) : (
           <IslandDrawing
             path={path}
             look={look}
             stops={stops}
             avatar={avatar}
+            pet={pet}
             busy={busy}
             onGo={go}
           />
@@ -379,6 +383,7 @@ function IslandDrawing({
   look,
   stops,
   avatar,
+  pet = null,
   busy,
   onGo,
   arriving = false,
@@ -388,6 +393,7 @@ function IslandDrawing({
   look: IslandLook;
   stops: number;
   avatar: Avatar;
+  pet?: StopPet | null;
   busy: boolean;
   /** What the learner's stop starts: a talk, or Ella's lesson once ready. */
   onGo: () => void;
@@ -458,6 +464,7 @@ function IslandDrawing({
               share={path.part / partsOf(path)}
               look={look}
               avatar={avatar}
+              pet={pet}
               tag={tag}
               tagAt={tagOffset(look, points, k, state, path.ready, step !== undefined)}
               label={label}
@@ -479,12 +486,14 @@ function CrossingStage({
   crossing,
   path,
   avatar,
+  pet,
   busy,
   onGo,
 }: {
   crossing: IslandCrossing;
   path: PathView;
   avatar: Avatar;
+  pet: StopPet | null;
   busy: boolean;
   onGo: () => void;
 }) {
@@ -504,7 +513,7 @@ function CrossingStage({
         </span>
       </div>
       <div className="island-crossing__ahead" style={{ "--marker": `${ARRIVAL.marker}s`, "--marker-over": `${ARRIVAL.markerOver}s` } as CSSProperties}>
-        <IslandDrawing path={path} look={here.look} stops={here.stops} avatar={avatar} busy={busy} onGo={onGo} arriving />
+        <IslandDrawing path={path} look={here.look} stops={here.stops} avatar={avatar} pet={pet} busy={busy} onGo={onGo} arriving />
       </div>
     </div>
   );

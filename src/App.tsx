@@ -1214,6 +1214,7 @@ export default function App() {
             onGuess={() => void handleGuess()}
             onChain={() => void handleChain()}
             avatar={avatar}
+            pet={snapshot.pet}
             arrival={crossed && !crossed.played ? crossed.crossing : null}
             onArrived={() => setCrossed((current) => current && { ...current, played: true })}
             quests={snapshot.quests}
