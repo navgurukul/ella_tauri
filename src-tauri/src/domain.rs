@@ -316,6 +316,11 @@ pub struct AppSnapshot {
     /// and when it cannot be read: it is an extra, and Home loads without it.
     #[serde(default)]
     pub pet: Option<crate::pets::HomePet>,
+    /// What the learner answered in Ella's introduction, with the island map
+    /// on; its being there is what tells onboarding to show it. `None` while
+    /// the map is off or nobody is signed in.
+    #[serde(default)]
+    pub onboarding_answers: Option<crate::onboarding_intro::OnboardingAnswers>,
     pub engine_status: EngineStatus,
 }
 

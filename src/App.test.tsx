@@ -8,7 +8,7 @@ import { levelsAt } from "./lib/curriculum";
 import { dayKey } from "./lib/days";
 import { learnerKey, wordsSeenKey } from "./lib/myWords";
 import { dayNumber, offeredTopics } from "./lib/topics";
-import type { AppSnapshot, Assessment, EllaBridge, PhonemeSpan, SpeechSegment, TurnResult } from "./types";
+import type { AppSnapshot, Assessment, EllaBridge, IntroField, OnboardingAnswers, PhonemeSpan, SpeechSegment, TurnResult } from "./types";
 
 /**
  * Noon on the first day from October 2026 on which a new learner, at Step 1 of
@@ -1486,6 +1486,56 @@ describe("Ella levels", () => {
     expect(card).toHaveTextContent("Step 1 of 5");
     expect(card).toHaveTextContent("0% to level 4");
     expect((await bridge.bootstrap()).standing?.placed).toBe(true);
+  });
+
+  it("with the island map on, introduces Ella after the PIN, keeps the answers, and is passed by once through", async () => {
+    const read = bridge.bootstrap.bind(bridge);
+    let kept: OnboardingAnswers = {};
+    const boot = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      return snapshot.learner ? { ...snapshot, onboarding_answers: kept } : snapshot;
+    });
+    const keep = vi.fn(async (field: IntroField, value: string | null) => {
+      kept = { ...kept, [field]: value ?? undefined };
+      return kept;
+    });
+    (bridge as EllaBridge).keepOnboardingAnswer = keep;
+    try {
+      render(<App />);
+      fireEvent.click(await screen.findByRole("button", { name: /let’s start/i }));
+      fireEvent.change(screen.getByLabelText("What should Ella call you?"), { target: { value: "Ira" } });
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      fireEvent.change(screen.getByLabelText("And how old are you, Ira?"), { target: { value: "15" } });
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await choosePin();
+
+      expect(await screen.findByText("Hi Ira! I'm Ella.")).toBeInTheDocument();
+      for (let tap = 0; tap < 5; tap += 1) fireEvent.click(document.querySelector(".intro__tap")!);
+      fireEvent.click(screen.getByRole("button", { name: "Hindi · हिन्दी" }));
+      expect(keep).toHaveBeenCalledWith("mother_tongue", "hindi");
+      await screen.findByRole("heading", { name: "When do you want to practise English?" });
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      fireEvent.click(screen.getByRole("button", { name: "5 minutes" }));
+      expect(await screen.findByRole("button", { name: /skip this check/i })).toBeInTheDocument();
+      expect(keep).toHaveBeenLastCalledWith("daily_minutes", "5");
+
+      // Back from the mic check is the age step; on again, neither the PIN
+      // nor the introduction comes back.
+      fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+      await screen.findByLabelText("And how old are you, Ira?");
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      expect(await screen.findByRole("button", { name: /skip this check/i })).toBeInTheDocument();
+      expect(screen.queryByText("Hi Ira! I'm Ella.")).toBeNull();
+      expect(screen.queryByLabelText("Choose your PIN")).toBeNull();
+    } finally {
+      boot.mockRestore();
+      delete (bridge as EllaBridge).keepOnboardingAnswer;
+    }
+  });
+
+  it("with the map off, goes from the PIN straight to the mic check, as before", async () => {
+    await reachPlacement("Dev");
+    expect(document.querySelector("[data-screen='onboarding-intro']")).toBeNull();
   });
 
   it("counts the tutorial done when onboarding's placement chat is skipped, and never again from Find my level", async () => {
