@@ -308,6 +308,7 @@ fn migrate_connection(connection: &Connection) -> EllaResult<()> {
     add_quests(connection)?;
     add_lesson_steps(connection)?;
     add_pets(connection)?;
+    add_streak_goals(connection)?;
     Ok(())
 }
 
@@ -1227,6 +1228,34 @@ impl Database {
             .query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<Result<_, _>>()?;
         Ok(rows)
+    }
+
+    /// The goal kept last for the run that began on `run_start`
+    /// (`YYYY-MM-DD`), in days, 0 being "Not now" (`crate::streak_goals`);
+    /// `None` for a run with none.
+    pub fn streak_goal(&self, run_start: &str) -> EllaResult<Option<u32>> {
+        Ok(self
+            .connection()?
+            .query_row(
+                "SELECT days FROM streak_goals WHERE run_start = ?1 ORDER BY seq DESC LIMIT 1",
+                [run_start],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Keeps the goal of `days` for the run that began on `run_start`, set
+    /// `at`: the goal in force from now, kept again or not.
+    pub fn keep_streak_goal(&self, run_start: &str, days: u32, at: &str) -> EllaResult<()> {
+        self.connection()?.execute(
+            "INSERT INTO streak_goals (run_start, days, set_at, seq)
+             VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(seq), 0) + 1 FROM streak_goals))
+             ON CONFLICT (run_start, days) DO UPDATE SET
+               set_at = excluded.set_at,
+               seq = (SELECT COALESCE(MAX(seq), 0) + 1 FROM streak_goals)",
+            params![run_start, days, at],
+        )?;
+        Ok(())
     }
 
     /// The things the learner has bought, by id (`crate::pets::BOUGHT_REASON`).
@@ -2570,6 +2599,24 @@ fn add_pets(connection: &Connection) -> EllaResult<()> {
     if !has_column(connection, "shells", "session_id")? {
         connection.execute_batch("ALTER TABLE shells ADD COLUMN session_id TEXT;")?;
     }
+    Ok(())
+}
+
+/// Adds `streak_goals` (`crate::streak_goals`): each goal the learner set
+/// for a run of days talked, by the run's first day and the goal's days, 0
+/// being "Not now". A run can hold several, the one kept last (`seq`) being
+/// in force; whether one was reached or missed is never kept, but read off
+/// the run. A new table, so an older release can still open the database.
+fn add_streak_goals(connection: &Connection) -> EllaResult<()> {
+    connection.execute_batch(
+        "CREATE TABLE IF NOT EXISTS streak_goals (
+           run_start TEXT NOT NULL,
+           days INTEGER NOT NULL CHECK (days >= 0),
+           set_at TEXT NOT NULL,
+           seq INTEGER NOT NULL,
+           PRIMARY KEY (run_start, days)
+         );",
+    )?;
     Ok(())
 }
 
@@ -4010,7 +4057,7 @@ mod tests {
                 .collect::<Vec<_>>();
             // Six, the island map's two (`add_islands`), the daily quests'
             // two (`add_quests`) and Quick practice's one (`add_lesson_steps`).
-            assert_eq!(changed.len(), 14, "{changed:?}");
+            assert_eq!(changed.len(), 15, "{changed:?}");
             assert!(
                 changed.iter().any(|line| line.contains("\"learner\"")
                     && line.contains(
@@ -4045,13 +4092,14 @@ mod tests {
                 "pet",
                 "pet_friends",
                 "pet_growth",
+                "streak_goals",
             ] {
                 assert!(
                     changed.iter().any(|line| line.contains(&format!("\"{table}\""))),
                     "{table}: {changed:?}"
                 );
             }
-            assert_eq!(fresh.len(), old_schema.len() + 11, "eleven tables added, none taken away");
+            assert_eq!(fresh.len(), old_schema.len() + 12, "twelve tables added, none taken away");
         }
         assert_eq!(database.learner().unwrap(), None);
         assert_eq!(database.signed_in_learner().unwrap(), None);
@@ -4127,8 +4175,8 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(
                 changed.len(),
-                14,
-                "the learner, sessions and messages grow, and eleven tables are new: {changed:?}"
+                15,
+                "the learner, sessions and messages grow, and twelve tables are new: {changed:?}"
             );
             assert!(changed.iter().any(|line| line.contains("\"learner\"")), "{changed:?}");
             assert!(changed.iter().any(|line| line.contains("\"sessions\"")), "{changed:?}");
@@ -4145,10 +4193,11 @@ mod tests {
                 "pet",
                 "pet_friends",
                 "pet_growth",
+                "streak_goals",
             ] {
                 assert!(changed.iter().any(|line| line.contains(&format!("\"{table}\""))), "{table}: {changed:?}");
             }
-            assert_eq!(schema_after.len(), schema_before.len() + 11);
+            assert_eq!(schema_after.len(), schema_before.len() + 12);
             assert!(learner_is_pinned(&connection).unwrap());
             assert!(!has_table(&connection, "device_state").unwrap());
             assert_sound(&connection);

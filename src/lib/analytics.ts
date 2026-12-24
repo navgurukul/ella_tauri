@@ -301,7 +301,16 @@ export function learnerTraits(
       : null,
     talks_band: learner && snapshot ? talksBand(snapshot.progress.talks_finished) : null,
     streak_band: learner && snapshot ? streakBand(streak(snapshot.progress).days) : null,
+    // Mobile's `streak_goal`: the days of the goal that runs, or "none";
+    // nothing where streak goals are not shown.
+    streak_goal: learner && snapshot?.streak_goal ? streakGoalTrait(snapshot.streak_goal) : null,
   };
+}
+
+/** The goal that runs, in days, or "none" (Mobile's `streak_goal` trait). */
+function streakGoalTrait(standing: NonNullable<AppSnapshot["streak_goal"]>): string {
+  const goal = standing.goal;
+  return goal && !goal.reached ? String(goal.days) : "none";
 }
 
 /** Which OS, as a word, from the browser's own description. */
