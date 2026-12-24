@@ -569,7 +569,14 @@ const ISLAND_CHEST_OPENING_MS = 2000;
  * talk was scored: the chest only shows them. Then the island's souvenir, now
  * the learner's, for a learner who had a pet when they crossed it.
  */
-export function IslandChestTile({ crossing }: { crossing: IslandCrossing }) {
+export function IslandChestTile({
+  crossing,
+  onOpened,
+}: {
+  crossing: IslandCrossing;
+  /** It has been opened: what it held is the learner's to count now. */
+  onOpened?: () => void;
+}) {
   const [opened, setOpened] = useState(false);
   const chest = crossing.chest;
   if (!chest) return null;
@@ -581,7 +588,11 @@ export function IslandChestTile({ crossing }: { crossing: IslandCrossing }) {
       type="button"
       className={`recap-tile island-chest ${opened ? "is-open" : "is-shut"}`}
       style={{ "--island": look.color, "--island-deep": look.deep, "--opening": `${ISLAND_CHEST_OPENING_MS}ms` } as CSSProperties}
-      onClick={() => setOpened(true)}
+      onClick={() => {
+        if (opened) return;
+        setOpened(true);
+        onOpened?.();
+      }}
       aria-disabled={opened || undefined}
       aria-label={
         opened

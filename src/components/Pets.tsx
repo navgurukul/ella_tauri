@@ -13,9 +13,10 @@ import { createPortal } from "react-dom";
 import { useSheet } from "./Badges";
 import { EllaMascot } from "./EllaMascot";
 import { Lock } from "./Glyphs";
+import { PetGrew, grewUp, type Growing } from "./PetGrew";
 import { ShellGlyph } from "./Quests";
 import { THING_ART, type ThingArt } from "../lib/closetArt";
-import { PET_POSES } from "../lib/petArt";
+import { PET_FACES, PET_POSES } from "../lib/petArt";
 import type { FriendView, HomePet, PetAnimal, PetPage, PetStage, PetView, Standing, StoryEntry } from "../types";
 
 /** How much of the 320 x 420 box a figure shows: all of it, as the stages
@@ -106,15 +107,48 @@ function ownIds(markup: string, prefix: string): string {
   return markup.replace(/ id="([^"]+)"/g, ` id="${prefix}-$1"`).replace(/url\(#([^)]+)\)/g, `url(#${prefix}-$1)`);
 }
 
+/** How a friend looks: resting, or as Mobile's other poses have it. */
+export type PetFace = "happy" | "excited" | "proud";
+
+/** Where the group whose whole markup is `part` starts and ends in `pose`,
+ * by its id: from its `<g` to the `</g>` that closes it. */
+function groupAt(pose: string, part: string): [number, number] | null {
+  const id = /^<g id="([^"]+)"/.exec(part)?.[1];
+  const start = id ? pose.indexOf(`<g id="${id}"`) : -1;
+  if (start < 0) return null;
+  const tags = /<g\b[^>]*?(\/?)>|<\/g>/g;
+  tags.lastIndex = start;
+  let depth = 0;
+  for (let tag = tags.exec(pose); tag; tag = tags.exec(pose)) {
+    if (tag[0] === "</g>") depth -= 1;
+    else if (tag[1] !== "/") depth += 1;
+    if (depth === 0) return [start, tags.lastIndex];
+  }
+  return null;
+}
+
+/** `pose`, the resting one, with `face`'s own parts in place of its own. */
+function withFace(pose: string, animal: PetAnimal, stage: PetStage, face: PetFace): string {
+  if (face === "happy") return pose;
+  let out = pose;
+  for (const part of PET_FACES[animal]?.[stage]?.[face] ?? []) {
+    const at = groupAt(out, part);
+    if (at) out = out.slice(0, at[0]) + part + out.slice(at[1]);
+  }
+  return out;
+}
+
 export function petMarkup(
   animal: PetAnimal,
   stage: PetStage,
   crop: PetCrop,
   prefix: string,
   wears: Record<string, string> = {},
+  face: PetFace = "happy",
 ): string {
-  const pose = PET_POSES[animal]?.[stage];
-  if (!pose) return "";
+  const resting = PET_POSES[animal]?.[stage];
+  if (!resting) return "";
+  const pose = withFace(resting, animal, stage, face);
   const sized = crop === "whole" ? pose : pose.replace(/<g id="stage" transform="[^"]*"/, '<g id="stage"');
   return ownIds(dressed(sized, wears), prefix);
 }
@@ -146,6 +180,7 @@ export function PetFigure({
   crop = "whole",
   silhouette,
   wears,
+  face = "happy",
   label,
   className,
 }: {
@@ -155,6 +190,8 @@ export function PetFigure({
   silhouette?: string;
   /** What it wears, slot by slot. */
   wears?: Record<string, string>;
+  /** How it looks: resting, unless it is excited or proud. */
+  face?: PetFace;
   /** What a screen reader says; none leaves it out, as decoration. */
   label?: string;
   className?: string;
@@ -171,27 +208,30 @@ export function PetFigure({
       aria-hidden={label ? undefined : true}
       data-animal={animal}
       data-stage={stage}
+      data-face={face}
       style={silhouette ? ({ "--pet-silhouette": silhouette } as CSSProperties) : undefined}
-      dangerouslySetInnerHTML={{ __html: petMarkup(animal, stage, crop, prefix, wears) }}
+      dangerouslySetInnerHTML={{ __html: petMarkup(animal, stage, crop, prefix, wears, face) }}
     />
   );
 }
 
 /** A friend's head and shoulders in a circle of its tint. */
-function PetPortrait({
+export function PetPortrait({
   animal,
   stage,
   silhouette,
   wears,
+  face,
 }: {
   animal: PetAnimal;
   stage: PetStage;
   silhouette?: string;
   wears?: Record<string, string>;
+  face?: PetFace;
 }) {
   return (
     <span className="pet-portrait" style={{ background: silhouette ? "#f1eef5" : PET_TINT[animal] }}>
-      <PetFigure animal={animal} stage={stage} crop="portrait" silhouette={silhouette} wears={wears} />
+      <PetFigure animal={animal} stage={stage} crop="portrait" silhouette={silhouette} wears={wears} face={face} />
     </span>
   );
 }
@@ -294,6 +334,7 @@ function meetOn(friend: FriendView): string {
 export function PetScreen({
   load,
   choose,
+  introduce,
   onBack,
   onChanged = () => {},
   onNextStep,
@@ -301,6 +342,9 @@ export function PetScreen({
 }: {
   load: () => Promise<PetPage>;
   choose: (animal: PetAnimal, meetOnly: boolean) => Promise<PetPage>;
+  /** A friend waiting to be met, for Ella to introduce as the page opens:
+   * one on an island a talk crossed to. */
+  introduce?: PetAnimal;
   onBack: () => void;
   onChanged?: () => void;
   onNextStep: () => void;
@@ -309,6 +353,8 @@ export function PetScreen({
 }) {
   const [page, setPage] = useState<PetPage | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A friend come back to that grew bigger while it was away, celebrated.
+  const [away, setAway] = useState<Growing | null>(null);
 
   const read = useCallback(() => {
     setError(null);
@@ -318,8 +364,11 @@ export function PetScreen({
 
   const chosen = async (animal: PetAnimal, meetOnly: boolean): Promise<string | null> => {
     try {
-      setPage(await choose(animal, meetOnly));
+      const next = await choose(animal, meetOnly);
+      setPage(next);
       onChanged();
+      const grew = next.grew_away;
+      if (grew && grewUp(grew)) setAway({ animal: grew.animal, stage: grew.stage, was: grew.was, away: grew.times });
       return null;
     } catch (failed) {
       return errorText(failed, "That did not work just now. Try again.");
@@ -359,7 +408,16 @@ export function PetScreen({
   }
   return (
     <div className="screen screen--pets" data-screen="pets">
-      <Story page={page} pet={page.pet} onBack={onBack} onChoose={chosen} onNextStep={onNextStep} onShop={onShop} />
+      <Story
+        page={page}
+        pet={page.pet}
+        introduce={introduce}
+        onBack={onBack}
+        onChoose={chosen}
+        onNextStep={onNextStep}
+        onShop={onShop}
+      />
+      {away && <PetGrew growing={away} wears={page.pet.wears} onDone={() => setAway(null)} />}
     </div>
   );
 }
@@ -468,6 +526,7 @@ function FriendIntroduction({
 function Story({
   page,
   pet,
+  introduce,
   onBack,
   onChoose,
   onNextStep,
@@ -475,12 +534,15 @@ function Story({
 }: {
   page: PetPage;
   pet: PetView;
+  introduce?: PetAnimal;
   onBack: () => void;
   onChoose: (animal: PetAnimal, meetOnly: boolean) => Promise<string | null>;
   onNextStep: () => void;
   onShop?: () => void;
 }) {
-  const [meeting, setMeeting] = useState<FriendView | null>(null);
+  const [meeting, setMeeting] = useState<FriendView | null>(
+    () => page.animals.find((friend) => friend.id === introduce && friend.state === "open") ?? null,
+  );
   const [switching, setSwitching] = useState<FriendView | null>(null);
   const [saving, setSaving] = useState<FriendView | null>(null);
   const [error, setError] = useState<string | null>(null);

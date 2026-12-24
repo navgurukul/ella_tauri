@@ -6,6 +6,7 @@ import { EllaMascot } from "./EllaMascot";
 import { FlameGlyph } from "./Sidebar";
 import { IslandCrossedCard } from "./IslandMap";
 import { IslandChestTile, RecapQuestsTile } from "./Quests";
+import { FriendWaitingTile, RecapShellsTile, petNextLine } from "./RecapPet";
 import { GoalTile } from "./IslandGoalArt";
 import { CHAIN_CLICK_NOTE, ChainWords } from "./ChainTalk";
 import { bridge } from "../lib/bridge";
@@ -30,11 +31,13 @@ import type {
   IslandCrossing,
   LearnerBadge,
   LearnerProgress,
+  PetNext,
   QuestsAfterTalk,
   SessionSummary,
   SkillAim,
   SkillGrowth,
   Standing,
+  TalkPet,
   TalkWords,
   WordShown,
   WordsRecap,
@@ -77,6 +80,7 @@ export function SummaryScreen({
   crossing = null,
   onIslands,
   quests = null,
+  talkPet = null,
 }: {
   /** The island this talk crossed, once the backend says so: shown in a
    * talk's band, never a role's (`recapShowsCrossing`). */
@@ -85,6 +89,10 @@ export function SummaryScreen({
   /** The day's quests after this talk (`talkQuests`): shown when it
    * finished one, as Mobile's recap shows them. */
   quests?: QuestsAfterTalk | null;
+  /** What the talk earned in shells and how it grew the pet (`talkPet`):
+   * its shells beside the talk's other tiles, and how near the pet is to
+   * growing under the step it finished. */
+  talkPet?: TalkPet | null;
   summary: SessionSummary;
   /** Null until the backend has answered. */
   assessment: Assessment | null;
@@ -139,10 +147,17 @@ export function SummaryScreen({
   // after a talk that finished one (#433): beside the new words.
   const islandChest = crossing?.chest && recapShowsCrossing(summary) ? crossing : null;
   const questsDone = quests && quests.finished.length > 0 ? quests : null;
+  // The shells the talk earned, and the friend waiting on the island it
+  // crossed to: short rows in the same column. What is in the island's
+  // chest joins what the learner has once it is opened.
+  const [chestOpened, setChestOpened] = useState(false);
+  const chestHeld = chestOpened && islandChest?.chest ? islandChest.chest.shells + islandChest.chest.bonus : 0;
+  const shells = talkPet?.shells ? { ...talkPet.shells, total: talkPet.shells.total + chestHeld } : null;
+  const friend = crossing?.friend && recapShowsCrossing(summary) ? crossing.friend : null;
   // The quests share the column while at most one other tile is in it; with
   // two or more (a first crossing that puts a game on Home, and new words),
   // four will not fit in one column, so they take a column of their own.
-  const others = [islandChest, unlocked, newWords, badgesEarned.length > 0].filter(Boolean).length;
+  const others = [islandChest, unlocked, newWords, badgesEarned.length > 0, shells, friend].filter(Boolean).length;
   const questsAlone = questsDone !== null && others >= 2;
   const questsBeside = questsAlone ? null : questsDone;
   const extras = others > 0 || questsBeside !== null;
@@ -160,7 +175,7 @@ export function SummaryScreen({
     <div className="screen screen--recap" data-screen="summary">
       <div className="recap">
         {chore ? (
-          <RoleBand chore={chore} assessment={assessment} onLevels={onLevels} />
+          <RoleBand chore={chore} assessment={assessment} onLevels={onLevels} petNext={talkPet?.pet_next ?? null} />
         ) : (
           <TalkBand
             summary={summary}
@@ -168,6 +183,7 @@ export function SummaryScreen({
             assessment={assessment}
             onLevels={onLevels}
             crossed={crossed}
+            petNext={talkPet?.pet_next ?? null}
           />
         )}
 
@@ -219,9 +235,16 @@ export function SummaryScreen({
           ))}
           {extras && (
             <div className="recap-extras">
-              {islandChest && <IslandChestTile crossing={islandChest} />}
+              {shells && <RecapShellsTile shells={shells} />}
+              {islandChest && <IslandChestTile crossing={islandChest} onOpened={() => setChestOpened(true)} />}
+              {friend && <FriendWaitingTile friend={friend} />}
               {questsBeside && <RecapQuestsTile quests={questsBeside} />}
-              {unlocked && <UnlockedTile game={unlocked} alone={!newWords && badgesEarned.length === 0 && !islandChest && !questsBeside} />}
+              {unlocked && (
+                <UnlockedTile
+                  game={unlocked}
+                  alone={!newWords && badgesEarned.length === 0 && !islandChest && !questsBeside && !shells && !friend}
+                />
+              )}
               {newWords && <NewWordsTile words={newWords} />}
               {badgesEarned.length > 0 && <BadgeTile badges={badgesEarned} />}
             </div>
@@ -264,6 +287,7 @@ function TalkBand({
   assessment,
   onLevels,
   crossed,
+  petNext,
 }: {
   summary: SessionSummary;
   first: string;
@@ -271,6 +295,8 @@ function TalkBand({
   onLevels: () => void;
   /** The island this talk crossed, beside "Step complete!". */
   crossed: ReactNode;
+  /** How near the pet is to growing, under the step it finished. */
+  petNext: PetNext | null;
 }) {
   const hero =
     summary.turns === 0
@@ -285,7 +311,7 @@ function TalkBand({
         <p className="recap-band__eyebrow">{summary.topic_label}</p>
         <h1 className={`display recap-band__hero recap-band__hero--${heroSize(hero)}`}>{hero}</h1>
         <div className="recap-band__moves">
-          <MovedOn assessment={assessment} onLevels={onLevels} />
+          <MovedOn assessment={assessment} onLevels={onLevels} petNext={petNext} />
           {crossed}
         </div>
       </div>
@@ -306,10 +332,12 @@ function RoleBand({
   chore,
   assessment,
   onLevels,
+  petNext,
 }: {
   chore: ChoreRecap;
   assessment: Assessment | null;
   onLevels: () => void;
+  petNext: PetNext | null;
 }) {
   const told = CHORE_RECAP[chore.chore_id] ?? { track: "GOAL", agrees: "They agree" };
   const badge = sceneBadge(chore.chore_id);
@@ -327,7 +355,7 @@ function RoleBand({
             {told.agrees}
           </GoalChip>
         </ul>
-        <MovedOn assessment={assessment} onLevels={onLevels} />
+        <MovedOn assessment={assessment} onLevels={onLevels} petNext={petNext} />
       </div>
       {badge && <RecapBadge name={badge} chore={chore} />}
       <div className="recap-band__partner" aria-hidden="true">
@@ -399,7 +427,16 @@ function RecapBadge({ name, chore }: { name: string; chore: ChoreRecap }) {
 
 /** "Step complete!" or "Level up!", in the new level's colour, when the talk
  * moved the learner on. It opens the level map. */
-function MovedOn({ assessment, onLevels }: { assessment: Assessment | null; onLevels: () => void }) {
+function MovedOn({
+  assessment,
+  onLevels,
+  petNext = null,
+}: {
+  assessment: Assessment | null;
+  onLevels: () => void;
+  /** How near the pet is to growing: "1 more step and Taru grows up." */
+  petNext?: PetNext | null;
+}) {
   if (!assessment?.advanced) return null;
   const { standing } = assessment;
   const level = assessment.advanced === "level";
@@ -415,6 +452,11 @@ function MovedOn({ assessment, onLevels }: { assessment: Assessment | null; onLe
             ? `You’ve reached ${standing.level_name}.`
             : `On to Step ${standing.step} of ${standing.level_name}.`}
         </span>
+        {petNext && (
+          <span className="recap-moved__pet" data-testid="recap-pet-next">
+            {petNextLine(petNext)}
+          </span>
+        )}
       </span>
     </button>
   );

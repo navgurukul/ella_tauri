@@ -1368,6 +1368,38 @@ impl Database {
         Ok(added == 1)
     }
 
+    /// How the talk `session_id` grew the learner's pet, as kept: the step
+    /// it finished, and its place among every growing in the order
+    /// [`Self::pet`] reads them, from 1. `None` for a talk that grew none.
+    pub fn talk_growth(&self, session_id: &str) -> EllaResult<Option<(crate::curriculum::Position, usize)>> {
+        let row = self
+            .connection()?
+            .query_row(
+                "SELECT g.level, g.step,
+                        (SELECT COUNT(*) FROM pet_growth o
+                         WHERE o.at < g.at OR (o.at = g.at AND o.session_id <= g.session_id))
+                 FROM pet_growth g WHERE g.session_id = ?1",
+                [session_id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, u8>(1)?, row.get::<_, i64>(2)?)),
+            )
+            .optional()?;
+        Ok(row.map(|(level, step, place)| {
+            (crate::curriculum::Position::new(&level, step), usize::try_from(place).unwrap_or(0))
+        }))
+    }
+
+    /// The shells kept up to and with the last the talk `session_id` kept:
+    /// what the learner had once its end had paid them. `None` for a talk
+    /// that kept none.
+    pub fn shells_kept_through(&self, session_id: &str) -> EllaResult<Option<i64>> {
+        Ok(self.connection()?.query_row(
+            "SELECT SUM(shells) FROM shells
+             WHERE rowid <= (SELECT MAX(rowid) FROM shells WHERE session_id = ?1)",
+            [session_id],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Keeps the crossing talk `session_id` made (`crate::islands::crossing`),
     /// all at once: the island crossed, or on Andaman a lap finished and the
     /// next begun, the next island stepped onto, and the crossing kept with
@@ -4679,6 +4711,7 @@ mod tests {
                 lap: None,
                 unlocks: Some("guess".into()),
                 chest: None,
+                friend: None,
             },
             island: 0,
             laps: 0,

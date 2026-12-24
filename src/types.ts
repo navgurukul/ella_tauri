@@ -471,6 +471,10 @@ export interface IslandCrossing extends IslandStats {
   /** The chest on its card (`quests.rs`): the shells the crossing earned and
    * the bonus on top. Only on an island's first crossing, with the quests on. */
   chest?: IslandChest;
+  /** The friend who waits on the island it brought the learner to
+   * (`pets::FriendWaiting`); absent for an island no friend lives on, a lap of
+   * Andaman, a learner with no pet yet, and one they have met. */
+  friend?: FriendWaiting;
 }
 
 /** What an island's chest held (`quests::IslandChest`). */
@@ -582,6 +586,56 @@ export interface PetAway {
   stage: PetStage;
   was: PetStage;
   times: number;
+}
+
+/** A friend waiting on an island just reached (`pets::FriendWaiting`). */
+export interface FriendWaiting {
+  id: PetAnimal;
+  name: string;
+  kind: string;
+  from: string;
+  /** The route's island it is met on, when its home is not one of them. */
+  island?: string;
+}
+
+/** What a talk earned shells for, by the reason it was kept under. */
+export type ShellReason = "day" | "stop" | "island" | "level" | "milestone" | "goal" | "quest" | "chest" | "placement";
+
+/** One thing a talk earned shells for (`pets::ShellEarning`). */
+export interface ShellEarning {
+  for: ShellReason;
+  shells: number;
+  /** A streak milestone's days. */
+  days?: number;
+}
+
+/** What a talk earned in shells, and what the learner had once it had,
+ * without what waits in a chest still to open (`pets::ShellsEarned`). */
+export interface ShellsEarned {
+  earned: ShellEarning[];
+  total: number;
+}
+
+/** A talk that made the pet bigger: a new stage (`pets::PetGrew`). */
+export interface PetGrew {
+  animal: PetAnimal;
+  stage: PetStage;
+  was: PetStage;
+  /** The step it finished, by its title. */
+  step: string;
+}
+
+/** A step that brought the pet nearer its next stage (`pets::PetNext`). */
+export interface PetNext {
+  animal: PetAnimal;
+  steps: number;
+}
+
+/** What a talk's end says of its shells and the pet (`pets::TalkPet`). */
+export interface TalkPet {
+  shells?: ShellsEarned;
+  pet_grew?: PetGrew;
+  pet_next?: PetNext;
 }
 
 /** A thing in the closet as the learner has it (`pets::ThingState`). */
@@ -1122,6 +1176,8 @@ export interface EllaBridge {
   islandCrossing?(sessionId: string): Promise<IslandCrossing | null>;
   /** The day's quests as a talk left them, for its recap; null for none. */
   talkQuests?(sessionId: string): Promise<QuestsAfterTalk | null>;
+  /** What the talk earned in shells and how it grew the pet (`talk_pet`). */
+  talkPet?(sessionId: string): Promise<TalkPet | null>;
   /** Opens the chest of `day`'s quests, once they are all done. */
   openQuestChest?(day: string): Promise<ChestOpened>;
   /** The pet's page: the learner's shells, friends, pet and closet. Tauri

@@ -1005,3 +1005,95 @@ fn an_islands_chest_holds_its_souvenir_for_a_learner_who_had_a_pet_when_they_cro
     switch_to(&mut later, "dodo", 3, false);
     assert!(chest_souvenir(1, Some(&later), at(2)).is_some());
 }
+
+// ------------------------------------------------------------ the recap
+
+#[test]
+fn a_talks_recap_names_what_it_earned_and_leaves_the_chest_out_of_what_they_have() {
+    let row = |reason: &str, of: &str, shells: u32| (reason.to_owned(), of.to_owned(), shells);
+    let earned = |reason: &str, shells: u32, days: Option<u32>| ShellEarning {
+        reason: reason.into(),
+        shells,
+        days,
+    };
+    // The day's shells and a 7-day streak's: the milestone says its days,
+    // read from what it paid.
+    let rows = [row(DAY_REASON, MONDAY, EARN_DAY), row(MILESTONE_REASON, MONDAY, 15)];
+    assert_eq!(
+        talk_shells(&rows, 40, 0),
+        Some(ShellsEarned {
+            earned: vec![earned(DAY_REASON, EARN_DAY, None), earned(MILESTONE_REASON, 15, Some(7))],
+            total: SHELLS_TO_START + 40,
+        })
+    );
+    // An island crossed with its chest on the card: its shells come out of
+    // the chest there, so what they have is said without them until then.
+    let rows = [row(STOP_REASON, "talk", EARN_STOP)];
+    assert_eq!(talk_shells(&rows, 85, 45).map(|shells| shells.total), Some(SHELLS_TO_START + 40));
+    // A talk that earned nothing says nothing.
+    assert_eq!(talk_shells(&[], 85, 0), None);
+    // Every milestone pays its own, so each is read back.
+    for (days, shells) in MILESTONE_SHELLS {
+        assert_eq!(milestone_days(shells), Some(days));
+    }
+    assert_eq!(milestone_days(1), None);
+}
+
+#[test]
+fn a_talks_recap_says_how_it_grew_the_pet_as_that_talk_left_it() {
+    let mut kept = pet("leopard");
+    grow(&mut kept, 1);
+    let first = kept.growth.len();
+    grow(&mut kept, 2);
+    let second = kept.growth.len();
+    grow(&mut kept, 3);
+    // The first step: a step nearer young, though two more have grown it since.
+    assert_eq!(
+        grown_by_talk(&kept, first, &a2(1)),
+        (
+            None,
+            Some(PetNext {
+                animal: "leopard".into(),
+                steps: 1
+            })
+        )
+    );
+    // The second made it young, and says so asked again later.
+    assert_eq!(
+        grown_by_talk(&kept, second, &a2(2)).0,
+        Some(PetGrew {
+            animal: "leopard".into(),
+            stage: Stage::Young,
+            was: Stage::Baby,
+            step: title(2)
+        })
+    );
+    // Asked of the last, as the talk's end works it out.
+    assert_eq!(grown_by_talk(&kept, kept.growth.len(), &a2(3)), grown_at_end(&kept, &a2(3)));
+}
+
+#[test]
+fn a_crossing_says_who_waits_on_the_island_it_brought_them_to() {
+    let kept = pet("leopard");
+    let before = |name: &str| ISLANDS.iter().position(|island| island.name == name).unwrap() - 1;
+    let pip = friend_waiting(Some(&kept), before("Mauritius"), None).expect("Pip waits on Mauritius");
+    assert_eq!(
+        pip,
+        FriendWaiting {
+            id: "dodo".into(),
+            name: "Pip".into(),
+            kind: "Dodo".into(),
+            from: "Mauritius".into(),
+            island: None,
+        }
+    );
+    let tilly = friend_waiting(Some(&kept), before("New Zealand"), None).unwrap();
+    assert_eq!((tilly.id.as_str(), tilly.island.as_deref()), ("devil", Some("New Zealand")));
+    assert_eq!(friend_waiting(Some(&kept), before("Maldives"), None), None, "no friend lives there");
+    assert_eq!(friend_waiting(None, before("Mauritius"), None), None, "no pet yet");
+    assert_eq!(friend_waiting(Some(&kept), before("Mauritius"), Some(1)), None, "a lap of Andaman");
+    assert_eq!(friend_waiting(Some(&kept), ISLANDS.len() - 1, None), None, "the last island");
+    let mut met = kept.clone();
+    switch_to(&mut met, "dodo", 2, true);
+    assert_eq!(friend_waiting(Some(&met), before("Mauritius"), None), None, "met already");
+}

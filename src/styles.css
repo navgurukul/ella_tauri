@@ -6428,3 +6428,279 @@ button.pet-header__shells:hover { background: #ffecd6; }
 
 /* The souvenir out of an island's chest. */
 .island-chest__souvenir { width: 40px; }
+
+/* ------------------------------------------------ the recap's pet (#349) --- */
+/* What a talk earned in shells (Mobile's RecapEarnedCard), on its lilac: the
+   headline, each thing earned with its amount, and what the learner has now.
+   Alone in its column it fills it; beside other tiles it is as tall as what
+   it says. */
+.recap-tile--shells {
+  gap: 10px;
+  padding: 18px 20px;
+  background: var(--lilac);
+  animation: recap-unlocked 0.5s ease both;
+}
+.recap-extras:has(> :nth-child(2)) > .recap-tile--shells { flex: none; }
+.recap-shells__head { display: flex; align-items: center; gap: 8px; }
+.recap-shells__headline { margin: 0; font-size: 22px; line-height: 1.1; }
+.recap-shells__list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.recap-shells__earned {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 92px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: var(--white);
+}
+.recap-shells__amount { font-size: 20px; line-height: 1.1; }
+.recap-shells__label { font-size: 12px; font-weight: 600; color: var(--ink-70); }
+.recap-shells__total { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--ink-70); }
+.recap-shells__total strong { color: var(--ink); }
+
+/* The friend waiting on the island crossed to (Mobile's FriendWaitingCard):
+   its face beside who it is, on white ringed in violet, as a game the
+   crossing put on Home is. */
+.recap-tile--friend {
+  flex: none !important;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 12px 16px;
+  border: 2.5px solid var(--violet);
+  border-radius: 22px;
+  background: var(--white);
+  box-shadow: 0 6px 0 rgba(126, 60, 190, 0.18);
+  text-align: left;
+  animation: recap-unlocked 0.5s ease both;
+}
+.recap-tile--friend .pet-portrait { flex: none; width: 52px; height: 52px; }
+.recap-friend__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.recap-friend__name { margin: 0; font-size: 20px; line-height: 1.15; }
+.recap-friend__line { margin: 0; font-size: 12.5px; font-weight: 500; color: var(--ink-70); }
+
+/* How near the pet is to growing, under "Step complete!". */
+.recap-moved__text .recap-moved__pet { margin-top: 2px; font-size: 12.5px; color: var(--lv-deep); }
+
+@media (prefers-reduced-motion: reduce) {
+  .recap-tile--shells,
+  .recap-tile--friend { animation: none; }
+}
+
+/* ----------------------------------------- the pet growing (#349) --- */
+/* "Taru grew!" (Mobile's pet_grew.dart), over the whole window, on one
+   timeline from when it opens: it pops up and hops; at 1s the lights go
+   down to a night of its colour and "Taru is growing…" shows; light gathers
+   in it, beating faster, as it shakes and flickers between its sizes; at
+   --peak (2.1s) it springs up bigger, the light bursts out of it over its
+   world, confetti flies, and the words come in, Continue last. */
+.pet-grew {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--pet-tint) 82%, var(--pet-accent));
+  color: var(--ink);
+  animation: celebration-in 0.32s ease-out;
+}
+.pet-grew:focus { outline: none; }
+.pet-grew__rays {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  z-index: 1;
+  width: 1000px;
+  height: 1000px;
+  margin: -500px 0 0 -500px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgba(255, 255, 255, 0.5) 0deg 9deg, transparent 9deg 24deg);
+  -webkit-mask-image: radial-gradient(circle, #000 16%, transparent 60%);
+  mask-image: radial-gradient(circle, #000 16%, transparent 60%);
+  opacity: 0.6;
+  animation: pg-rays-in 0.6s ease both, rays-turn 16s linear infinite;
+}
+.pet-grew__night {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: color-mix(in srgb, var(--pet-accent) 20%, #0b1026);
+  opacity: 0;
+  animation: pg-night 2620ms linear both;
+}
+.pet-grew__burst {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  z-index: 3;
+  width: 200vmax;
+  height: 200vmax;
+  margin: -100vmax 0 0 -100vmax;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff8e1 0%, rgba(255, 248, 225, 0.85) 35%, rgba(255, 248, 225, 0) 70%);
+  opacity: 0;
+  transform: scale(0);
+  animation: pg-burst 700ms cubic-bezier(0.2, 0.8, 0.3, 1) var(--peak) both;
+}
+.pet-grew__middle { position: relative; z-index: 4; display: grid; place-items: center; width: 300px; height: 360px; }
+.pet-grew__glow {
+  position: absolute;
+  inset: 40px 30px 20px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 224, 112, 0.95) 0%, rgba(255, 211, 77, 0.45) 45%, rgba(255, 211, 77, 0) 72%);
+  opacity: 0;
+  animation: pg-glow 2600ms linear both, pg-beat 1100ms linear 1000ms both;
+}
+.pet-grew__pop { animation: pg-pop 500ms cubic-bezier(0.3, 1.4, 0.5, 1) 150ms both; transform-origin: 50% 96%; }
+.pet-grew__hop {
+  transform-origin: 50% 96%;
+  animation:
+    pg-hop 700ms ease 650ms both,
+    pg-hop 700ms ease calc(var(--peak) + 900ms) 2,
+    pg-bob 2200ms ease-in-out calc(var(--peak) + 2300ms) infinite;
+}
+.pet-grew__shake { transform-origin: 50% 96%; animation: pg-shake 600ms linear 1500ms both; }
+.pet-grew.is-grown .pet-grew__shake { animation: pg-jelly 650ms ease-out both; }
+.pet-grew__pet { display: block; width: 274px; height: 360px; animation: pg-gold 2550ms linear both; }
+.pet-grew__confetti { position: absolute; top: 45%; left: 50%; width: 0; height: 0; }
+.pet-grew__confetti span {
+  position: absolute;
+  width: 8px;
+  height: 14px;
+  margin: -7px 0 0 -4px;
+  border-radius: 2px;
+  background: var(--c);
+  opacity: 0;
+  animation: pg-confetti 1700ms cubic-bezier(0.2, 0.7, 0.4, 1) calc(var(--peak) + 50ms + var(--d)) both;
+}
+.pet-grew__confetti span.is-wide { width: 14px; height: 8px; margin: -4px 0 0 -7px; }
+.pet-grew__teaser {
+  position: absolute;
+  top: calc(50% + 150px);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  margin: 0;
+  font-size: 28px;
+  text-align: center;
+  color: var(--white);
+  opacity: 0;
+  animation: pg-teaser 2100ms linear both;
+}
+.pet-grew__words { position: relative; z-index: 5; display: grid; justify-items: center; gap: 12px; max-width: 460px; padding: 0 24px; text-align: center; }
+.pet-grew__title { margin: 0; font-size: 38px; line-height: 1.08; animation: celebration-up 450ms ease-out calc(var(--peak) + 250ms) both; }
+.pet-grew__stage {
+  margin: 0;
+  padding: 8px 18px;
+  border-radius: 20px;
+  background: var(--white);
+  font-size: 20px;
+  line-height: 1.2;
+  animation: pg-pop 450ms cubic-bezier(0.3, 1.4, 0.5, 1) calc(var(--peak) + 550ms) both;
+}
+.pet-grew__line { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3; color: var(--ink-70); animation: celebration-up 400ms ease-out calc(var(--peak) + 700ms) both; }
+.pet-grew__continue { min-width: 220px; min-height: 52px; margin-top: 10px; animation: celebration-up 400ms ease-out calc(var(--peak) + 1100ms) both; }
+@keyframes pg-rays-in { from { opacity: 0; } }
+@keyframes pg-night {
+  0%, 38% { opacity: 0; }
+  53.5%, 80.2% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes pg-burst {
+  0% { opacity: 1; transform: scale(0); }
+  60% { opacity: 0.9; }
+  100% { opacity: 0; transform: scale(1); }
+}
+@keyframes pg-glow {
+  0%, 38.5% { opacity: 0; }
+  61.5% { opacity: 0.85; }
+  80.7% { opacity: 1; }
+  100% { opacity: 0; }
+}
+/* Its glow beating, faster and faster as it nears growing. */
+@keyframes pg-beat {
+  0%, 12%, 33%, 50%, 63%, 74%, 83%, 91%, 97% { transform: scale(1); }
+  23%, 42%, 57%, 69%, 79%, 87%, 94%, 100% { transform: scale(1.16); }
+}
+@keyframes pg-pop {
+  0% { transform: scale(0); }
+  70% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+@keyframes pg-hop {
+  0%, 100% { transform: none; }
+  30% { transform: translateY(-26px) scale(0.96, 1.05); }
+  55% { transform: translateY(0) scale(1.06, 0.94); }
+  75% { transform: scale(0.98, 1.02); }
+}
+@keyframes pg-bob {
+  0%, 100% { transform: none; }
+  50% { transform: translateY(-7px) rotate(1.3deg) scaleY(1.015); }
+}
+/* Shaking as it glows, harder as it nears growing, and crouching at the
+   last, to spring up bigger. */
+@keyframes pg-shake {
+  0% { transform: none; }
+  10% { transform: rotate(-0.8deg); }
+  20% { transform: rotate(1.2deg); }
+  30% { transform: rotate(-1.8deg); }
+  40% { transform: rotate(2.4deg); }
+  50% { transform: rotate(-3deg) scaleY(1.02); }
+  58% { transform: rotate(3.6deg); }
+  66% { transform: rotate(-4deg) scaleY(0.98); }
+  74% { transform: rotate(4.4deg) scale(1.02, 0.96); }
+  82% { transform: rotate(-4.6deg) scale(1.03, 0.94); }
+  90% { transform: rotate(4.8deg) scale(1.04, 0.93); }
+  100% { transform: scale(1.05, 0.92); }
+}
+/* Springing up bigger, squashed and stretched as it lands. */
+@keyframes pg-jelly {
+  0% { transform: scale(1.28); }
+  30% { transform: scale(0.99, 0.79); }
+  55% { transform: scale(1.03, 1.12); }
+  80% { transform: scale(0.97); }
+  100% { transform: none; }
+}
+/* The light it gathers lighting it gold, never so much that it stops
+   looking like itself, and its glow in its own shape. */
+@keyframes pg-gold {
+  0%, 43% { filter: none; }
+  66% { filter: drop-shadow(0 0 14px rgba(255, 211, 77, 0.9)) brightness(1.08) sepia(0.15); }
+  82% { filter: drop-shadow(0 0 26px rgba(255, 211, 77, 1)) brightness(1.2) sepia(0.3); }
+  100% { filter: none; }
+}
+@keyframes pg-teaser {
+  0%, 54.8% { opacity: 0; }
+  66.7%, 92.9% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes pg-confetti {
+  0% { opacity: 0; transform: translate(0, 0) rotate(0); }
+  6% { opacity: 1; }
+  40% { transform: translate(var(--x), var(--y)) rotate(calc(var(--turn) * 0.4)); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + var(--fall))) rotate(var(--turn)); }
+}
+/* Reduced motion: how it ends, without the confetti. */
+.pet-grew.is-still,
+.pet-grew.is-still * { animation: none !important; }
+.pet-grew.is-still .pet-grew__night,
+.pet-grew.is-still .pet-grew__burst,
+.pet-grew.is-still .pet-grew__glow,
+.pet-grew.is-still .pet-grew__teaser { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .pet-grew,
+  .pet-grew * { animation: none !important; }
+}
