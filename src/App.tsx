@@ -11,6 +11,8 @@ import { LevelsScreen } from "./components/LevelsScreen";
 import { MicRecheck, OnboardingFlow, PinChange, PinGate, type ObStep } from "./components/OnboardingFlow";
 import { PlacementTalk } from "./components/PlacementTalk";
 import { ChestCelebration, QuestsSheet } from "./components/Quests";
+import { StreakGoalSheet } from "./components/StreakGoal";
+import { StreakGoalPage, goalPageChoices } from "./components/StreakGoalPage";
 import { ProfileScreen } from "./components/ProfileScreen";
 import { SetupScreen } from "./components/SetupScreen";
 import { Sidebar, type NavKey } from "./components/Sidebar";
@@ -32,6 +34,7 @@ import {
 } from "./lib/updates";
 import { markWhatsNewSeen, whatsNewAfterUpdate, type WhatsNew } from "./lib/whatsNew";
 import { hasWords, learnerKey, markWordsSeen, wordsSeen } from "./lib/myWords";
+import { dropGoalPledge, goalPledge, keepGoalPledge } from "./lib/streakGoalPledge";
 import { WordsScreen } from "./components/MyWords";
 import { levelTone } from "./lib/curriculum";
 import type {
@@ -49,6 +52,7 @@ import type {
   Session,
   SessionSummary,
   Standing,
+  StreakGoalStanding,
   Topic,
 } from "./types";
 
@@ -90,6 +94,7 @@ type Screen =
   | "miccheck"
   | "pin"
   | "placement"
+  | "goal"
   | "talk"
   | "step"
   | "summary";
@@ -168,6 +173,12 @@ export default function App() {
   // The day's quests' sheet, open over the window; and the day's chest being
   // opened over all of it, with what it held on its way.
   const [questsOpen, setQuestsOpen] = useState(false);
+  // The streak goal sheet: asked for after a recap (Mobile's ask, shown on
+  // Home or Talk partners once nothing else is up), or opened from Home's
+  // streak card to pick one.
+  const [goalSheet, setGoalSheet] = useState<{ asked: boolean } | null>(null);
+  // The streak goal page's goals, while it shows after the placement chat.
+  const [goalPage, setGoalPage] = useState<number[] | null>(null);
   // The day's quests after the talk just had, for its recap (`talkQuests`).
   const [afterTalk, setAfterTalk] = useState<{ sessionId: string; quests: QuestsAfterTalk } | null>(null);
   const [chestOpening, setChestOpening] = useState<Promise<ChestOpened | null> | null>(null);
@@ -525,12 +536,38 @@ export default function App() {
    * Either way onboarding is over, and the tutorial is done, once per
    * learner, as Ella Mobile's `finishOnboarding` counts it. Home comes next,
    * and the backend's own figures come with it — the new level, and the
-   * streak and totals with the chat in them if it counted.
+   * streak and totals with the chat in them if it counted. With the island
+   * map on, the streak goal page comes first, as Mobile's does (#818), for a
+   * learner it is for (`goalPageChoices`).
    */
-  function handlePlacementDone() {
+  async function handlePlacementDone() {
     if (snapshot) analytics.tutorialComplete(learnerKey(snapshot));
+    if (!bridge.setStreakGoal) {
+      setScreen("home");
+      void refreshSnapshot();
+      return;
+    }
+    const fresh = await refreshSnapshot();
+    const choices = goalPageChoices(fresh?.streak_goal);
+    if (choices) {
+      setGoalPage(choices);
+      setScreen("goal");
+      return;
+    }
     setScreen("home");
-    void refreshSnapshot();
+  }
+
+  /** The streak goal page is done, with `days` committed to or 0 for "Not
+   * now": Home opens without waiting while the goal is kept. One that could
+   * not be kept, as on a streak not yet begun, this laptop keeps until a
+   * recap asks for a goal (`streakGoalPledge`). */
+  function leaveGoalPage(days: number) {
+    const learner = snapshot ? learnerKey(snapshot) : null;
+    setGoalPage(null);
+    setScreen("home");
+    void setStreakGoal(days).catch(() => {
+      if (learner) keepGoalPledge(learner, days);
+    });
   }
 
   /** Onboarding is over without its placement chat: a learner logged in or
@@ -762,6 +799,35 @@ export default function App() {
     setChestOpening(opening);
   }
 
+  /** Sets the learner's streak goal, 0 being "Not now", and reads Home again
+   * with it; counted each time it is tried, as Mobile counts it. */
+  async function setStreakGoal(days: number) {
+    analytics.event("streak_goal_set", { days });
+    if (!bridge.setStreakGoal) throw new Error("No streak goals here.");
+    const learner = snapshot ? learnerKey(snapshot) : null;
+    const standing = await bridge.setStreakGoal(days);
+    // A goal set drops one kept from the streak goal page, so a later ask is asked.
+    if (learner) dropGoalPledge(learner);
+    await refreshSnapshot();
+    return standing;
+  }
+
+  /** A recap said to ask for a streak goal: what the learner answered on the
+   * streak goal page, before it could be kept, answers it, so they are not
+   * asked twice (Mobile's `goalAfterRecap`); else the sheet asks. */
+  function askForGoal(ask: StreakGoalStanding) {
+    const learner = snapshot ? learnerKey(snapshot) : null;
+    const pledge = learner ? goalPledge(learner) : null;
+    if (learner && pledge !== null) {
+      dropGoalPledge(learner);
+      if (!ask.goal?.reached && (pledge === 0 || (ask.choices ?? []).includes(pledge))) {
+        void setStreakGoal(pledge).catch(() => setGoalSheet({ asked: true }));
+        return;
+      }
+    }
+    setGoalSheet({ asked: true });
+  }
+
   /** A tap on the quests: opens the chest once it is ready, else the sheet
    * that lists them. */
   function tapQuests() {
@@ -979,6 +1045,8 @@ export default function App() {
       setMovedOn(null);
       setCrossed(null);
       setAfterTalk(null);
+      setGoalSheet(null);
+      setGoalPage(null);
       setOnboardingStart(start);
       setScreen("onboarding");
     });
@@ -1097,6 +1165,15 @@ export default function App() {
     );
   }
 
+  if (screen === "goal" && goalPage) {
+    return (
+      <>
+        <StreakGoalPage choices={goalPage} onDone={leaveGoalPage} />
+        {updateToast}
+      </>
+    );
+  }
+
   // Signed in without a PIN: from before PINs, or an onboarding that stopped
   // before its PIN step. Nothing else opens until they choose one.
   if (pinGated && snapshot.learner) {
@@ -1158,6 +1235,7 @@ export default function App() {
             onIslands={() => setScreen("islands")}
             onQuests={tapQuests}
             onFriends={bridge.petPage ? () => setScreen("pets") : undefined}
+            onPickGoal={bridge.setStreakGoal ? () => setGoalSheet({ asked: false }) : undefined}
             onShells={
               // Mobile's `openShells`: the Shop, where shells are spent; or,
               // before the learner has a friend, Friends, to meet Taru.
@@ -1352,13 +1430,18 @@ export default function App() {
             onCelebrated={() =>
               setMovedOn((current) => (current?.session_id === summary.session_id ? null : current))
             }
-            onDone={() => setScreen("home")}
+            onDone={() => {
+              // A recap that says to ask for a goal hands the ask to Home.
+              if (snapshot.streak_goal?.ask) askForGoal(snapshot.streak_goal);
+              setScreen("home");
+            }}
             onTryAgain={(choreId) =>
               throughEllaFirst(partnerName(chorePartner(choreId)) ?? "this talk", () => void handleStartChore(choreId))
             }
             onLevels={openLevels}
             crossing={crossed?.sessionId === summary.session_id ? crossed.crossing : null}
             quests={afterTalk?.sessionId === summary.session_id ? afterTalk.quests : null}
+            streakGoal={snapshot.streak_goal}
             onIslands={snapshot.path ? () => setScreen("islands") : undefined}
           />
         )}
@@ -1401,6 +1484,21 @@ export default function App() {
         />
       )}
       {chestOpening && <ChestCelebration opening={chestOpening} onDone={() => setChestOpening(null)} />}
+      {goalSheet &&
+        snapshot.streak_goal &&
+        (snapshot.streak_goal.choices?.length ?? 0) > 0 &&
+        (screen === "home" || screen === "cast") &&
+        !questsOpen &&
+        !chestOpening &&
+        !nudge && (
+          <StreakGoalSheet
+            standing={snapshot.streak_goal}
+            asked={goalSheet.asked}
+            onSet={setStreakGoal}
+            onNotNow={() => void setStreakGoal(0).catch(() => undefined)}
+            onClose={() => setGoalSheet(null)}
+          />
+        )}
       {nudge && snapshot.lesson && (
         <LessonNudge
           lesson={snapshot.lesson}

@@ -316,6 +316,12 @@ pub struct AppSnapshot {
     /// and when it cannot be read: it is an extra, and Home loads without it.
     #[serde(default)]
     pub pet: Option<crate::pets::HomePet>,
+    /// Where the learner stands with their streak goal
+    /// (`crate::streak_goals`), with the island map on: the goal that runs or
+    /// was reached, those to choose, and whether to ask. `None` while the map
+    /// is off, when signed out, and when it cannot be read.
+    #[serde(default)]
+    pub streak_goal: Option<crate::streak_goals::GoalStanding>,
     pub engine_status: EngineStatus,
 }
 

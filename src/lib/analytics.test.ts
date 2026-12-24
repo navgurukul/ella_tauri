@@ -207,5 +207,11 @@ describe("learner traits", () => {
       level_step: `${levelCode(2)}-3`,
     });
     expect(Object.values(traits)).not.toContain("Asha");
+    // No streak goals shown: nothing said of one.
+    expect(traits.streak_goal).toBeNull();
+    const goal = (streak_goal: AppSnapshot["streak_goal"]) => learnerTraits({ ...snapshot, streak_goal }, "0.1.30", "windows").streak_goal;
+    expect(goal({ goal: { days: 7, reached: false } })).toBe("7");
+    expect(goal({ goal: { days: 7, reached: true }, choices: [14, 30, 50], ask: true })).toBe("none");
+    expect(goal({ choices: [7, 14, 30] })).toBe("none");
   });
 });
