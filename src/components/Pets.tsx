@@ -148,6 +148,7 @@ export function PetFigure({
   wears,
   label,
   className,
+  at,
 }: {
   animal: PetAnimal;
   stage: PetStage;
@@ -158,6 +159,9 @@ export function PetFigure({
   /** What a screen reader says; none leaves it out, as decoration. */
   label?: string;
   className?: string;
+  /** Where it stands inside another drawing: its square's top left corner
+   * and how wide the square is, in that drawing's own lengths. */
+  at?: { x: number; y: number; size: number };
 }) {
   const prefix = `pet${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const classes = ["pet-figure", silhouette ? "pet-figure--silhouette" : "", className ?? ""].filter(Boolean).join(" ");
@@ -166,12 +170,25 @@ export function PetFigure({
       className={classes}
       viewBox={VIEW[crop]}
       preserveAspectRatio="xMidYMid meet"
+      x={at?.x}
+      y={at?.y}
+      width={at?.size}
+      height={at?.size}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
       data-animal={animal}
       data-stage={stage}
-      style={silhouette ? ({ "--pet-silhouette": silhouette } as CSSProperties) : undefined}
+      style={
+        silhouette || at
+          ? ({
+              ...(silhouette ? { "--pet-silhouette": silhouette } : {}),
+              // Inside a drawing its square is in the drawing's lengths, not
+              // the 100% a figure on a page fills.
+              ...(at ? { width: at.size, height: at.size } : {}),
+            } as CSSProperties)
+          : undefined
+      }
       dangerouslySetInnerHTML={{ __html: petMarkup(animal, stage, crop, prefix, wears) }}
     />
   );
