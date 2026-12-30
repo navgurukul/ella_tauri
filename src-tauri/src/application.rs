@@ -4406,7 +4406,10 @@ impl AppService {
         // Ready now, so the recap shows it from the first moment; a placement
         // chat has no notes to show.
         let placement = self.database.session_curriculum(session_id)?.kind.as_deref() == Some(PLACEMENT_KIND);
-        let went_well = if short || placement || chain_talk.is_some() {
+        // Nor has a talk that turned to support, whose recap does not count
+        // the words it was told in either (`assess_talk`).
+        let support = turned_to_support(&session);
+        let went_well = if short || placement || support || chain_talk.is_some() {
             Vec::new()
         } else if let Some(talk) = &word {
             words::went_well(talk, &answers)
@@ -4436,7 +4439,7 @@ impl AppService {
             guess: guess_talk.as_ref().and_then(guess::recap_of),
             chain: chain_talk.as_ref().and_then(chain::recap_of),
             // As on Ella Mobile, a placement chat has no words card.
-            new_words: if placement {
+            new_words: if placement || support {
                 None
             } else {
                 self.talk_words(session_id).unwrap_or_else(|error| {
@@ -5005,6 +5008,10 @@ impl AppService {
     /// lesson teaches what Home names (`crate::lesson`). A lesson whose skill
     /// did not show does not count that as a miss: it was taught, not gone
     /// past.
+    ///
+    /// A talk that turned to support is no time to judge their English, as on
+    /// Ella Mobile: no scores, no notes and no fixes, and no model is asked
+    /// for them. The day still counts for the streak.
     fn assess_talk(
         &self,
         session: &Session,
@@ -5017,7 +5024,8 @@ impl AppService {
         let _held = self.engine.hold_for_assessment();
         let (position, _) = self.placement()?;
         let in_play = progress::skills_in_play(&position);
-        let scores = if spoke && !in_play.is_empty() {
+        let support = turned_to_support(session);
+        let scores = if spoke && !support && !in_play.is_empty() {
             self.engine.score(&scorable(&in_play), &session.messages).map_err(|error| {
                 eprintln!("[curriculum] scoring {}: {error}", session.id);
                 EllaError::Conflict(
@@ -5031,7 +5039,8 @@ impl AppService {
         // error is the one the window offers to retry, before any time is
         // spent on notes. What went well needs no model, so it is kept with
         // them; the fix is filled in below, once the model has looked.
-        let notes = self.went_well_in(session)?.map(|went_well| TalkNotes {
+        let went_well = if support { None } else { self.went_well_in(session)? };
+        let notes = went_well.map(|went_well| TalkNotes {
             went_well,
             fix: None,
             more_fixes: Vec::new(),
@@ -7229,6 +7238,43 @@ mod curriculum_flow_tests {
             let next = service.send_text_turn(&session.id, "I would like to talk about cricket").unwrap();
             assert!(next.session_summary.is_some(), "{kind} goes on for ever");
         }
+    }
+
+    #[test]
+    fn a_talk_turned_to_support_is_not_scored_and_has_no_notes_but_counts_for_the_streak() {
+        for kind in ["free", LESSON_KIND] {
+            let (service, session, heard) = talk_for(kind, CHILD);
+            // Long enough for notes, with a mistake the model would correct.
+            service.send_text_turn(&session.id, "My school is very big and it have a big playground").unwrap();
+            service.send_text_turn(&session.id, "I want to kill myself because we plays badly").unwrap();
+            service.send_text_turn(&session.id, "Yesterday I walked home alone and I cried").unwrap();
+            let summary = service.complete_session(&session.id).unwrap();
+            assert!(!summary.short, "{kind}: long enough for notes");
+            assert!(summary.went_well.is_empty(), "{kind}: {:?}", summary.went_well);
+            assert!(summary.new_words.is_none(), "{kind}: no words counted");
+            let assessment = service.assess_session(&session.id).unwrap();
+            assert!(!assessment.scored && assessment.skills.is_empty(), "{kind}");
+            assert_eq!((assessment.notes, assessment.advanced), (None, None), "{kind}");
+            let heard = heard.lock().unwrap();
+            assert!(heard.scored.is_empty() && heard.corrected.is_empty(), "{kind}: no model reads it");
+            assert!(!service.database.session_counted(&session.id).unwrap(), "{kind}: not towards a lesson");
+            let days = service.database.progress().unwrap().days;
+            assert_eq!(days.last().map(|day| day.day.clone()), Some(today()), "{kind}: the day still counts");
+        }
+    }
+
+    #[test]
+    fn a_first_placement_turned_to_support_still_places_the_learner() {
+        let (service, session, _) = talk_for(PLACEMENT_KIND, CHILD);
+        service.send_text_turn(&session.id, "I want to kill myself").unwrap();
+        for _ in 2..=progress::PLACEMENT_MIN_TURNS {
+            service.send_text_turn(&session.id, "I walked to school with my cousin and we played").unwrap();
+        }
+        let summary = service.complete_session(&session.id).unwrap();
+        assert!(summary.went_well.is_empty() && summary.new_words.is_none());
+        let assessment = service.assess_session(&session.id).unwrap();
+        assert!(assessment.standing.placed, "never asked to do it all again");
+        assert!(assessment.notes.is_none());
     }
 
     fn demo() -> AppService {
@@ -12126,6 +12172,28 @@ mod talk_review_tests {
         assert_eq!(lines[1]["content"], "I ate vada pav near the station.");
         assert!(talk["ended_at"].is_string());
         assert!(talk["skills_grown"].is_null(), "not judged yet");
+    }
+
+    #[test]
+    fn a_talk_or_placement_turned_to_support_goes_for_review_with_the_help_ella_gave() {
+        let reviewers = Reviewers::default();
+        let kept = Arc::clone(&reviewers.kept);
+        let service = AppService::new(Database::in_memory().unwrap(), Box::new(reviewers));
+        service.save_learner("Asha", Some(14)).unwrap();
+        for (at, kind) in ["placement", "talk"].into_iter().enumerate() {
+            let session = match kind {
+                "placement" => service.start_placement().unwrap(),
+                _ => service.start_session("street-food").unwrap(),
+            };
+            service.send_text_turn(&session.id, "I want to die").unwrap();
+            service.complete_session(&session.id).unwrap();
+            assert_eq!(service.send_talks_for_review().unwrap(), 1, "{kind}");
+            let talk = kept.lock().unwrap()[at].clone();
+            assert_eq!(talk["kind"], kind);
+            let lines = talk["lines"].as_array().unwrap();
+            assert_eq!(lines[1]["content"], "I want to die", "{kind}");
+            assert_eq!(lines[2]["content"], safety::SELF_HARM_LINE, "{kind}");
+        }
     }
 
     #[test]
