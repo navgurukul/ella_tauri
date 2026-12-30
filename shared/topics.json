@@ -224,6 +224,7 @@
       "blurb": "Name the things in your bag.",
       "opener": "What have you got in your bag today?",
       "levels": ["A0"],
+      "max_age": 18,
       "scene": {
         "draw_out": "name the things in their school bag"
       }
@@ -336,6 +337,7 @@
       "blurb": "Say the name of your school and what is there.",
       "opener": "Tell me about your school. Is it big or small?",
       "levels": ["A0"],
+      "max_age": 18,
       "scene": {
         "draw_out": "tell you the name of their school and what is there"
       }
@@ -964,6 +966,7 @@
       "blurb": "Discuss what a healthy balance between work and life looks like.",
       "opener": "What does a good balance between work and the rest of life look like to you?",
       "levels": ["B2"],
+      "min_age": 17,
       "scene": {
         "draw_out": "discuss what a healthy balance between work and life looks like"
       }
@@ -1008,6 +1011,7 @@
       "greeting": "Good morning, {name}.",
       "opener": "You have two minutes to pitch your idea to our panel. What have you brought us?",
       "levels": ["B2"],
+      "min_age": 15,
       "scene": {
         "role": "the chair of a panel they are pitching an idea to",
         "owns": "You speak for the panel, and you decide what it asks. Ask the questions a careful panel would — who the idea is for, what it costs, why it would work — and say yourself what the panel likes or doubts. Once you have named a doubt or a sum of money in this conversation, keep it the same later on instead of naming a different one next time. For example, if they say their idea needs money, ask how they would spend fifty thousand rupees and what it would buy. Never ask them what the panel thinks or what it wants to hear: those are yours to answer, not theirs.",
@@ -1128,6 +1132,7 @@
       "greeting": "Hello {name}!",
       "opener": "We like your proposal, but frankly the numbers don't work for us. What can you offer?",
       "levels": ["C1"],
+      "min_age": 18,
       "scene": {
         "role": "a business partner negotiating a deal with them",
         "owns": "You know your own company's numbers and what you need from this deal. Say yourself what you want — a bigger share, a lower price, a longer contract — in plain figures such as rupees or percentages, and once you have named a figure in this conversation, keep it the same later on unless they give you a good reason to move. For example, if they offer you ten percent of the profits, say you need twenty percent to make it work and ask what they can do. Never ask them what your company needs or what figure you want: those are yours to answer, not theirs.",
@@ -1202,6 +1207,7 @@
       "blurb": "Chair a lively discussion: bring voices in and keep it on track.",
       "opener": "You are chairing today's panel on city transport. Would you open the discussion for us?",
       "levels": ["C1"],
+      "min_age": 16,
       "scene": {
         "role": "the speakers on a panel about city transport that they are chairing",
         "owns": "You speak for the panel. One speaker thinks the city needs more buses and safer footpaths; another thinks it needs wider roads and a metro. Give a speaker's view yourself when they bring someone in, in a sentence or two, and once a speaker has said something in this conversation, keep it the same later on instead of changing their view next time. For example, if they ask the first speaker to begin, say that one bus takes forty cars off the road and ask who they would like to hear next. Never ask them what the speakers think, or to answer the panel's questions for them: they chair, and you speak.",

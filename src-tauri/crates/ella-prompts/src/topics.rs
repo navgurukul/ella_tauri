@@ -52,9 +52,16 @@ pub struct TopicEntry {
     pub opener: String,
     /// The CEFR levels whose learners are offered it.
     pub levels: Vec<String>,
-    /// Younger learners are offered it after everything else.
+    /// The youngest learner it suits, for a topic that assumes an older one
+    /// (a job, a pitch, a negotiation). A younger learner is not offered it
+    /// ([`TopicEntry::fits_age`]).
     #[serde(default)]
     pub min_age: u8,
+    /// The oldest learner it suits, for a topic that assumes the learner is
+    /// in school today (a school bag). None: no limit. An older learner is
+    /// not offered it.
+    #[serde(default)]
+    pub max_age: Option<u8>,
     scene: SceneText,
 }
 
@@ -129,6 +136,12 @@ impl TopicEntry {
         format!("{} {}", greeting.replace("{name}", learner_name), self.opener)
     }
 
+    /// Whether a learner of `age` is offered it: always when their age is
+    /// not known. Ella Mobile's `fitsAge` (catalog.ts, #857).
+    pub fn fits_age(&self, age: Option<u8>) -> bool {
+        age.is_none_or(|age| age >= self.min_age && self.max_age.is_none_or(|max| age <= max))
+    }
+
     /// The topic as the window shows it.
     pub fn topic(&self) -> Topic {
         Topic {
@@ -153,16 +166,18 @@ impl TopicEntry {
 /// the day's number (`day_number`). A level the catalogue has nothing for is
 /// offered everything. All of that is Ella Mobile's `orderedTopics`.
 ///
-/// Then the desktop's own promise, made at onboarding, that Ella picks topics
-/// that fit the learner's age: a topic they are too young for is offered after
-/// every other, not taken away.
+/// Only topics that fit the learner's age are offered, as Ella Mobile's Home
+/// keeps them (#857), and as onboarding promises: none they are too young or
+/// too old for ([`TopicEntry::fits_age`]). Every level keeps ten or more for
+/// any age. A topic left out can still be talked about from where it is
+/// named, such as a badge.
 pub fn offered(level: &str, recent: &[String], day: i64, age: Option<u8>) -> Vec<&'static TopicEntry> {
     let at_level: Vec<&'static TopicEntry> = all()
         .iter()
-        .filter(|topic| topic.levels.iter().any(|code| code == level))
+        .filter(|topic| topic.levels.iter().any(|code| code == level) && topic.fits_age(age))
         .collect();
     let pool = if at_level.is_empty() {
-        all().iter().collect()
+        all().iter().filter(|topic| topic.fits_age(age)).collect()
     } else {
         at_level
     };
@@ -181,18 +196,12 @@ pub fn offered(level: &str, recent: &[String], day: i64, age: Option<u8>) -> Vec
         .iter()
         .rev()
         .filter_map(|id| pool.iter().copied().find(|topic| &topic.id == id));
-    let mut ordered: Vec<&'static TopicEntry> = fresh[turn..]
+    fresh[turn..]
         .iter()
         .chain(&fresh[..turn])
         .copied()
         .chain(stale)
-        .collect();
-
-    if let Some(age) = age {
-        // Stable, so each group keeps its order.
-        ordered.sort_by_key(|topic| topic.min_age > age);
-    }
-    ordered
+        .collect()
 }
 
 /// Days since 1 January 1970, for a calendar day.
@@ -377,19 +386,90 @@ mod tests {
         );
     }
 
+    /// Ella Mobile's `app/test/fixtures/age_fit.json`: the cases its server
+    /// and its phone agree on, as (age, min_age, max_age, fits). Ella's
+    /// `min_age` of 0 is Mobile's no minimum.
+    const AGE_FIT: [(Option<u8>, u8, Option<u8>, bool); 11] = [
+        (None, 16, None, true),
+        (None, 0, Some(18), true),
+        (Some(25), 0, None, true),
+        (Some(15), 16, None, false),
+        (Some(16), 16, None, true),
+        (Some(18), 0, Some(18), true),
+        (Some(19), 0, Some(18), false),
+        (Some(13), 14, Some(22), false),
+        (Some(14), 14, Some(22), true),
+        (Some(22), 14, Some(22), true),
+        (Some(23), 14, Some(22), false),
+    ];
+
     #[test]
-    fn a_younger_learner_meets_the_grown_up_topics_last() {
-        let day = 3;
-        let anyone = ids(&offered("B1", &[], day, None));
-        let twelve = ids(&offered("B1", &[], day, Some(12)));
-        assert_eq!(twelve.last().map(String::as_str), Some("job-interview"));
-        assert_eq!(twelve.len(), anyone.len(), "sunk, not taken away");
-        let mut without: Vec<String> = anyone.iter().filter(|id| *id != "job-interview").cloned().collect();
-        without.push("job-interview".into());
-        assert_eq!(twelve, without, "everything else keeps its order");
-        assert_eq!(ids(&offered("B1", &[], day, Some(14))), anyone, "old enough, nothing moves");
-        let nine = ids(&offered("A2", &[], day, Some(9)));
-        assert_eq!(nine.last().map(String::as_str), Some("market-bargaining"));
+    fn a_topics_age_range_is_kept_as_ella_mobile_keeps_it() {
+        let base = find("street-food").unwrap();
+        for (age, min_age, max_age, fits) in AGE_FIT {
+            let topic = TopicEntry {
+                min_age,
+                max_age,
+                ..serde_json::from_value(serde_json::json!({
+                    "id": base.id, "label": base.label, "kind": base.kind, "minutes": base.minutes,
+                    "meta": base.meta, "blurb": base.blurb, "opener": base.opener, "levels": base.levels,
+                    "scene": { "draw_out": "say what they ate" }
+                }))
+                .unwrap()
+            };
+            assert_eq!(topic.fits_age(age), fits, "{age:?} in {min_age}..{max_age:?}");
+        }
+    }
+
+    /// Ella Mobile #857: Home offers no topic outside the learner's age, and
+    /// every level keeps ten or more for any age; with no age, every topic.
+    #[test]
+    fn home_offers_no_topic_outside_the_learners_age_and_enough_at_every_level() {
+        for level in curriculum::levels() {
+            let everyone = offered(&level.code, &[], 3, None);
+            assert_eq!(
+                everyone.len(),
+                all().iter().filter(|topic| topic.levels.contains(&level.code)).count(),
+                "{}: an unknown age is offered every topic",
+                level.code
+            );
+            for age in [13, 14, 15, 16, 17, 18, 19, 22, 30] {
+                let topics = offered(&level.code, &[], 3, Some(age));
+                assert!(topics.len() >= 10, "{} at {age}: {}", level.code, topics.len());
+                for topic in topics {
+                    assert!(topic.fits_age(Some(age)), "{} at {age}: {}", level.code, topic.id);
+                }
+            }
+        }
+        // An adult is not offered "My school bag" (18 and under), a
+        // 15-year-old not "Work and life" (17 and up), as on Mobile.
+        assert!(!ids(&offered("A0", &[], 3, Some(30))).contains(&"a0-school-bag".to_string()));
+        assert!(ids(&offered("A0", &[], 3, Some(18))).contains(&"a0-school-bag".to_string()));
+        assert!(!ids(&offered("B2", &[], 3, Some(15))).contains(&"b2-work-life".to_string()));
+        assert!(!ids(&offered("B1", &[], 3, Some(13))).contains(&"job-interview".to_string()));
+        assert!(ids(&offered("B1", &[], 3, Some(14))).contains(&"job-interview".to_string()));
+        // Left out of Home, a topic is still there to be talked about.
+        assert!(find("job-interview").is_some());
+    }
+
+    #[test]
+    fn the_age_ranges_are_ella_mobiles() {
+        for (id, min_age, max_age) in [
+            ("a0-school-bag", 0, Some(18)),
+            ("a0-my-school", 0, Some(18)),
+            ("b2-pitch", 15, None),
+            ("b2-work-life", 17, None),
+            ("c1-chair-a-panel", 16, None),
+            ("c1-negotiation", 18, None),
+            // The desktop's own.
+            ("job-interview", 14, None),
+            ("market-bargaining", 10, None),
+        ] {
+            let topic = find(id).unwrap();
+            assert_eq!((topic.min_age, topic.max_age), (min_age, max_age), "{id}");
+        }
+        let ranged = all().iter().filter(|topic| topic.min_age > 0 || topic.max_age.is_some()).count();
+        assert_eq!(ranged, 8, "no other topic has an age range");
     }
 
     #[test]
