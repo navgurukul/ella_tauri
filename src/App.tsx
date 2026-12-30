@@ -1088,7 +1088,12 @@ export default function App() {
         if (!answer) return;
         setTalkPet({ sessionId, pet });
       })
-      .catch(() => undefined);
+      .catch(() => {
+        // Nor is one that never comes: a celebration owed for the talk still
+        // goes on to its friend.
+        if (signIns.current !== signIn) return;
+        setOwed((list) => list.map((item) => (item.sessionId === sessionId ? { ...item, pet: {} } : item)));
+      });
   }
 
   /** Celebrates the pet the talk `sessionId` grew bigger, once, then runs
