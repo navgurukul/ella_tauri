@@ -1,0 +1,102 @@
+# Builds the Microsoft Store package (.msix) of a version and keeps it as this
+# run's artifact, for the Store submission in Partner Center. Nothing is
+# published: the GitHub release (release.yml) is untouched, and the Store
+# signs what it publishes.
+#
+# It runs beside release.yml on every version tag, and by hand for a tag that
+# already exists. The Store build has no updater (`--features store`,
+# src-tauri/tauri.store.conf.json); scripts/pack-msix.ps1 packs it with
+# the same engines and DLLs as the NSIS installer.
+#
+# The package's identity is Partner Center's (Product identity), kept as
+# repository variables: MSIX_IDENTITY_NAME, MSIX_PUBLISHER and
+# MSIX_PUBLISHER_DISPLAY_NAME. Until they are set the package carries
+# placeholders, which installs with a test certificate but cannot be
+# submitted.
+name: Microsoft Store
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build (e.g. v0.1.32)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      # The llama.cpp build the GitHub installer ships, read from release.yml so
+      # the two never differ: a talk kept on disk (`SlotStore`) only restores
+      # into the build that saved it.
+      - name: The llama.cpp build
+        shell: bash
+        run: |
+          tag=$(sed -n 's/^  ELLA_LLAMA_TAG: *//p' .github/workflows/release.yml)
+          test -n "$tag" || { echo "ELLA_LLAMA_TAG not found in release.yml"; exit 1; }
+          echo "ELLA_LLAMA_TAG=$tag" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          # Its own cache: the store feature compiles the crate differently.
+          shared-key: store
+
+      # transcribe.cpp compiles its Vulkan backend from GLSL (release.yml).
+      - name: Install the Vulkan SDK
+        uses: jakoch/install-vulkan-sdk-action@v1.6.0
+        with:
+          install_runtime: false
+          cache: true
+
+      - run: npm ci
+
+      - name: Stage the Windows engines
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ELLA_PIPER_VOICE_URL: ${{ secrets.ELLA_PIPER_VOICE_URL }}
+        run: ./scripts/fetch-windows-engines.ps1
+
+      - name: Build the Store version
+        run: npm run desktop:build:store
+
+      - name: Pack the .msix
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        shell: pwsh
+        run: |
+          $identity = @{}
+          if ($env:MSIX_IDENTITY_NAME) { $identity.Name = $env:MSIX_IDENTITY_NAME }
+          if ($env:MSIX_PUBLISHER) { $identity.Publisher = $env:MSIX_PUBLISHER }
+          if ($env:MSIX_PUBLISHER_DISPLAY_NAME) { $identity.PublisherDisplayName = $env:MSIX_PUBLISHER_DISPLAY_NAME }
+          if (-not $env:MSIX_IDENTITY_NAME) { Write-Host "::warning::MSIX_IDENTITY_NAME is not set: the package carries placeholders and cannot be submitted" }
+          ./scripts/pack-msix.ps1 @identity
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ella-msix-${{ github.event.inputs.tag || github.ref_name }}
+          path: src-tauri/target/msix/*.msix
+          if-no-files-found: error
+          retention-days: 30
