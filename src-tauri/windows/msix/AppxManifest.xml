@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Ella's MSIX package, for the Microsoft Store. scripts/pack-msix.ps1 fills the
-  {{...}} values and packs it around a Store build (npm run desktop:build:store).
+  Ella's MSIX package, for the Microsoft Store. scripts/pack-msix.ps1 fills in the
+  values in double braces and packs it around a Store build (npm run desktop:build:store).
 
   - Full trust: Ella is a desktop program, and runs llama-server and Piper
     from her install folder.
