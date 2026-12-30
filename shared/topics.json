@@ -134,7 +134,7 @@
       "greeting": "Hello {name}!",
       "opener": "Thank you for coming in. To start, could you tell me a little about yourself?",
       "levels": ["B1", "B2"],
-      "min_age": 14,
+      "min_age": 16,
       "scene": {
         "role": "the interviewer meeting them for a first interview",
         "owns": "You know the job and what you are looking for. Ask them about their work yourself. If they ask what the role is or what it pays, answer with an ordinary job an Indian employer might advertise — a shop assistant, a delivery rider, an office assistant — and a plausible monthly salary in rupees. Once you have named a role or a salary in this conversation, keep it the same later on instead of naming something different next time. For example, if they ask what the role is, say you need a shop assistant for evening shifts and ask what shop experience they have. Never ask them what the job is, what it pays, or what you are looking for: those are yours to answer, not theirs.",

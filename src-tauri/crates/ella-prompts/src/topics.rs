@@ -442,12 +442,13 @@ mod tests {
             }
         }
         // An adult is not offered "My school bag" (18 and under), a
-        // 15-year-old not "Work and life" (17 and up), as on Mobile.
+        // 15-year-old not "Work and life" (17 and up) or "A job interview"
+        // (16 and up), as on Mobile.
         assert!(!ids(&offered("A0", &[], 3, Some(30))).contains(&"a0-school-bag".to_string()));
         assert!(ids(&offered("A0", &[], 3, Some(18))).contains(&"a0-school-bag".to_string()));
         assert!(!ids(&offered("B2", &[], 3, Some(15))).contains(&"b2-work-life".to_string()));
-        assert!(!ids(&offered("B1", &[], 3, Some(13))).contains(&"job-interview".to_string()));
-        assert!(ids(&offered("B1", &[], 3, Some(14))).contains(&"job-interview".to_string()));
+        assert!(!ids(&offered("B1", &[], 3, Some(15))).contains(&"job-interview".to_string()));
+        assert!(ids(&offered("B1", &[], 3, Some(16))).contains(&"job-interview".to_string()));
         // Left out of Home, a topic is still there to be talked about.
         assert!(find("job-interview").is_some());
     }
@@ -461,8 +462,9 @@ mod tests {
             ("b2-work-life", 17, None),
             ("c1-chair-a-panel", 16, None),
             ("c1-negotiation", 18, None),
+            // Mobile's "interview".
+            ("job-interview", 16, None),
             // The desktop's own.
-            ("job-interview", 14, None),
             ("market-bargaining", 10, None),
         ] {
             let topic = find(id).unwrap();

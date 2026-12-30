@@ -57,8 +57,8 @@ describe("the topics", () => {
   });
 
   it("offer only the topics that fit the learner's age, as on Ella Mobile (#857)", () => {
-    expect(ids("B1", [], 3, 13)).not.toContain("job-interview");
-    expect(ids("B1", [], 3, 14)).toContain("job-interview");
+    expect(ids("B1", [], 3, 15)).not.toContain("job-interview");
+    expect(ids("B1", [], 3, 16)).toContain("job-interview");
     expect(ids("A0", [], 3, 30)).not.toContain("a0-school-bag");
     expect(ids("A0", [], 3, 18)).toContain("a0-school-bag");
     expect(ids("B2", [], 3, 15)).not.toContain("b2-work-life");
