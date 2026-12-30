@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SummaryScreen, recapShowsCrossing } from "./SummaryScreen";
 import { bridge } from "../lib/bridge";
+import { dayKey } from "../lib/days";
 import type { Assessment, ChoreRecap, LearnerBadge, LearnerProgress, SessionSummary, Standing } from "../types";
 
 /** A badge a talk has just earned, as `newlyEarned` reads it. */
@@ -118,6 +119,41 @@ function renderRecap(props: Partial<Parameters<typeof SummaryScreen>[0]> = {}) {
   );
   return { ...view, ...handlers };
 }
+
+/** The learner's figures with a talk on each of the `count` days before
+ * today, and none today yet. */
+function talkedDaysBefore(count: number): LearnerProgress {
+  const days = Array.from({ length: count }, (_, k) => {
+    const day = new Date();
+    day.setDate(day.getDate() - (k + 1));
+    return { day: dayKey(day), talks: 1, answers: 3, spoken_ms: 60_000 };
+  });
+  return { ...nothingYet, days, talks_finished: count };
+}
+
+describe("the recap's streak goal, as Mobile's", () => {
+  it("says the goal this talk reached, on the day it made count", () => {
+    renderRecap({ before: talkedDaysBefore(6), streakGoal: { goal: { days: 7, reached: true }, choices: [14, 30, 50], ask: true } });
+    expect(screen.getByRole("region", { name: "Streak" })).toHaveTextContent("7 day streak. Goal reached!");
+    expect(screen.getByText("Day 8")).toBeInTheDocument();
+  });
+
+  it("counts tomorrow towards the goal that runs, and says nothing reached", () => {
+    renderRecap({ before: talkedDaysBefore(3), streakGoal: { goal: { days: 7, reached: false } } });
+    expect(screen.getByRole("region", { name: "Streak" })).not.toHaveTextContent("Goal reached!");
+    expect(screen.getByText("Day 5 of 7")).toBeInTheDocument();
+  });
+
+  it("says no goal reached by a talk on a day already counted, nor one with none", () => {
+    const today = talkedDaysBefore(6);
+    today.days.unshift({ day: dayKey(new Date()), talks: 1, answers: 3, spoken_ms: 60_000 });
+    const { unmount } = renderRecap({ before: today, streakGoal: { goal: { days: 7, reached: true } } });
+    expect(screen.getByRole("region", { name: "Streak" })).not.toHaveTextContent("Goal reached!");
+    unmount();
+    renderRecap({ before: talkedDaysBefore(3) });
+    expect(screen.getByText("Day 5")).toBeInTheDocument();
+  });
+});
 
 describe("the recap", () => {
   afterEach(() => {

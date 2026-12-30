@@ -566,6 +566,14 @@ pub async fn buy_for_pet(state: State<'_, AppState>, item: String) -> Result<cra
     off_main_thread(move || service.buy_for_pet(&item)).await
 }
 
+/// Sets the learner's streak goal to `days`, 0 being "Not now"; answers
+/// with where they stand with it after.
+#[tauri::command]
+pub async fn set_streak_goal(state: State<'_, AppState>, days: u32) -> Result<crate::streak_goals::GoalStanding, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.set_streak_goal(days)).await
+}
+
 /// Puts `item`, a thing of the learner's, on their pet; or, with no item,
 /// takes off what is in `slot`. Answers with the pet's page.
 #[tauri::command]

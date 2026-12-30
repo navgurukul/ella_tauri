@@ -781,6 +781,59 @@ describe("Ella learner flow", () => {
     await screen.findByText("Namaste, Asha!");
   });
 
+  it("asks for a streak goal on Home after the recap, as Mobile, and shows the one set on the streak card", async () => {
+    await onboard("Asha");
+    let goal: number | null = null;
+    const read = bridge.bootstrap.bind(bridge);
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      if (!snapshot.learner) return snapshot;
+      const talked = snapshot.progress.talks_finished > 0;
+      return {
+        ...snapshot,
+        streak_goal: goal
+          ? { goal: { days: goal, reached: false } }
+          : talked
+            ? { choices: [7, 14, 30], ask: true }
+            : {},
+      };
+    });
+    const set = vi.fn(async (days: number) => {
+      goal = days || null;
+      return { goal: { days, reached: false } };
+    });
+    (bridge as EllaBridge).setStreakGoal = set;
+    try {
+      // No streak yet: nothing to pick.
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Talk partners" }));
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Home" }));
+      expect(screen.queryByTestId("streak-goal-pick")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+      await screen.findByText("End talk");
+      await typeAnswers(3);
+      fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+      await screen.findByRole("heading", { name: "Nice talking, Asha!" });
+      expect(screen.queryByTestId("streak-goal-sheet")).toBeNull();
+      await waitFor(() => expect(document.querySelector(".recap__foot")).toHaveTextContent("Day 2"));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await screen.findByText("Namaste, Asha!");
+      expect(await screen.findByRole("dialog", { name: "Pick a goal" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("radio", { name: "14 days in a row, Great" }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Set my goal" }));
+      });
+      expect(set).toHaveBeenCalledWith(14);
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Pick a goal" })).toBeNull());
+      expect(await screen.findByTestId("streak-goal")).toHaveTextContent("Day 1 of 14");
+      expect(screen.getByLabelText("1 of 14 days")).toBeInTheDocument();
+    } finally {
+      home.mockRestore();
+      delete (bridge as EllaBridge).setStreakGoal;
+    }
+  });
+
   it("says straight away when a talk was too short for notes", async () => {
     await onboard("Ravi");
     fireEvent.click(screen.getByRole("button", { name: /start talking/i }));

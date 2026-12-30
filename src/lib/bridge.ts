@@ -23,6 +23,7 @@ import type {
   EllaBridge,
   PetAnimal,
   PetPage,
+  StreakGoalStanding,
   Learner,
   LearnerProgress,
   IslandCrossing,
@@ -202,6 +203,7 @@ class TauriBridge implements EllaBridge {
   choosePet = (animal: PetAnimal, meetOnly = false) => invoke<PetPage>("choose_pet", { animal, meetOnly });
   buyForPet = (item: string) => invoke<PetPage>("buy_for_pet", { item });
   wearOnPet = (item: string | null, slot: string | null = null) => invoke<PetPage>("wear_on_pet", { item, slot });
+  setStreakGoal = (days: number) => invoke<StreakGoalStanding>("set_streak_goal", { days });
   startChore = (choreId: string) => invoke<Session>("start_chore", { choreId });
   getSession = (sessionId: string) => invoke<Session>("get_session", { sessionId });
   speakOpening = (sessionId: string) => invoke<SpokenLine>("speak_opening", { sessionId });

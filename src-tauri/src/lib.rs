@@ -21,6 +21,7 @@ pub mod pin;
 pub mod placement_recheck;
 pub mod profiles;
 pub mod quests;
+pub mod streak_goals;
 pub use ella_prompts::notes;
 pub use ella_prompts::progress;
 mod setup;
@@ -274,6 +275,7 @@ pub fn run() {
             ipc::choose_pet,
             ipc::buy_for_pet,
             ipc::wear_on_pet,
+            ipc::set_streak_goal,
             ipc::fit_page_zoom,
             ipc::record_update,
             ipc::send_analytics,
