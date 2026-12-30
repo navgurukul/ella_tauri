@@ -19,10 +19,7 @@ pub const PAGES: usize = 8;
 const CARDS: [(&str, &str); 4] = [
     ("I'm your English friend.", "We talk, just you and me. No class, no marks."),
     ("Tap the mic and speak.", "Say it your way. Mistakes are okay."),
-    (
-        "Stuck somewhere? I'm here to help.",
-        "You can type instead, or tap my line to see it in Hindi.",
-    ),
+    ("Stuck somewhere? I'm here to help.", "You can type instead of speaking."),
     ("A few minutes a day.", "Talk with me every day to keep your streak going."),
 ];
 

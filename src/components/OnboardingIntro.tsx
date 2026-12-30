@@ -40,7 +40,7 @@ export const INTRO_CARDS: Card[] = [
   { title: "Tap the mic and speak.", line: "Say it your way. Mistakes are okay.", icon: Mic },
   {
     title: "Stuck somewhere? I'm here to help.",
-    line: "You can type instead, or tap my line to see it in Hindi.",
+    line: "You can type instead of speaking.",
     icon: PenLine,
   },
   { title: "A few minutes a day.", line: "Talk with me every day to keep your streak going.", icon: Clock3 },
