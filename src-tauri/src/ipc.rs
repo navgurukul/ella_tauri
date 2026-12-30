@@ -62,6 +62,14 @@ pub fn store_build() -> bool {
     crate::install::STORE_BUILD
 }
 
+/// Whether the Store build finds the GitHub copy installed beside it, so
+/// Home can warn that the two share the learners
+/// (`install::store_beside_github`). Always false outside the Store build.
+#[tauri::command]
+pub fn store_beside_github() -> bool {
+    crate::install::store_beside_github()
+}
+
 /// One of the updater's steps, which run in the window, kept in
 /// latency.jsonl as an `ella_update` event. A step the updater does not name
 /// is dropped rather than written, and its words are kept short.

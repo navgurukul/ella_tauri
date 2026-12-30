@@ -1062,6 +1062,20 @@ button { font-family: inherit; }
 .screen--home { padding: 36px 44px; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
 
 /* The gap above the body leaves room for Ella peeking over "Today's talk". */
+/* The Store build's notice that the GitHub copy shares its learners
+   (OtherCopyNotice), under the greeting. */
+.other-copy {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 20px;
+  padding: 14px 18px;
+  border-radius: 18px;
+  border: 2px solid var(--pink);
+  background: var(--white);
+}
+.other-copy__text { flex: 1; margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-72); }
+
 .home-body {
   display: flex;
   gap: 24px;

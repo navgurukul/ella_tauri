@@ -247,6 +247,7 @@ class TauriBridge implements EllaBridge {
   saveDesktopSettings = (chosen: DesktopSettings) =>
     invoke<DesktopSettings>("save_desktop_settings", { chosen });
   storeBuild = () => invoke<boolean>("store_build");
+  storeBesideGithub = () => invoke<boolean>("store_beside_github");
   beginVoiceStream = (sessionId: string) => invoke<string>("begin_voice_stream", { sessionId });
   pushVoiceStream = (streamId: string, samples: number[], sampleRate: number) =>
     invoke<void>("push_voice_stream", { streamId, samples, sampleRate });

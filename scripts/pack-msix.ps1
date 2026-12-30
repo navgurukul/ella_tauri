@@ -51,10 +51,11 @@ $tauri = Join-Path $root "src-tauri"
 if (-not $Engines) { $Engines = Join-Path $tauri "resources\engines" }
 if (-not $Exe) { $Exe = Join-Path $tauri "target\release\ella-tauri.exe" }
 
-# The Store wants four parts, the last one 0.
+# The Store wants four parts, the last one 0, and a first part that is not 0:
+# the package's major is the app's plus one, so 0.1.32 is packed as 1.1.32.0.
 $config = Get-Content (Join-Path $tauri "tauri.conf.json") -Raw | ConvertFrom-Json
-if ($config.version -notmatch '^\d+\.\d+\.\d+$') { throw "tauri.conf.json's version '$($config.version)' is not x.y.z" }
-$version = "$($config.version).0"
+if ($config.version -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw "tauri.conf.json's version '$($config.version)' is not x.y.z" }
+$version = "$([int]$Matches[1] + 1).$($Matches[2]).$($Matches[3]).0"
 if (-not $Out) { $Out = Join-Path $tauri "target\msix\Ella_$($config.version)_x64.msix" }
 
 if (-not (Test-Path $Exe)) { throw "No build at ${Exe}: run npm run desktop:build:store first" }

@@ -76,6 +76,19 @@ pub fn describe() -> Install {
     }
 }
 
+/// Whether this is the Store build with the GitHub copy installed beside it
+/// (NSIS per user, or the MSI per machine). The two share one lock and one
+/// data folder, and the GitHub uninstaller's "Delete the application data" removes the
+/// learners they share, so the Store build says so on Home.
+pub fn store_beside_github() -> bool {
+    STORE_BUILD && beside_github(&describe().also_at)
+}
+
+/// Whether another copy in `also_at` is one the GitHub installers put there.
+fn beside_github(also_at: &[&str]) -> bool {
+    also_at.iter().any(|kind| matches!(*kind, "per_user" | "per_machine"))
+}
+
 fn bundle() -> Option<&'static str> {
     use tauri::utils::config::BundleType;
     // Packed by makeappx, not the bundler, so nothing is stamped in it.
@@ -101,6 +114,21 @@ struct Place {
     copies: Vec<PathBuf>,
 }
 
+/// The names a GitHub installer gives Ella's executable: the crate's own,
+/// as the bundler keeps it with no `mainBinaryName` set (the 0.1.31 NSIS
+/// install is `%LOCALAPPDATA%\Ella\ella-tauri.exe`), and the product's.
+#[cfg(target_os = "windows")]
+const EXE_NAMES: [&str; 2] = ["ella-tauri.exe", "Ella.exe"];
+
+/// Where a copy installed in each of `folders` would be, under either name.
+#[cfg(target_os = "windows")]
+fn copies_in(folders: &[PathBuf]) -> Vec<PathBuf> {
+    folders
+        .iter()
+        .flat_map(|folder| EXE_NAMES.iter().map(move |name| folder.join(name)))
+        .collect()
+}
+
 #[cfg(target_os = "windows")]
 fn known_places() -> Vec<Place> {
     let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
@@ -108,10 +136,7 @@ fn known_places() -> Vec<Place> {
     if let Some(local) = var("LOCALAPPDATA") {
         places.push(Place {
             kind: "per_user",
-            copies: vec![
-                local.join("Ella").join("Ella.exe"),
-                local.join("Programs").join("Ella").join("Ella.exe"),
-            ],
+            copies: copies_in(&[local.join("Ella"), local.join("Programs").join("Ella")]),
             root: local,
         });
     }
@@ -130,7 +155,7 @@ fn known_places() -> Vec<Place> {
     {
         places.push(Place {
             kind: "per_machine",
-            copies: vec![program_files.join("Ella").join("Ella.exe")],
+            copies: copies_in(&[program_files.join("Ella")]),
             root: program_files,
         });
     }
@@ -295,6 +320,24 @@ mod tests {
         assert_eq!(at(format!(r"{program_files}\Ella\Ella.exe")), "per_machine");
     }
 
+    /// The GitHub installers name the executable after the crate: the NSIS
+    /// install of 0.1.31 is `%LOCALAPPDATA%\Ella\ella-tauri.exe`, which a
+    /// look for `Ella.exe` alone never found (#130 review).
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_github_copy_is_known_by_the_name_its_installer_gives_it() {
+        let local = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap());
+        let program_files = PathBuf::from(std::env::var("ProgramFiles").unwrap());
+        let places = known_places();
+        let copies = |kind: &str| -> Vec<PathBuf> {
+            places.iter().filter(|place| place.kind == kind).flat_map(|place| place.copies.clone()).collect()
+        };
+        assert!(copies("per_user").contains(&local.join("Ella").join("ella-tauri.exe")));
+        assert!(copies("per_user").contains(&local.join("Ella").join("Ella.exe")));
+        assert!(copies("per_user").contains(&local.join("Programs").join("Ella").join("ella-tauri.exe")));
+        assert!(copies("per_machine").contains(&program_files.join("Ella").join("ella-tauri.exe")));
+    }
+
     #[test]
     fn a_build_says_whether_it_is_the_stores() {
         assert_eq!(STORE_BUILD, cfg!(feature = "store"));
@@ -312,5 +355,20 @@ mod tests {
         );
         // `cargo test` runs from target/debug/deps.
         assert_eq!(install.place, "source");
+    }
+
+    #[test]
+    fn the_store_build_knows_the_github_copy_beside_it() {
+        // The NSIS install (per user) or the MSI (per machine) shares the
+        // Store build's learners; a copy in a checkout or elsewhere does not
+        // come from GitHub's installers.
+        assert!(beside_github(&["per_user"]));
+        assert!(beside_github(&["source", "per_machine"]));
+        assert!(!beside_github(&[]));
+        assert!(!beside_github(&["store", "other"]));
+        // Only the Store build ever says so.
+        if !STORE_BUILD {
+            assert!(!store_beside_github());
+        }
     }
 }

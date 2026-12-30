@@ -233,6 +233,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             ipc::bootstrap,
             ipc::store_build,
+            ipc::store_beside_github,
             ipc::finish_own_talks_left_open,
             ipc::setup_state,
             ipc::retry_setup,
