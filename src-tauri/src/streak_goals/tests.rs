@@ -65,18 +65,18 @@ fn the_window_is_sent_only_what_is_there() {
 }
 
 #[test]
-fn a_goal_is_reached_only_by_the_talk_that_takes_the_run_to_it() {
-    let run = Some(day("2026-12-18"));
-    let reached = standing(Some(7), 7);
-    assert_eq!(reached_now(&reached, run, 7, false), Some(("2026-12-18".to_owned(), 7)));
-    // A second talk that day: today counted already.
-    assert_eq!(reached_now(&reached, run, 7, true), None);
-    // The days after: the run is past the goal.
-    assert_eq!(reached_now(&standing(Some(7), 8), run, 8, false), None);
-    // Running, "Not now", or none.
-    assert_eq!(reached_now(&standing(Some(7), 6), run, 6, false), None);
-    assert_eq!(reached_now(&standing(Some(0), 7), run, 7, false), None);
-    assert_eq!(reached_now(&standing(None, 7), run, 7, false), None);
+fn every_goal_kept_for_the_run_that_the_run_has_reached_is_paid() {
+    // The day the run reaches it, and any day after on the same run.
+    assert_eq!(goals_reached(&[7], 7), vec![7]);
+    assert_eq!(goals_reached(&[7], 8), vec![7]);
+    // Not only the latest: a goal set over one reached still leaves it.
+    assert_eq!(goals_reached(&[7, 14], 7), vec![7]);
+    assert_eq!(goals_reached(&[14, 7], 14), vec![7, 14]);
+    // Running, "Not now", none, or off the ladder.
+    assert_eq!(goals_reached(&[7], 6), Vec::<u32>::new());
+    assert_eq!(goals_reached(&[0], 7), Vec::<u32>::new());
+    assert_eq!(goals_reached(&[], 7), Vec::<u32>::new());
+    assert_eq!(goals_reached(&[3], 7), Vec::<u32>::new());
     assert_eq!(goal_ref("2026-12-18", 7), "2026-12-18:7");
 }
 

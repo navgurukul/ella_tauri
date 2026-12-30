@@ -1244,6 +1244,15 @@ impl Database {
             .optional()?)
     }
 
+    /// Every goal kept for the run that began on `run_start`, in days, 0
+    /// being "Not now", whichever is in force (`crate::streak_goals::goals_reached`).
+    pub fn streak_goals_of(&self, run_start: &str) -> EllaResult<Vec<u32>> {
+        let connection = self.connection()?;
+        let mut statement = connection.prepare("SELECT days FROM streak_goals WHERE run_start = ?1 ORDER BY days")?;
+        let goals = statement.query_map([run_start], |row| row.get(0))?.collect::<Result<_, _>>()?;
+        Ok(goals)
+    }
+
     /// Keeps the goal of `days` for the run that began on `run_start`, set
     /// `at`: the goal in force from now, kept again or not.
     pub fn keep_streak_goal(&self, run_start: &str, days: u32, at: &str) -> EllaResult<()> {

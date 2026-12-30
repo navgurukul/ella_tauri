@@ -12,9 +12,10 @@
 //!   goal, and one whose goal was reached, for the next. "Not now" is kept as
 //!   a goal of 0 days: that run is not asked again, and the next is. The
 //!   goals stay there to choose, on Home's streak card, whenever none runs.
-//! - A goal is reached on the day the run reaches its days, by the talk that
-//!   makes that day count; its shells are kept by the run and the goal, so
-//!   they come once (`crate::pets::earnings`).
+//! - A goal is reached on the day the run reaches its days. Its shells are
+//!   paid as a talk on the run is completed, not once it is scored, for
+//!   every goal kept for the run that the run has reached ([`goals_reached`]);
+//!   they are kept by the run and the goal, so they come once.
 //!
 //! What differs from Mobile: the day is the laptop's own, as the streak's
 //! is; and goals are kept on the laptop, so setting one cannot fail to reach
@@ -119,13 +120,22 @@ pub fn standing(latest: Option<u32>, days: u32) -> GoalStanding {
     }
 }
 
-/// The goal a talk reached: `(run, days)` when `standing` says it was
-/// reached today, on a run of `days` that began on `run`, and this talk is
-/// what made today count (`counted_before` false). `None` for any other.
-pub fn reached_now(standing: &GoalStanding, run: Option<NaiveDate>, days: u32, counted_before: bool) -> Option<(String, u32)> {
-    let goal = standing.goal?;
-    let run = run?;
-    (!counted_before && goal.reached && goal.days == days).then(|| (run.format("%Y-%m-%d").to_string(), days))
+/// The goals a talk on a run of `days` pays, `kept` being every goal kept
+/// for the run (0 for "Not now"): each one of no more days than the run's,
+/// fewest first, not only the latest. One that a talk ended before it was
+/// paid, or that a later goal was set over before the talk reaching it ended,
+/// is paid by the next talk on the run. Their shells are kept by the run and
+/// the goal (`goal_ref`), so none is paid twice; and a goal can only be
+/// chosen above the streak, so none is paid unearned.
+pub fn goals_reached(kept: &[u32], days: u32) -> Vec<u32> {
+    let mut reached: Vec<u32> = kept
+        .iter()
+        .copied()
+        .filter(|goal| *goal > 0 && *goal <= days && goal_shells(*goal).is_some())
+        .collect();
+    reached.sort_unstable();
+    reached.dedup();
+    reached
 }
 
 /// What a goal's shells are kept by: its run and days.
