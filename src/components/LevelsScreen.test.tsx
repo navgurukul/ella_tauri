@@ -95,6 +95,26 @@ describe("Levels and badges", () => {
     expect(screen.getAllByText("Ella’s focus")).toHaveLength(1);
   });
 
+  it("says under each skill's name what it lets them do (Ella Mobile #859)", async () => {
+    const levels = levelsAt({ level: "A2", step: 1 });
+    const own = levels.find((level) => level.state === "current")!;
+    const [first] = own.steps[0].skills;
+    first.ellas_focus = true;
+    vi.spyOn(bridge, "levels").mockResolvedValue(levels);
+    show(standing(1, 0));
+    await screen.findByRole("list", { name: "Levels" });
+
+    for (const skill of own.steps[0].skills) {
+      const name = screen.getByText(skill.label, { selector: ".skill-card__name" });
+      // Shown, not only read out, right after the name; Ella's focus too.
+      const line = name.nextElementSibling!;
+      expect(line).toHaveClass("skill-card__can");
+      expect(line).toHaveTextContent(skill.text);
+      expect(line).toBeVisible();
+    }
+    expect(document.querySelectorAll(".skill-card__can")).toHaveLength(own.steps[0].skills.length);
+  });
+
   it("shows a higher level percentage as a talk moves the learner on", async () => {
     const levels = vi.spyOn(bridge, "levels").mockResolvedValue(levelsAt({ level: "A2", step: 1 }));
     const view = show(standing(1, 0));

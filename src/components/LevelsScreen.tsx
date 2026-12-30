@@ -559,10 +559,10 @@ function SkillCard({ skill }: { skill: LevelSkill }) {
         )}
       </span>
       {skill.ellas_focus && <span className="skill-card__focus">Ella’s focus</span>}
-      <span className="display skill-card__name" title={skill.text}>
-        {skill.label}
-      </span>
-      <span className="sr-only">{skill.text}</span>
+      <span className="display skill-card__name">{skill.label}</span>
+      {/* What the skill lets them do, as the curriculum says it: what the
+          name alone does not say (Ella Mobile #859). */}
+      {skill.text && <span className="skill-card__can">{skill.text}</span>}
       <span className="skill-card__state">{STATE[skill.standing]}</span>
       {/* How far towards passing (Ella Mobile's `towardsPassing`): short of
           full until it passes, so one shown on a single topic never looks done.

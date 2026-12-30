@@ -33,6 +33,18 @@ export function levelName(code: string): string {
 }
 
 /**
+ * A skill's "I can …" line as the level page shows it: word for word, but a
+ * level it names by its code goes by its name ("learned at B1 level" is
+ * "learned in Speaking Freely"). Mirrors `curriculum::can_do` in the backend,
+ * and Ella Mobile's `canDo`.
+ */
+export function canDo(text: string): string {
+  return text
+    .replace(/\bat ([ABC][0-2]) level\b/g, (_, code: string) => `in ${levelName(code)}`)
+    .replace(/\b([ABC][0-2])\b/g, (_, code: string) => levelName(code));
+}
+
+/**
  * Where a learner at `position` stands with nothing scored yet, as the backend
  * reports it: the steps behind them, and none of this one.
  */
@@ -76,7 +88,7 @@ export function levelsAt(position: Position): LevelView[] {
           const passed = index < current || (index === current && step.number < position.step);
           return {
             label: skill.label,
-            text: skill.text,
+            text: canDo(skill.text),
             passed,
             standing: passed ? ("done" as const) : ("not_started" as const),
             towards_passing: passed ? 100 : 0,
