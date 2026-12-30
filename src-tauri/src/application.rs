@@ -892,14 +892,6 @@ impl AppService {
                 counted_before,
             )
         };
-        // The streak goal this talk reached, by the run it is on: once, by
-        // the talk that made today count, as the milestone is.
-        let goal = if support || !days.contains(&day) {
-            None
-        } else {
-            let (run, _, standing) = self.goal_standing()?;
-            streak_goals::reached_now(&standing, run.start, run.days, counted_before)
-        };
         let now_at = position_of(&assessment.standing);
         let crossed = self
             .database
@@ -917,7 +909,6 @@ impl AppService {
                 .filter(|_| assessment.advanced == Some(Advance::Level))
                 .map(|position| position.level.clone()),
             milestone,
-            goal,
         };
         let now = Utc::now().to_rfc3339();
         for earning in pets::earnings(&talk, &day) {
@@ -927,6 +918,61 @@ impl AppService {
         if assessment.advanced.is_some() {
             if let Some(finished) = now_at.as_ref().and_then(pets::step_before) {
                 self.database.pet_grew(session_id, &finished, &now)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Pays the streak goals the talk `session_id`, just completed, has
+    /// reached (`streak_goals::goals_reached`): as it is completed, not once
+    /// it is scored, so a talk the app is closed on before its scoring pays
+    /// all the same. Every goal kept for the run that the run has reached,
+    /// not only the one in force, so a goal set over one reached before the
+    /// talk ended leaves that one paid. Kept by the run and the goal, so each
+    /// comes once. Only with the island map on, for a talk the learner spoke
+    /// in that made today count; never a placement, nor a talk that turned to
+    /// support. A failure costs the shells, never the talk.
+    fn goals_after(&self, session_id: &str) {
+        if !self.island_map {
+            return;
+        }
+        if let Err(error) = self.try_goals_after(session_id) {
+            eprintln!("[streak goals] could not keep what the talk earned: {error}");
+        }
+    }
+
+    fn try_goals_after(&self, session_id: &str) -> EllaResult<()> {
+        if self.database.signed_in_learner()?.is_none() {
+            return Ok(());
+        }
+        if self.database.session_curriculum(session_id)?.kind.as_deref() == Some(PLACEMENT_KIND) {
+            return Ok(());
+        }
+        let day = today();
+        if !self.database.ended_talks(&day)?.iter().any(|(id, _)| id == session_id) {
+            return Ok(());
+        }
+        if turned_to_support(&self.database.session(session_id)?) {
+            return Ok(());
+        }
+        let (run, _, _) = self.goal_standing()?;
+        let Some(start) = run.start.map(|start| start.format("%Y-%m-%d").to_string()) else {
+            return Ok(());
+        };
+        let talked: Vec<String> = self.database.progress()?.days.into_iter().map(|day| day.day).collect();
+        if !talked.contains(&day) {
+            return Ok(());
+        }
+        let now = Utc::now().to_rfc3339();
+        for days in streak_goals::goals_reached(&self.database.streak_goals_of(&start)?, run.days) {
+            if let Some(shells) = streak_goals::goal_shells(days) {
+                self.database.keep_talk_shells(
+                    session_id,
+                    streak_goals::GOAL_REASON,
+                    &streak_goals::goal_ref(&start, days),
+                    shells,
+                    &now,
+                )?;
             }
         }
         Ok(())
@@ -4217,6 +4263,8 @@ impl AppService {
     pub fn complete_session(&self, session_id: &str) -> EllaResult<SessionSummary> {
         let session = self.database.session(session_id)?;
         self.database.complete_session(session_id, &now())?;
+        // A streak goal the talk reached is paid now, before it is scored.
+        self.goals_after(session_id);
         // The recap's assessment, asked for next, can have the model now.
         self.engine.talk_over();
         // A placement chat ended early — Skip — has a check nobody will read.
@@ -8485,6 +8533,75 @@ mod curriculum_flow_tests {
         let later = service.set_streak_goal(0).unwrap();
         assert_eq!(later, streak_goals::GoalStanding { goal: None, choices: vec![14, 30, 50], ask: false });
         assert_eq!(service.set_streak_goal(14).unwrap().goal, Some(streak_goals::Goal { days: 14, reached: false }));
+    }
+
+    /// Six days talked to yesterday, and a 7-day goal set for the run: what
+    /// that run began on.
+    fn six_days_to_a_seven_day_goal(service: &AppService) -> String {
+        for days in (1..=6).rev() {
+            let talk = talk_on(service, "street-food");
+            service.database.backdate(&talk.session_id, days).unwrap();
+        }
+        assert_eq!(service.set_streak_goal(7).unwrap().goal, Some(streak_goals::Goal { days: 7, reached: false }));
+        (Local::now().date_naive() - chrono::Duration::days(6)).format("%Y-%m-%d").to_string()
+    }
+
+    /// Whether the goal of `days` on the run begun on `run` has been paid,
+    /// by any talk.
+    fn goal_paid(service: &AppService, run: &str, days: u32) -> bool {
+        service
+            .database
+            .shells_kept_at(streak_goals::GOAL_REASON, &streak_goals::goal_ref(run, days))
+            .unwrap()
+            .is_some()
+    }
+
+    #[test]
+    fn a_goal_is_paid_as_the_talk_reaching_it_is_completed_though_the_app_is_closed_before_it_is_scored() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        let run = six_days_to_a_seven_day_goal(&service);
+        // Day seven: the talk is completed, and the app closed before it is
+        // scored. The goal's shells are kept already.
+        let seventh = service.start_session("booking-a-cab").unwrap();
+        service.send_text_turn(&seventh.id, "Yesterday I walked to the market and bought red apples").unwrap();
+        service.complete_session(&seventh.id).unwrap();
+        assert_eq!(
+            shells_of_talk(&service, &seventh.id),
+            vec![(streak_goals::GOAL_REASON.to_owned(), format!("{run}:7"), 25)]
+        );
+        // The next talk that day, scored this time, pays it no more.
+        let again = talk_on(&service, "doctor-clinic");
+        assert!(
+            !shells_of_talk(&service, &again.session_id).iter().any(|(reason, _, _)| reason == streak_goals::GOAL_REASON),
+            "paid already"
+        );
+    }
+
+    #[test]
+    fn a_goal_reached_is_paid_though_the_next_goal_was_set_before_the_talk_reaching_it_ended() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        let run = six_days_to_a_seven_day_goal(&service);
+        // Day seven: one answer makes the day count, and the app, opened
+        // again mid-talk, offers the next goals. 14 is set before the talk
+        // ends.
+        let seventh = service.start_session("booking-a-cab").unwrap();
+        service.send_text_turn(&seventh.id, "Yesterday I walked to the market and bought red apples").unwrap();
+        let offered = service.bootstrap().unwrap().streak_goal.unwrap();
+        assert_eq!(offered.goal, Some(streak_goals::Goal { days: 7, reached: true }));
+        assert_eq!(service.set_streak_goal(14).unwrap().goal, Some(streak_goals::Goal { days: 14, reached: false }));
+        // The talk ends: the 7-day goal is paid, and the 14-day one not yet.
+        service.complete_session(&seventh.id).unwrap();
+        service.assess_session(&seventh.id).unwrap();
+        assert!(
+            shells_of_talk(&service, &seventh.id)
+                .contains(&(streak_goals::GOAL_REASON.to_owned(), format!("{run}:7"), 25)),
+            "the 7-day goal's shells: {:?}",
+            shells_of_talk(&service, &seventh.id)
+        );
+        assert!(!goal_paid(&service, &run, 14), "the 14-day goal runs");
+        assert!(goal_paid(&service, &run, 7));
     }
 
     #[test]
