@@ -408,6 +408,10 @@ export interface AppSnapshot {
   /** Where the learner stands with their streak goal, with the island map
    * on (`streak_goals::GoalStanding`). */
   streak_goal?: StreakGoalStanding | null;
+  /** What the learner answered in Ella's introduction (`onboarding_intro.rs`),
+   * with the island map on: its being there is what tells onboarding to show
+   * the introduction. Null or left out otherwise. */
+  onboarding_answers?: OnboardingAnswers | null;
   engine_status: EngineStatus;
 }
 
@@ -1239,6 +1243,11 @@ export interface EllaBridge {
   /** Quick practice: question `index` of the step for `skill` read out by
    * Ella with its right answer in it. Tauri bridge only. */
   speakLessonStep?(skill: string, index: number): Promise<SpokenLine>;
+  /** Ella's introduction in onboarding: what she says on `page`. Tauri bridge only. */
+  speakIntro?(page: number): Promise<SpokenLine>;
+  /** Keeps an answer to a question of Ella's introduction, null for one
+   * skipped; resolves with all the learner has answered. Tauri bridge only. */
+  keepOnboardingAnswer?(field: IntroField, value: string | null): Promise<OnboardingAnswers>;
   getSession(sessionId: string): Promise<Session>;
   /** `button`: the turn is a button's (Guess it's Yes and No, or the thing
    * written), not the learner's own words, and its notes leave it out. */
@@ -1375,3 +1384,14 @@ export interface CastMember {
   goals: CastGoal[];
 }
 
+
+/** A question of Ella's introduction, by the name Mobile's server gives it. */
+export type IntroField = "mother_tongue" | "practice_time" | "daily_minutes";
+
+/** What a learner answered in Ella's introduction, each one of its choices;
+ * left out when not answered, or skipped. */
+export interface OnboardingAnswers {
+  mother_tongue?: string;
+  practice_time?: string;
+  daily_minutes?: number;
+}
