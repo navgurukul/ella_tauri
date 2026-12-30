@@ -19,6 +19,7 @@ import {
 import type { AppSnapshot, BadgeStart, LearnerBadge } from "../types";
 import { LaptopSettings } from "./LaptopSettings";
 import { MyWordsCard } from "./MyWords";
+import { HELP_TITLE, HelpLinesSheet, numbersFor } from "./HelpLines";
 
 /** How many earned badges the profile's row has room for, latest first. */
 const BADGE_ROW = 5;
@@ -76,6 +77,7 @@ export function ProfileScreen({
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
   const [sheet, setSheet] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const today = new Date();
   const run = streak(snapshot.progress, today);
@@ -212,6 +214,12 @@ export function ProfileScreen({
                 Mic check
                 <Chevron />
               </button>
+              {/* The helplines are always here, not only in Ella's replies
+                  when a talk turns to help (Ella Mobile #814). */}
+              <button className="settings__row" onClick={() => setHelpOpen(true)}>
+                {HELP_TITLE}
+                <Chevron />
+              </button>
               {/* English is the only language the app speaks, so there is
                   nothing to choose yet; the row only reports it. */}
               <div className="settings__row">
@@ -298,6 +306,7 @@ export function ProfileScreen({
           onClose={() => setSheet(null)}
         />
       )}
+      {helpOpen && <HelpLinesSheet help={numbersFor(learner?.age)} onClose={() => setHelpOpen(false)} />}
     </div>
   );
 }
