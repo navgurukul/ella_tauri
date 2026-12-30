@@ -118,14 +118,17 @@ const START_HIDDEN: &str = "--hidden";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        // First, so a second launch hands over before anything else starts:
-        // it never opens the database or loads a model, and the Ella already
-        // running in the tray shows her window instead.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
-        // Both plugins exist for one flow: download a signed update, install
-        // it, restart into it.
-        .plugin(tauri_plugin_updater::Builder::new().build())
+    // First, so a second launch hands over before anything else starts:
+    // it never opens the database or loads a model, and the Ella already
+    // running in the tray shows her window instead.
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)));
+    // Both plugins exist for one flow: download a signed update, install it,
+    // restart into it. A Store build has no updater: the Store updates it
+    // (`install::STORE_BUILD`), and the window never asks.
+    #[cfg(not(feature = "store"))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    builder
         .plugin(tauri_plugin_process::init())
         // "Ella is ready", when setup ends behind a hidden window (tray.rs).
         .plugin(tauri_plugin_notification::init())
@@ -229,6 +232,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ipc::bootstrap,
+            ipc::store_build,
             ipc::finish_own_talks_left_open,
             ipc::setup_state,
             ipc::retry_setup,

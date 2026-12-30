@@ -10,19 +10,28 @@
 //! telemetry lands in one file and cannot be told apart. This tells them
 //! apart. Paths themselves are never written down: they hold the user's name.
 //! Only the kind of place is.
+//!
+//! The Microsoft Store build is a third kind ([`STORE_BUILD`]): `msix`, in
+//! the Store's own folder (`store`), and updated by the Store, never by Ella.
 
 use std::path::PathBuf;
 
 use serde::Serialize;
 
+/// Whether this is the Microsoft Store build (the `store` feature): the
+/// Store installs and updates it, so it has no self-update of its own.
+pub const STORE_BUILD: bool = cfg!(feature = "store");
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Install {
     /// The installer that made this copy, as the bundler stamped it into the
-    /// executable: `nsis`, `msi`, or `app` on macOS. None for a build run
-    /// straight from the source tree on Windows.
+    /// executable: `nsis`, `msi`, or `app` on macOS; `msix` for the Store
+    /// build ([`STORE_BUILD`]). None for a build run straight from the source
+    /// tree on Windows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bundle: Option<&'static str>,
-    /// `per_user` (the NSIS install), `per_machine` (the MSI), `applications`
+    /// `per_user` (the NSIS install), `per_machine` (the MSI), `store` (the
+    /// Microsoft Store's own folder), `applications`
     /// or `user_applications` on macOS, `disk_image` for a copy run from its
     /// mounted .dmg (which can never update itself), `source` for a build in
     /// a checkout, or `other`.
@@ -69,6 +78,10 @@ pub fn describe() -> Install {
 
 fn bundle() -> Option<&'static str> {
     use tauri::utils::config::BundleType;
+    // Packed by makeappx, not the bundler, so nothing is stamped in it.
+    if STORE_BUILD {
+        return Some("msix");
+    }
     Some(match tauri::utils::platform::bundle_type()? {
         BundleType::Nsis => "nsis",
         BundleType::Msi => "msi",
@@ -100,6 +113,15 @@ fn known_places() -> Vec<Place> {
                 local.join("Programs").join("Ella").join("Ella.exe"),
             ],
             root: local,
+        });
+    }
+    // The Store installs into its own folder under Program Files, which is
+    // looked at first: a copy there is the Store's, not the MSI's.
+    if let Some(program_files) = var("ProgramFiles") {
+        places.push(Place {
+            kind: "store",
+            root: program_files.join("WindowsApps"),
+            copies: Vec::new(),
         });
     }
     for program_files in [var("ProgramFiles"), var("ProgramFiles(x86)")]
@@ -191,6 +213,11 @@ mod tests {
                 copies: Vec::new(),
             },
             Place {
+                kind: "store",
+                root: PathBuf::from(r"C:\Program Files\WindowsApps"),
+                copies: Vec::new(),
+            },
+            Place {
                 kind: "per_machine",
                 root: PathBuf::from(r"C:\Program Files"),
                 copies: Vec::new(),
@@ -208,6 +235,11 @@ mod tests {
         );
         assert_eq!(at(r"c:/users/asha/appdata/local/Ella/Ella.exe"), "per_user");
         assert_eq!(at(r"C:\Program Files\Ella\Ella.exe"), "per_machine");
+        assert_eq!(
+            at(r"C:\Program Files\WindowsApps\NavGurukul.Ella_0.1.32.0_x64__8wekyb3d8bbwe\Ella.exe"),
+            "store",
+            "the Store's copy, not the MSI's"
+        );
         assert_eq!(
             at(r"C:\Program Files (x86)\Ella\Ella.exe"),
             "other",
@@ -251,6 +283,23 @@ mod tests {
             at("/Users/asha/ella_tauri/src-tauri/target/debug/ella-tauri"),
             "source"
         );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_stores_folder_is_looked_at_before_program_files() {
+        let places = known_places();
+        let program_files = std::env::var("ProgramFiles").unwrap();
+        let at = |exe: String| place_of(&normalized(&exe, true), &places, true);
+        assert_eq!(at(format!(r"{program_files}\WindowsApps\NavGurukul.Ella_0.1.32.0_x64__ab12\Ella.exe")), "store");
+        assert_eq!(at(format!(r"{program_files}\Ella\Ella.exe")), "per_machine");
+    }
+
+    #[test]
+    fn a_build_says_whether_it_is_the_stores() {
+        assert_eq!(STORE_BUILD, cfg!(feature = "store"));
+        // Run from target/ in tests, so only the Store build names a bundle.
+        assert_eq!(describe().bundle == Some("msix"), STORE_BUILD);
     }
 
     #[test]

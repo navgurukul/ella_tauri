@@ -55,6 +55,13 @@ pub async fn send_analytics(
         .map_err(|error| format!("background task failed: {error}"))
 }
 
+/// Whether this is the Microsoft Store build, which the Store updates: the
+/// window then never looks for an update of its own (`install::STORE_BUILD`).
+#[tauri::command]
+pub fn store_build() -> bool {
+    crate::install::STORE_BUILD
+}
+
 /// One of the updater's steps, which run in the window, kept in
 /// latency.jsonl as an `ella_update` event. A step the updater does not name
 /// is dropped rather than written, and its words are kept short.

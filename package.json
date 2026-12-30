@@ -13,6 +13,7 @@
     "desktop:dev": "tauri dev",
     "desktop:dev:local": "cross-env ELLA_ENGINE_MODE=local ELLA_LLM_BASE_URL=http://127.0.0.1:39091/v1 tauri dev",
     "desktop:build": "tauri build --no-bundle",
+    "desktop:build:store": "tauri build --no-bundle --config src-tauri/tauri.store.conf.json --features store",
     "desktop:bundle": "tauri build --bundles app --no-sign",
     "engines:local": "./scripts/start-local-engines.sh",
     "local": "./scripts/run-local-poc.sh",
