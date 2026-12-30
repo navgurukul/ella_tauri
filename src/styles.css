@@ -3359,7 +3359,7 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
 
 /* What else this talk did: its new words and a new badge, one above the
    other in one column, on white as Today's word is. */
-.recap-extras { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; }
+.recap-extras { container: extras / inline-size; display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; }
 .recap-extras > .recap-tile { flex: 1; min-height: 0; }
 .recap-tile--words,
 .recap-tile--badge { background: var(--white); box-shadow: 0 14px 30px rgba(38, 38, 38, 0.08); }
@@ -3378,6 +3378,21 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
 }
 .recap-badge__name { margin: 4px 0 0; font-size: 20px; line-height: 1.1; }
 .recap-badge__line { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ink-60); }
+/* With two more in the column it is a row: its disc beside its name. */
+.recap-extras:has(> :nth-child(3)) > .recap-tile--badge {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  gap: 2px 14px;
+  padding: 12px 16px;
+  border-radius: 22px;
+  text-align: left;
+}
+.recap-extras:has(> :nth-child(3)) > .recap-tile--badge > * { grid-column: 2; }
+.recap-extras:has(> :nth-child(3)) > .recap-tile--badge > .badge-disc { grid-area: 1 / 1 / 4; align-self: center; width: 48px !important; height: 48px !important; }
+.recap-extras:has(> :nth-child(3)) > .recap-tile--badge > .recap-badge__name { margin: 0; }
+.recap-extras:has(> :nth-child(3)) .recap-badge__saved { display: none; }
 
 /* What a talk did to the learner's words: chips, green once theirs. */
 .recap-tile--words { gap: 8px; text-align: center; }
@@ -3401,6 +3416,16 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
   color: var(--violet-deep);
 }
 .recap-words__list.is-yours li { background: #e7f4d6; color: #3f7a00; }
+/* Sharing a narrow column, it is drawn closer, so seven words fit; where they
+   still would not, in the lowest and narrowest, each list keeps to two rows. */
+@container extras (max-width: 240px) {
+  .recap-extras:has(> :nth-child(2)) > .recap-tile--words { container: words / size; gap: 6px; padding: 12px 14px; }
+  .recap-extras:has(> :nth-child(2)) .recap-words__list { gap: 4px; }
+  .recap-extras:has(> :nth-child(2)) .recap-words__list li { padding: 3px 8px; font-size: 12.5px; line-height: 17px; }
+}
+@container words (max-height: 230px) and (max-width: 160px) {
+  .recap-words__list { max-height: 50px; overflow: hidden; }
+}
 
 .recap__tiles {
   display: grid;
@@ -3759,13 +3784,6 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
   font-size: 14px;
 }
 .recap-week { display: flex; gap: 7px; margin: 18px 0 0; padding: 0; list-style: none; }
-/* A narrow streak tile, beside more tiles or in a narrow window: the week's
-   dots shrink so all seven days still show. */
-.recap-tile--streak { container-type: inline-size; }
-@container (max-width: 280px) {
-  .recap-week { gap: 3px; }
-  .recap-week__dot { width: 22px; height: 22px; }
-}
 .recap-week__day { display: flex; flex-direction: column; align-items: center; gap: 5px; }
 .recap-week__day small { font-size: 11px; font-weight: 700; }
 .recap-week__dot {
@@ -3790,6 +3808,19 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
   background: var(--white);
 }
 .recap-week .recap-check { stroke: var(--orange); stroke-width: 3.6; }
+/* A narrow streak tile, beside more tiles or in a narrow window: the week's
+   dots come closer, then shrink, so all seven days still show. */
+.recap-tile--streak { container-type: inline-size; }
+@container (max-width: 280px) {
+  .recap-week { gap: 3px; }
+}
+@container (max-width: 213px) {
+  .recap-week__dot { width: 22px; height: 22px; }
+}
+@container (max-width: 160px) {
+  .recap-week { gap: 2px; }
+  .recap-week__dot { width: 18px; height: 18px; }
+}
 
 /* The footer */
 
@@ -5548,6 +5579,18 @@ button.island-crossed:hover { background: color-mix(in srgb, var(--island-tile, 
   .recap-chain__line,
   .recap-guess__line { margin-top: 8px; font-size: 12.5px; }
 }
+/* One of six columns, or of five in the narrowest window: closer still. */
+@container (max-width: 200px) {
+  .recap-guess__headline { font-size: 20px; }
+  .recap-guess__panel { margin-top: 10px; padding: 10px 10px 12px; }
+  .recap-guess__words { gap: 5px; margin-top: 6px; }
+  .recap-guess__words li { padding: 2px 9px; font-size: 13px; }
+  .recap-guess__line { margin-top: 6px; font-size: 12px; }
+}
+/* Six in the narrowest window: the words, without the line under them. */
+@container (max-width: 160px) {
+  .recap-guess__line { display: none; }
+}
 
 /* The game crossing the island put on Home (Mobile's "New in Practice"):
    its tile beside its name, on white ringed in violet. */
@@ -5784,8 +5827,10 @@ button.quests-sheet__chest { cursor: pointer; }
 /* The day's quests on the recap, after a talk that finished one (Mobile's
    RecapQuestsCard), and the island chest of a first crossing (Mobile's
    IslandChestTile): both beside the new words. */
-/* It keeps its own height; the new words beside it take what is left. */
+/* It keeps its own height; the new words beside it take what is left. Under
+   the shells said short, it is the one that does. */
 .recap-extras > .recap-tile--quests { flex: none; }
+.recap-extras > .recap-tile--shells.is-short + .recap-tile--quests:last-child { flex: 1; }
 .recap-tile--quests { gap: 0; padding: 12px 14px 10px; background: #fff4d6; }
 .recap-quests__head { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; }
 .recap-quests__chest { display: inline-flex; flex: none; animation: quests-pop 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
@@ -5850,6 +5895,17 @@ button.quests-sheet__chest { cursor: pointer; }
 }
 .island-chest__thing-art { display: flex; align-items: center; gap: 2px; height: 40px; font-size: 22px; }
 .island-chest__thing-label { font-size: 12px; font-weight: 700; line-height: 14px; color: var(--ink-70); }
+/* In a narrow column what came out is drawn closer, and where a souvenir came
+   out too the chest itself gives way to it. */
+@container extras (max-width: 240px) {
+  .island-chest.is-open { gap: 6px; }
+  .island-chest.is-open .island-chest__art svg { width: 44px; height: 44px; }
+  .island-chest__out { gap: 4px; }
+}
+@container extras (max-width: 210px) {
+  .island-chest.is-open:has(.island-chest__souvenir) .island-chest__art { display: none; }
+  .recap-badge__label { letter-spacing: 0.04em; }
+}
 @media (prefers-reduced-motion: reduce) {
   .recap-quests__chest,
   .recap-quests__chest.is-ready svg,
@@ -6574,6 +6630,24 @@ button.pet-header__shells:hover { background: #ffecd6; }
   animation: recap-unlocked 0.5s ease both;
 }
 .recap-extras:has(> :nth-child(2)) > .recap-tile--shells { flex: none; }
+/* In a crowded column it is a row, as the island's chest is. */
+.recap-tile--shells.is-short {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 22px;
+  text-align: left;
+}
+.recap-tile--shells.is-short > svg { flex: none; }
+.recap-shells__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.recap-tile--shells.is-short .recap-shells__headline { font-size: 20px; line-height: 1.15; }
+.recap-tile--shells.is-short .recap-shells__total { font-size: 12.5px; line-height: 1.25; }
+/* Rows with a column to themselves share its height. Four of them leave out
+   the friend's and the game's last line, so all four fit. */
+.recap-extras--rows > .recap-tile { flex: 1 0 auto !important; }
+.recap-extras--rows:has(> :nth-child(4)) .recap-friend__line,
+.recap-extras--rows:has(> :nth-child(4)) .recap-tile--unlocked .recap-badge__line { display: none; }
 .recap-shells__head { display: flex; align-items: center; gap: 8px; }
 .recap-shells__headline { margin: 0; font-size: 22px; line-height: 1.1; }
 .recap-shells__list {

@@ -167,18 +167,35 @@ export function SummaryScreen({
   const chestHeld = islandChest ? (chestOpened ? chestIn : 0) : chestIn;
   const shells = talkPet?.shells ? { ...talkPet.shells, total: talkPet.shells.total + chestHeld } : null;
   const friend = crossing?.friend && recapShowsCrossing(summary) ? crossing.friend : null;
+  // The column beside Ella's notes starts with what the talk earned and what
+  // the island it crossed brought, a row each, and takes a new badge unless
+  // four rows fill it. The new words may need the most room. They share it, so
+  // the streak keeps its own, until it holds three other tiles, or two on a
+  // day whose quests need another column anyway: then they take that one,
+  // under the quests said short.
+  const rows = [shells, islandChest, friend, unlocked].filter(Boolean).length;
+  const badge = badgesEarned.length > 0;
+  const badgeWithRows = badge && rows < 4;
+  const above = rows === 0 ? 0 : rows + (badgeWithRows ? 1 : 0);
+  const split = (newWords !== null && above >= (questsDone ? 2 : 3)) || (badge && !badgeWithRows);
+  const wordsWithRows = newWords !== null && !split;
   // The quests share the column while at most one other tile is in it; with
-  // two or more (a first crossing that puts a game on Home, and new words),
-  // four will not fit in one column, so they take a column of their own.
-  const others = [islandChest, unlocked, newWords, badgesEarned.length > 0, shells, friend].filter(Boolean).length;
-  const questsAlone = questsDone !== null && others >= 2;
-  const questsBeside = questsAlone ? null : questsDone;
+  // two or more, they take a column of their own.
+  const others = rows + (newWords ? 1 : 0) + (badge ? 1 : 0);
+  const questsAlone = questsDone !== null && !split && others >= 2;
+  const questsBeside = questsAlone || split ? null : questsDone;
   const extras = others > 0 || questsBeside !== null;
+  const rowsOnly = rows >= 2 && !wordsWithRows;
+  // The shells list what each was for while they share the column with one
+  // tile at most and have one thing to list. Else they are a row too.
+  const besideShells = rows - 1 + [badgeWithRows, wordsWithRows, questsBeside].filter(Boolean).length;
+  const shellsShort =
+    besideShells > 1 ||
+    (besideShells === 1 && ((shells?.earned.length ?? 0) > 1 || (wordsWithRows && questsAlone)));
   const columns =
     tiles.reduce((sum, tile) => sum + (isNotice(tile) ? noticeSpan : 1), 1) +
-    // The new words and a new badge share one column, so the streak keeps room.
     (extras ? 1 : 0) +
-    (questsAlone ? 1 : 0);
+    (questsAlone || split ? 1 : 0);
 
   // A crossed island goes in a talk's band, beside "Step complete!". A
   // role's band has no room for it: the app's toast says it (`recapShowsCrossing`).
@@ -247,19 +264,21 @@ export function SummaryScreen({
             </Tile>
           ))}
           {extras && (
-            <div className="recap-extras">
-              {shells && <RecapShellsTile shells={shells} />}
+            <div className={`recap-extras${rowsOnly ? " recap-extras--rows" : ""}`}>
+              {shells && <RecapShellsTile shells={shells} short={shellsShort} />}
               {islandChest && <IslandChestTile crossing={islandChest} onOpened={() => setChestOpened(true)} />}
               {friend && <FriendWaitingTile friend={friend} />}
               {questsBeside && <RecapQuestsTile quests={questsBeside} />}
-              {unlocked && (
-                <UnlockedTile
-                  game={unlocked}
-                  alone={!newWords && badgesEarned.length === 0 && !islandChest && !questsBeside && !shells && !friend}
-                />
-              )}
+              {unlocked && <UnlockedTile game={unlocked} alone={others === 1 && !questsBeside} />}
+              {wordsWithRows && <NewWordsTile words={newWords} />}
+              {badgeWithRows && <BadgeTile badges={badgesEarned} />}
+            </div>
+          )}
+          {split && (
+            <div className="recap-extras">
+              {questsDone && <RecapQuestsTile quests={questsDone} short />}
               {newWords && <NewWordsTile words={newWords} />}
-              {badgesEarned.length > 0 && <BadgeTile badges={badgesEarned} />}
+              {badge && !badgeWithRows && <BadgeTile badges={badgesEarned} />}
             </div>
           )}
           {questsAlone && questsDone && <RecapQuestsTile quests={questsDone} />}
@@ -994,7 +1013,8 @@ function BadgeTile({ badges }: { badges: LearnerBadge[] }) {
       <BadgeDisc badge={first} size={64} glyph={30} ring={0} className="badge-disc--pop" />
       <p className="display recap-badge__name">{first.name}</p>
       <p className="recap-badge__line">
-        {more.length > 0 ? `and ${more.length} more · ` : ""}Saved to your profile
+        {more.length > 0 ? `and ${more.length} more` : ""}
+        <span className="recap-badge__saved">{more.length > 0 ? " · " : ""}Saved to your profile</span>
       </p>
     </section>
   );

@@ -533,27 +533,41 @@ describe("the day's quests on the recap", () => {
     expect(screen.queryByRole("region", { name: "Today's quests" })).not.toBeInTheDocument();
   });
 
-  it("gives them a column of their own when the new words' column holds two others already", () => {
+  it("gives them a column of their own when the new words share theirs with a badge", () => {
     const words = { yours_now: ["lump"], almost_now: [] };
     // Beside one other tile, the new words, they share its column.
     const shared = renderRecap({ summary: summaryOf({ new_words: words }), quests: { ...QUESTS, finished: ["talks"] } });
     expect(screen.getByRole("region", { name: "Today's quests" }).parentElement).toHaveClass("recap-extras");
     shared.unmount();
-    // A first crossing that puts Guess it on Home, with its chest and new words: four will not fit in one column.
     renderRecap({
-      summary: summaryOf({ unscored: true, new_words: words }),
-      crossing: { ...SRI_LANKA, unlocks: "guess", chest: { shells: 30, bonus: 2 } },
-      onIslands: vi.fn(),
+      summary: summaryOf({ new_words: words }),
+      badgesEarned: [earnedBadge("streak-3", "3-day streak")],
       quests: { ...QUESTS, finished: ["talks"] },
     });
     const tile = screen.getByRole("region", { name: "Today's quests" });
     expect(tile.parentElement).toHaveClass("recap__tiles");
-    const extras = document.querySelector(".recap-extras");
-    expect(extras?.children).toHaveLength(3);
-    expect(extras).toContainElement(screen.getByTestId("recap-island-chest"));
-    expect(extras).toContainElement(screen.getByRole("region", { name: "New words" }));
     // Its column comes before the streak, as Mobile's card comes before the streak's.
     expect(tile.nextElementSibling).toHaveClass("recap-tile--streak");
+  });
+
+  it("shares the new words' column, its list only read out, after a first crossing that puts Guess it on Home", () => {
+    renderRecap({
+      summary: summaryOf({ unscored: true, new_words: { yours_now: ["lump"], almost_now: [] } }),
+      crossing: { ...SRI_LANKA, unlocks: "guess", chest: { shells: 30, bonus: 2 } },
+      onIslands: vi.fn(),
+      quests: { ...QUESTS, finished: ["talks"] },
+    });
+    const [brought, next, ...more] = document.querySelectorAll(".recap-extras");
+    expect(more).toHaveLength(0);
+    expect([...brought.children]).toEqual([
+      screen.getByTestId("recap-island-chest"),
+      screen.getByRole("region", { name: "New on Home" }),
+    ]);
+    const tile = screen.getByRole("region", { name: "Today's quests" });
+    expect([...next.children]).toEqual([tile, screen.getByRole("region", { name: "New words" })]);
+    expect(tile).toHaveTextContent("Quest done!");
+    expect(within(tile).getByRole("list")).toHaveClass("sr-only");
+    expect(next.nextElementSibling).toHaveClass("recap-tile--streak");
   });
 
   it("puts the island chest of a first crossing beside them, and Guess it's tile is not alone", () => {
@@ -647,6 +661,103 @@ describe("the pet on the recap", () => {
     unmount();
     renderRecap({ summary: summaryOf({ chore: stall }), assessment: assessed(), crossing });
     expect(screen.queryByTestId("recap-friend-waiting")).not.toBeInTheDocument();
+  });
+});
+
+describe("the columns beside Ella's notes", () => {
+  const WORDS = { yours_now: ["market"], almost_now: ["train"] };
+  const BADGE = [earnedBadge("streak-3", "3-day streak")];
+  const QUESTS = {
+    day: "2026-12-22",
+    quests: [{ kind: "talks" as const, need: 1, title: "Have a talk", have: 1, done: true }],
+    chest: { state: "locked" as const },
+    finished: ["talks" as const],
+  };
+  const SHELLS = { shells: { earned: [{ for: "day" as const, shells: 5 }], total: 70 } };
+  const PIP = { id: "dodo" as const, name: "Pip", kind: "Dodo", from: "Mauritius" };
+  const MALDIVES = {
+    island: 1,
+    name: "Maldives",
+    talks: 9,
+    lessons: 5,
+    words: 220,
+    minutes: 40,
+    chest: { shells: 30, bonus: 6 },
+    friend: PIP,
+  };
+  /** The tiles in each of them, top first, and how many columns the recap has. */
+  const laidOut = () => ({
+    extras: [...document.querySelectorAll(".recap__tiles > .recap-extras")].map((column) =>
+      [...column.children].map((tile) => /recap-tile--(\w+)/.exec(tile.className)?.[1] ?? "chest"),
+    ),
+    columns: Number(document.querySelector<HTMLElement>(".recap__tiles")?.style.getPropertyValue("--columns")),
+  });
+
+  it("keeps a day's first talk, its new words and a badge in one, so the streak keeps its room", () => {
+    renderRecap({ summary: summaryOf({ new_words: WORDS }), badgesEarned: BADGE, talkPet: SHELLS });
+    expect(laidOut()).toEqual({ extras: [["shells", "words", "badge"]], columns: 5 });
+  });
+
+  it("moves the new words under the day's quests when those need a column too", () => {
+    renderRecap({ summary: summaryOf({ new_words: WORDS }), badgesEarned: BADGE, talkPet: SHELLS, quests: QUESTS });
+    expect(laidOut()).toEqual({ extras: [["shells", "badge"], ["quests", "words"]], columns: 6 });
+  });
+
+  it("puts a badge under the three rows an island brought, and the new words beside them", () => {
+    const summary = summaryOf({ new_words: WORDS });
+    renderRecap({ summary, crossing: MALDIVES, onIslands: vi.fn(), badgesEarned: BADGE, talkPet: SHELLS });
+    expect(laidOut()).toEqual({ extras: [["shells", "chest", "friend", "badge"], ["words"]], columns: 6 });
+  });
+
+  it("puts nothing under four rows, and never makes a third", () => {
+    renderRecap({
+      summary: summaryOf({ new_words: WORDS }),
+      crossing: { ...MALDIVES, unlocks: "chain" },
+      onIslands: vi.fn(),
+      badgesEarned: BADGE,
+      talkPet: SHELLS,
+      quests: QUESTS,
+    });
+    expect(laidOut()).toEqual({
+      extras: [
+        ["shells", "chest", "friend", "unlocked"],
+        ["quests", "words", "badge"],
+      ],
+      columns: 6,
+    });
+  });
+
+  it("keeps an opened chest open when the shells come in after it and the words move over", () => {
+    const summary = summaryOf({ new_words: WORDS });
+    const props = { summary, crossing: MALDIVES, onIslands: vi.fn(), assessment: null, assessError: null };
+    const rest = { before: nothingYet, learnerName: "Aarav Sharma", standing, nextTopic: null };
+    const handlers = { onRetry: vi.fn(), onCelebrated: vi.fn(), onDone: vi.fn(), onTryAgain: vi.fn(), onLevels: vi.fn() };
+    const { rerender } = render(<SummaryScreen {...props} {...rest} {...handlers} />);
+    expect(laidOut().extras).toEqual([["chest", "friend", "words"]]);
+    fireEvent.click(screen.getByTestId("recap-island-chest"));
+    rerender(<SummaryScreen {...props} {...rest} {...handlers} talkPet={SHELLS} />);
+    expect(laidOut().extras).toEqual([["shells", "chest", "friend"], ["words"]]);
+    expect(screen.getByTestId("recap-island-chest")).toHaveClass("is-open");
+    expect(screen.getByTestId("recap-shells-total")).toHaveTextContent("You have 106 shells now");
+  });
+
+  it("says the shells short beside more than one tile, what each was for only read out", () => {
+    const earned = [
+      { for: "stop" as const, shells: 10 },
+      { for: "day" as const, shells: 5 },
+    ];
+    const alone = renderRecap({ talkPet: { shells: { earned, total: 70 } } });
+    expect(screen.getByRole("region", { name: "Shells earned" })).toHaveTextContent("Stop cleared!");
+    alone.unmount();
+    renderRecap({
+      summary: summaryOf({ new_words: WORDS }),
+      badgesEarned: BADGE,
+      talkPet: { shells: { earned, total: 70 } },
+    });
+    const tile = screen.getByRole("region", { name: "Shells earned: 10 shells, Ella’s lesson; 5 shells, First talk today" });
+    expect(tile).toHaveTextContent("+15 shells");
+    expect(screen.getByTestId("recap-shells-total")).toHaveTextContent("You have 70 shells now");
+    expect(tile).not.toHaveTextContent("Stop cleared!");
   });
 });
 

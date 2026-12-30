@@ -45,8 +45,27 @@ function shellsWord(count: number): string {
 }
 
 /** What the talk earned in shells, each thing once with what earned it, and
- * what the learner has now. */
-export function RecapShellsTile({ shells }: { shells: ShellsEarned }) {
+ * what the learner has now. `short`, in a crowded column, it is a row as the
+ * island's chest is: how many in all, and what each was for only read out. */
+export function RecapShellsTile({ shells, short = false }: { shells: ShellsEarned; short?: boolean }) {
+  if (short) {
+    const earned = shells.earned.reduce((sum, earning) => sum + earning.shells, 0);
+    return (
+      <section
+        className="recap-tile recap-tile--shells is-short"
+        aria-label={`Shells earned: ${shells.earned.map((earning) => `${shellsWord(earning.shells)}, ${earningLabel(earning)}`).join("; ")}`}
+        data-testid="recap-shells"
+      >
+        <ShellGlyph size={34} />
+        <div className="recap-shells__text">
+          <p className="display recap-shells__headline">+{shellsWord(earned)}</p>
+          <p className="recap-shells__total" data-testid="recap-shells-total">
+            You have <strong>{shellsWord(shells.total)}</strong> now
+          </p>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="recap-tile recap-tile--shells" aria-label="Shells earned" data-testid="recap-shells">
       <div className="recap-shells__head">
