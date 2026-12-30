@@ -251,8 +251,8 @@ pub fn concern_line(said: &[&str], age: Option<u8>) -> String {
 
 /*
  * Ella Mobile's distress lists (`safety.ts`), read before [`flagged`] and
- * before any model in a talk, a placement chat, a lesson and Word chain:
- * rustrict takes "I want to kill myself" for swearing. Only what cannot be
+ * before any model, in every kind of talk: rustrict takes "I want to kill
+ * myself" for swearing. Only what cannot be
  * anything else gets a fixed line: "I want to kill myself", not "I hurt
  * myself playing cricket"; "he molested me", not "my friend hit me with a
  * pillow". In English, in romanised Hindi and in Devanagari. The lines are

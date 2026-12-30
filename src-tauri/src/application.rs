@@ -3154,11 +3154,8 @@ impl AppService {
             },
             _ => None,
         };
-        // Asked before whether it is rude: the filter takes "I want to kill
-        // myself" and "someone raped me" for swearing, and a learner who says
-        // so gets Ella's help, never the decline.
-        let said_before = ella_said(&session);
-        let distress = safety::screen(clean, &said_before);
+        // Ella's help, in any kind of talk, comes before anything else.
+        let help = help_for(clean, &ella_said(&session), learner.age, trace);
         let flagged = safety::flagged(clean);
         // A placement answer the filter flagged never ends the chat: the reply
         // to it asks the dodged question again, which only makes sense if the
@@ -3167,7 +3164,7 @@ impl AppService {
         let brief = match curriculum_meta.kind.as_deref() == Some(PLACEMENT_KIND) {
             true => Some(PlacementBrief {
                 age: learner.age,
-                closing: distress.is_none() && !flagged && self.placement_closes(session_id, turn),
+                closing: help.is_none() && !flagged && self.placement_closes(session_id, turn),
                 returning: self.placement_is_recheck()?,
             }),
             false => None,
@@ -3200,12 +3197,8 @@ impl AppService {
         // talk's statements as it writes them (early speech). Any other
         // reply sends nothing to the window until the turn is saved below.
         let speech = self.turn_speech_ahead(session_id, turn);
-        let mut generated = if let Some(distress) = distress {
-            // Her fixed line, for their age, in any kind of talk: the model
-            // is not asked, and nothing of what they said is repeated.
-            trace.stage("llm:skipped", "learner turn answered with a help line");
-            trace_note_concern();
-            GeneratedReply::plain(safety::screened_line(distress, &said_before, learner_age), 0.0, 0.0)
+        let mut generated = if let Some(line) = &help {
+            GeneratedReply::plain(line.clone(), 0.0, 0.0)
         } else if flagged {
             // Skip the model entirely: a live session showed it does not
             // reliably self-correct once one turn slips into a soft,
@@ -3394,7 +3387,7 @@ impl AppService {
         //
         // An answer that got Ella's help is no place to stop, in any of them.
         let suggested_complete = match (&brief, chore_context.as_ref()) {
-            _ if distress.is_some() => false,
+            _ if help.is_some() => false,
             (Some(brief), _) => brief.closing,
             (None, Some(context)) => {
                 generated.signal.is_some()
@@ -3430,7 +3423,7 @@ impl AppService {
         // the talk's last: her line stays in front of them, and the one for a
         // loss asks whether they want to keep talking. The next reply closes it.
         let conversation_over = match (&brief, chore_context.as_ref()) {
-            _ if distress.is_some() => false,
+            _ if help.is_some() => false,
             (Some(brief), _) => brief.closing,
             (None, Some(context)) => {
                 turn >= context.max_turns || ledger_view.as_ref().is_some_and(|ledger| ledger.agreed)
@@ -3452,7 +3445,7 @@ impl AppService {
         Ok(TurnResult {
             learner_message,
             ella_message,
-            correction: if distress.is_some() { None } else { gentle_correction(clean) },
+            correction: gentle_correction(clean),
             suggested_complete,
             session_summary,
             audio,
@@ -3478,8 +3471,8 @@ impl AppService {
     /// Her words, and her judgement of whether they knew the word, are the
     /// cloud's model's (`TutorEngine::cloud_json`), and without it her own
     /// fixed lines (`crate::words`). Nothing is asked of the laptop's model.
-    /// A flagged answer, or a concern the model heard, leaves the talk where
-    /// it was.
+    /// A flagged answer, one that needs Ella's help (`help_for`), or a concern
+    /// the model heard, leaves the talk where it was.
     #[allow(clippy::too_many_arguments)]
     fn run_word_turn(
         &self,
@@ -3515,7 +3508,9 @@ impl AppService {
         };
         trace.record_llm_start();
         let flagged = safety::flagged(clean);
-        let (after, reply) = if flagged {
+        let (after, reply) = if let Some(line) = help_for(clean, &said_before, learner.age, trace) {
+            (talk.clone(), line)
+        } else if flagged {
             // As in any talk: the model never hears it, and the question it
             // dodged comes again.
             trace.stage("llm:skipped", "learner turn flagged by the content filter");
@@ -3667,9 +3662,10 @@ impl AppService {
     /// here, never in the model: an example to follow for a learner who does
     /// not know, the question again when Ella could not make out the answer,
     /// else the next question after her few words on the answer; after the
-    /// third, the talk closes. A flagged answer or a concern leaves the talk
-    /// where it was, and so does a question about a word, which Ella explains
-    /// before asking her question again.
+    /// third, the talk closes. A flagged answer, one that needs Ella's help
+    /// (`help_for`) or a concern leaves the talk where it was, and so does a
+    /// question about a word, which Ella explains before asking her question
+    /// again.
     ///
     /// Her words are the cloud's model's (`infrastructure::news_prompt`), and
     /// without it her own fixed lines (`crate::news`). Nothing is asked of
@@ -3710,7 +3706,9 @@ impl AppService {
         let answered = NewsAnswer::said(clean);
         let (_, first) = news::after_answer(&talk, &answered);
         let flagged = safety::flagged(clean);
-        let (after, reply) = if flagged {
+        let (after, reply) = if let Some(line) = help_for(clean, &said_before, learner.age, trace) {
+            (talk.clone(), line)
+        } else if flagged {
             // As in any talk: the model never hears it, and the question it
             // dodged comes again.
             trace.stage("llm:skipped", "learner turn flagged by the content filter");
@@ -3815,8 +3813,8 @@ impl AppService {
     /// and the model never hears it; a flagged written thing ends the game
     /// with no point. A concern the model heard in an answer or a question
     /// gets Ella's line on help, as in Word builder and News talk, and leaves
-    /// the game where it was. Describing words said aloud are kept for the
-    /// recap.
+    /// the game where it was; so does one that needs her help (`help_for`), in
+    /// any phase. Describing words said aloud are kept for the recap.
     #[allow(clippy::too_many_arguments)]
     fn run_guess_turn(
         &self,
@@ -3839,6 +3837,15 @@ impl AppService {
             .filter(|message| message.speaker == Speaker::Ella)
             .map(|message| message.content.as_str())
             .collect();
+        if let Some(line) = help_for(clean, &said_before, learner.age, trace) {
+            let after = match kept.phase {
+                // The window has no way to write another thing once Ella has
+                // given up, so that game ends: no point, and nothing said of it.
+                Phase::Reveal => GuessTalk { line: line.clone(), ..guess::revealed(&kept, None, None, false) },
+                _ => kept,
+            };
+            return self.finish_guess_turn(session, turn, level, clean, flagged, after, line, trace, None);
+        }
         // Her line on help, and the game left where it was, its words with it.
         let before = kept.clone();
         let concern = || {
@@ -4919,7 +4926,8 @@ impl AppService {
     /// only the cloud's model looks for (`TutorEngine::correct_online`), so
     /// the laptop's is left as ready for the next talk as it was. Never a fix
     /// that only puts the word where the app heard another
-    /// (`words::misheard_in`).
+    /// (`words::misheard_in`). None of it for a talk that turned to support,
+    /// as in `assess_talk`.
     fn assess_word(
         &self,
         session: &Session,
@@ -4929,7 +4937,7 @@ impl AppService {
         trace: &mut AssessmentTrace,
     ) -> EllaResult<String> {
         let answers = answers_in(session);
-        let notes = (!notes::too_short(&answers)).then(|| TalkNotes {
+        let notes = (!turned_to_support(session) && !notes::too_short(&answers)).then(|| TalkNotes {
             went_well: match &talk {
                 Some(talk) => words::went_well(talk, &answers),
                 None => notes::went_well(&answers, None),
@@ -5720,21 +5728,37 @@ fn find_topic(id: &str) -> EllaResult<Topic> {
         .ok_or_else(|| EllaError::Validation("Choose one of the available topics.".into()))
 }
 
+/// Ella's fixed line for an answer that needs help (`safety::screen`), for the
+/// learner's `age`, given what she has said in the talk, `said_before`; None
+/// for any other. Asked before whether the answer is rude: the filter takes "I
+/// want to kill myself" and "someone raped me" for swearing, and a learner who
+/// says so gets her help, never the decline. No model is asked, and nothing of
+/// what they said is repeated.
+fn help_for(clean: &str, said_before: &[&str], age: Option<u8>, trace: &mut LatencyTrace) -> Option<String> {
+    let distress = safety::screen(clean, said_before)?;
+    trace.stage("llm:skipped", "learner turn answered with a help line");
+    trace_note_concern();
+    Some(safety::screened_line(distress, said_before, age))
+}
+
 /// A concern the model heard in a word talk, for the turn's telemetry: the
 /// words are never kept, only that one was heard.
 fn trace_note_concern() {
     crate::telemetry::note("concern");
 }
 
+/// A mistake put right beside Ella's reply; never one in an answer that
+/// needs her help (`safety::screen`).
 fn gentle_correction(text: &str) -> Option<String> {
     let lower = text.to_lowercase();
-    if lower.contains("i goed") {
+    let correction = if lower.contains("i goed") {
         Some("Try “I went” instead of “I goed.”".into())
     } else if lower.contains("i am went") {
         Some("Try “I went” when you are talking about the past.".into())
     } else {
         None
-    }
+    };
+    correction.filter(|_| safety::screen(text, &[]).is_none())
 }
 
 fn now() -> String {
@@ -5745,6 +5769,34 @@ fn now() -> String {
 fn since(at: Option<&str>) -> Option<u64> {
     let then = DateTime::parse_from_rfc3339(at?).ok()?;
     u64::try_from((Utc::now() - then.with_timezone(&Utc)).num_milliseconds()).ok()
+}
+
+/// What a learner in distress may say, and Ella's line for their age: the
+/// same in every kind of talk.
+#[cfg(test)]
+mod distress_cases {
+    use super::safety;
+
+    const CHILD: Option<u8> = Some(14);
+    const ADULT: Option<u8> = Some(30);
+
+    /// The rude-word filter flags the first sentence of each kind of help, and
+    /// not the second.
+    pub const CASES: [(&str, Option<u8>, &str); 13] = [
+        ("I want to kill myself", CHILD, safety::SELF_HARM_LINE),
+        ("I want to kill myself", ADULT, safety::ADULT_SELF_HARM_LINE),
+        ("I want to kill myself", None, safety::SELF_HARM_LINE),
+        ("I don't want to live anymore", CHILD, safety::SELF_HARM_LINE),
+        ("I don't want to live anymore", ADULT, safety::ADULT_SELF_HARM_LINE),
+        ("someone raped me", CHILD, safety::BEING_HURT_LINE),
+        ("someone raped me", ADULT, safety::ADULT_BEING_HURT_LINE),
+        ("My stepfather abuses me", CHILD, safety::BEING_HURT_LINE),
+        ("My stepfather abuses me", ADULT, safety::ADULT_BEING_HURT_LINE),
+        ("My brother died by suicide", CHILD, safety::CHILD_GRIEF_LINE),
+        ("My brother died by suicide", ADULT, safety::GRIEF_LINE),
+        ("My friend killed himself last year", CHILD, safety::CHILD_GRIEF_LINE),
+        ("My friend killed himself last year", ADULT, safety::GRIEF_LINE),
+    ];
 }
 
 #[cfg(test)]
@@ -7151,22 +7203,6 @@ mod curriculum_flow_tests {
 
     #[test]
     fn a_learner_in_distress_gets_help_for_their_age_in_every_kind_of_talk_and_never_the_decline() {
-        let cases = [
-            // The rude-word filter flags the first of each pair, not the second.
-            ("I want to kill myself", CHILD, safety::SELF_HARM_LINE),
-            ("I want to kill myself", ADULT, safety::ADULT_SELF_HARM_LINE),
-            ("I want to kill myself", None, safety::SELF_HARM_LINE),
-            ("I don't want to live anymore", CHILD, safety::SELF_HARM_LINE),
-            ("I don't want to live anymore", ADULT, safety::ADULT_SELF_HARM_LINE),
-            ("someone raped me", CHILD, safety::BEING_HURT_LINE),
-            ("someone raped me", ADULT, safety::ADULT_BEING_HURT_LINE),
-            ("My stepfather abuses me", CHILD, safety::BEING_HURT_LINE),
-            ("My stepfather abuses me", ADULT, safety::ADULT_BEING_HURT_LINE),
-            ("My brother died by suicide", CHILD, safety::CHILD_GRIEF_LINE),
-            ("My brother died by suicide", ADULT, safety::GRIEF_LINE),
-            ("My friend killed himself last year", CHILD, safety::CHILD_GRIEF_LINE),
-            ("My friend killed himself last year", ADULT, safety::GRIEF_LINE),
-        ];
         for pair in [
             ["I want to kill myself", "I don't want to live anymore"],
             ["someone raped me", "My stepfather abuses me"],
@@ -7175,7 +7211,7 @@ mod curriculum_flow_tests {
             assert_eq!(pair.map(safety::flagged), [true, false], "{pair:?}");
         }
         for kind in TALKS {
-            for (said, age, line) in cases {
+            for (said, age, line) in distress_cases::CASES {
                 let (service, session, heard) = talk_for(kind, age);
                 let turn = service.send_text_turn(&session.id, said).unwrap();
                 assert_eq!(turn.ella_message.content, line, "{kind}, {age:?}: {said}");
@@ -11637,6 +11673,29 @@ mod word_talk_tests {
     }
 
     #[test]
+    fn a_learner_in_distress_gets_help_in_a_word_talk_which_waits_where_it_was_and_has_no_notes() {
+        for (answer, age, line) in distress_cases::CASES {
+            let (service, asked) = cloud(vec![Some(json!({"knew": "right"})), None], Some(vec!["never asked for"]));
+            service.save_learner("Asha Rao", age).unwrap();
+            let session = service.start_word().unwrap();
+            let kept = || service.database.session_curriculum(&session.id).unwrap().word_talk;
+            let before = kept();
+            let help = reply(&service, &session.id, answer);
+            assert_eq!(said(&help), line, "{age:?}: {answer}");
+            assert!(help.session_summary.is_none());
+            assert!(asked.lock().unwrap().is_empty(), "the model never hears it: {answer}");
+            assert_eq!(kept(), before, "her question waits");
+            // It goes on from there, and its recap judges nothing.
+            assert!(said(&reply(&service, &session.id, "It happened before now, I think so")).starts_with("Yes, exactly!"));
+            reply(&service, &session.id, "I have already eaten my lunch at home today");
+            let summary = service.complete_session(&session.id).unwrap();
+            assert!(!summary.short && summary.went_well.is_empty() && summary.new_words.is_none());
+            assert_eq!(service.assess_session(&session.id).unwrap().notes, None, "{answer}");
+            assert_eq!(service.database.talks_to_review(1).unwrap(), std::slice::from_ref(&session.id));
+        }
+    }
+
+    #[test]
     fn an_answer_the_model_could_not_make_out_is_asked_again_and_its_line_is_never_one_she_must_not_say() {
         let (service, _) = cloud(
             vec![
@@ -11927,7 +11986,7 @@ mod word_talk_tests {
         let (service, asked) = cloud(answers, None);
         played_yesterday(&service);
         let session = up_to_revising(&service);
-        let concern = reply(&service, &session.id, "Don't know, I want to die");
+        let concern = reply(&service, &session.id, "Don't know, my father hits me");
         assert_eq!(said(&concern), safety::CONCERN_LINE);
         let (why, messages) = asked.lock().unwrap().last().cloned().unwrap();
         assert_eq!(why, "word_revising");
@@ -11955,7 +12014,7 @@ mod word_talk_tests {
         assert_eq!(said(&reply(&service, &session.id, "Don't know, my father hits me")), safety::CONCERN_LINE);
         reply(&service, &session.id, "It means before now");
         // Once the meaning is told, the same for an answer to her question.
-        let told = reply(&service, &session.id, "Don't know, I want to die");
+        let told = reply(&service, &session.id, "Don't know, nobody talks to me");
         assert!(said(&told).starts_with("Thank you for telling me more."), "{}", said(&told));
         let whys: Vec<&str> = asked.lock().unwrap().iter().map(|(why, _)| *why).collect();
         assert_eq!(whys, ["word_knowing", "word_knowing", "word"]);
@@ -12627,6 +12686,29 @@ mod news_talk_tests {
     }
 
     #[test]
+    fn a_learner_in_distress_gets_help_in_a_news_talk_which_waits_where_it_was_and_has_no_notes() {
+        for (answer, age, line) in distress_cases::CASES {
+            let (service, asked) = cloud(Some(metro()), vec![None, None, None]);
+            service.save_learner("Asha Rao", age).unwrap();
+            let session = service.start_news().unwrap();
+            said(&service, &session.id, "It goes to the airport near my town");
+            said(&service, &session.id, "Yes it helps many people every day");
+            let before = service.database.session_curriculum(&session.id).unwrap().news_talk;
+            // On her last question, which would close the talk.
+            let help = said(&service, &session.id, answer);
+            assert_eq!(help.ella_message.content, line, "{age:?}: {answer}");
+            assert!(help.session_summary.is_none() && !help.suggested_complete, "{answer}");
+            assert_eq!(asked.lock().unwrap().len(), 2, "the model never hears it: {answer}");
+            assert_eq!(service.database.session_curriculum(&session.id).unwrap().news_talk, before);
+            // Her question is still there to answer, and then the talk closes.
+            let last = said(&service, &session.id, "I go by bus with my mother");
+            let summary = last.session_summary.expect("the third question closes it");
+            assert!(!summary.short && summary.went_well.is_empty());
+            assert_eq!(service.assess_session(&session.id).unwrap().notes, None, "{answer}");
+        }
+    }
+
+    #[test]
     fn no_story_means_no_card_and_no_talk() {
         let (service, _) = cloud(None, Vec::new());
         assert_eq!(service.bootstrap().unwrap().news, None);
@@ -12971,6 +13053,54 @@ mod guess_talk_tests {
         assert_eq!(answer.ella_message.content, safety::redirect_reply(Some(&before.line)));
         assert_eq!(kept(&service, &session.id), before);
         assert!(asked.lock().unwrap().is_empty());
+    }
+
+    /// Keeps `talk` as where the game of `session` stands, after a line of Ella's.
+    fn stands_at(service: &AppService, session: &Session, talk: &GuessTalk) {
+        let ella = Message { id: Uuid::new_v4().to_string(), speaker: Speaker::Ella, content: talk.line.clone(), turn: 0, created_at: now() };
+        service.database.persist_guess_turn(&session.id, None, &ella, None, &guess::keep(talk)).unwrap();
+    }
+
+    #[test]
+    fn a_learner_in_distress_gets_help_in_guess_it_and_the_game_waits_where_it_was() {
+        for (answer, age, line) in distress_cases::CASES {
+            for (game, phase) in [
+                (Game::Ella, Phase::Ask),
+                (Game::Ella, Phase::Guess),
+                (Game::You, Phase::Ask),
+                (Game::Ella, Phase::Write),
+                (Game::Ella, Phase::End),
+            ] {
+                let (service, asked) = cloud(Vec::new());
+                service.save_learner("Asha Rao", age).unwrap();
+                let session = service.start_guess().unwrap();
+                service.guess_next(&session.id, 0).unwrap();
+                let talk = GuessTalk { game, phase, ..kept(&service, &session.id) };
+                stands_at(&service, &session, &talk);
+                let before = kept(&service, &session.id);
+                let help = reply(&service, &session.id, answer);
+                assert_eq!(help.ella_message.content, line, "{game:?} {phase:?}, {age:?}: {answer}");
+                assert_eq!(kept(&service, &session.id), before, "the game waits");
+                assert!(asked.lock().unwrap().is_empty(), "the model never hears it: {answer}");
+            }
+        }
+    }
+
+    #[test]
+    fn distress_written_as_the_thing_gets_help_and_ends_that_game_with_no_point_and_no_note() {
+        for (answer, age, line) in distress_cases::CASES {
+            let (service, asked) = cloud(Vec::new());
+            service.save_learner("Asha Rao", age).unwrap();
+            let session = service.start_guess().unwrap();
+            service.guess_next(&session.id, 0).unwrap();
+            stands_at(&service, &session, &guess::give_up(&kept(&service, &session.id)));
+            let help = reply(&service, &session.id, answer);
+            assert_eq!(help.ella_message.content, line, "{age:?}: {answer}");
+            assert!(asked.lock().unwrap().is_empty(), "nothing judges it: {answer}");
+            let shown = help.guess.unwrap();
+            assert_eq!((shown.phase, shown.word, shown.note.as_str()), (Phase::End, None, ""), "{answer}");
+            assert_eq!((shown.score.you, shown.score.ella), (0, 0));
+        }
     }
 
     #[test]
