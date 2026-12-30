@@ -2075,6 +2075,125 @@ describe("Ella levels", () => {
     }
   });
 
+  it("holds the pet's growing while a second talk is open, and celebrates it once the learner is out of a talk", async () => {
+    // Each talk's answer waits until the test gives it.
+    const waiting = new Map<string, ((pet: TalkPet) => void)[]>();
+    const asked = vi.fn(
+      (sessionId: string) =>
+        new Promise<TalkPet>((resolve) => waiting.set(sessionId, [...(waiting.get(sessionId) ?? []), resolve])),
+    );
+    (bridge as EllaBridge).talkPet = asked;
+    const grew: TalkPet = { pet_grew: { animal: "leopard", stage: "young", was: "baby", step: "Step 1" } };
+    try {
+      await onboard("Tara");
+      fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+      await screen.findByText("End talk");
+      await typeAnswers(3);
+      fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+      await waitFor(() => expect(asked).toHaveBeenCalled());
+      const first = asked.mock.calls[0][0];
+      fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+      await screen.findByText("Namaste, Tara!");
+      // A second talk is open when the first one's answer comes.
+      fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+      await screen.findByText("End talk");
+      await act(async () => waiting.get(first)?.forEach((answer) => answer(grew)));
+      expect(screen.queryByTestId("pet-grew")).not.toBeInTheDocument();
+      expect(screen.getByText("End talk")).toBeInTheDocument();
+      // Nor over the second talk's recap; on Home after it.
+      await typeAnswers(3);
+      fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+      const done = await screen.findByRole("button", { name: "Done" });
+      expect(screen.queryByTestId("pet-grew")).not.toBeInTheDocument();
+      fireEvent.click(done);
+      expect(await screen.findByTestId("pet-grew")).toHaveAttribute("aria-label", "Taru grew!");
+      expect(screen.getByText("Namaste, Tara!")).toBeInTheDocument();
+    } finally {
+      delete (bridge as EllaBridge).talkPet;
+    }
+  });
+
+  it("celebrates the pet on Levels when the learner leaves the recap by its Step complete! band", async () => {
+    const standing = {
+      level_number: 3,
+      level_count: 6,
+      level_name: "Finding My Voice",
+      step: 2,
+      step_count: 5,
+      step_title: "Next step",
+      percent: 25,
+      placed: true,
+    };
+    const assess = vi.spyOn(bridge, "assessSession").mockImplementation(async (sessionId) => ({
+      session_id: sessionId,
+      kind: "talk",
+      standing,
+      advanced: "step",
+      skills: [],
+      scored: true,
+    }));
+    (bridge as EllaBridge).talkPet = vi.fn(async () => ({
+      pet_grew: { animal: "leopard" as const, stage: "young" as const, was: "baby" as const, step: "Step 1" },
+    }));
+    try {
+      await onboard("Tara");
+      fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+      await screen.findByText("End talk");
+      await typeAnswers(3);
+      fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+      const band = (await screen.findByText("Step complete!")).closest("button") as HTMLElement;
+      await waitFor(() => expect(bridge.talkPet).toHaveBeenCalled());
+      fireEvent.click(band);
+      expect(await screen.findByRole("heading", { name: "Levels and badges" })).toBeInTheDocument();
+      expect(await screen.findByTestId("pet-grew")).toHaveAttribute("aria-label", "Taru grew!");
+    } finally {
+      assess.mockRestore();
+      delete (bridge as EllaBridge).talkPet;
+    }
+  });
+
+  it("celebrates the pet on the map once it has played the arrival, when the learner leaves the recap by its island", async () => {
+    const PATH = {
+      island: 2,
+      islands: [{ name: "Sri Lanka", stops: 4 }, { name: "Maldives", stops: 4 }, { name: "Mauritius", stops: 5 }],
+      walked: 0,
+      part: 1,
+      ready: false,
+      talks_left: 1,
+      goals: [{ kind: "words", have: 4, need: 10 }],
+      done: false,
+    };
+    const read = bridge.bootstrap.bind(bridge);
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      return snapshot.learner ? { ...snapshot, news: null, path: PATH } : snapshot;
+    });
+    const MALDIVES = { island: 1, name: "Maldives", talks: 9, lessons: 5, words: 220, minutes: 40 };
+    (bridge as EllaBridge).talkPet = vi.fn(async () => ({
+      pet_grew: { animal: "leopard" as const, stage: "young" as const, was: "baby" as const, step: "Step 1" },
+    }));
+    try {
+      await withCrossing(MALDIVES, async () => {
+        await onboard("Tara");
+        fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+        await screen.findByText("End talk");
+        await typeAnswers(3);
+        fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+        const pill = await screen.findByTestId("island-crossed");
+        await waitFor(() => expect(bridge.talkPet).toHaveBeenCalled());
+        fireEvent.click(pill);
+        await waitFor(() => expect(document.querySelector('[data-screen="islands"]')).not.toBeNull());
+        // Not while the map plays the learner moving on; once it has.
+        expect(screen.queryByTestId("pet-grew")).not.toBeInTheDocument();
+        expect(await screen.findByTestId("pet-grew", {}, { timeout: 6000 })).toHaveAttribute("aria-label", "Taru grew!");
+        expect(document.querySelector('[data-screen="islands"]')).not.toBeNull();
+      });
+    } finally {
+      delete (bridge as EllaBridge).talkPet;
+      home.mockRestore();
+    }
+  }, 15000);
+
   it("introduces the friend waiting on the island a talk crossed to on the way out of its recap", async () => {
     const PATH = {
       island: 2,

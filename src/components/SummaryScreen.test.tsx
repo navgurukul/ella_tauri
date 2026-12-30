@@ -579,6 +579,17 @@ describe("the pet on the recap", () => {
     expect(total).toHaveTextContent("You have 57 shells now");
   });
 
+  it("counts the island's chest at once on a role's recap, which shows no chest to open", () => {
+    renderRecap({
+      summary: summaryOf({ chore: stall }),
+      crossing: { ...MAURITIUS_BEFORE, chest: { shells: 30, bonus: 2 } },
+      onIslands: vi.fn(),
+      talkPet: { shells: { earned: [{ for: "day", shells: 5 }], total: 25 } },
+    });
+    expect(screen.queryByTestId("recap-island-chest")).not.toBeInTheDocument();
+    expect(screen.getByTestId("recap-shells-total")).toHaveTextContent("You have 57 shells now");
+  });
+
   it("says how near the pet is to growing under the step the talk finished, and nothing without one", () => {
     const { unmount } = renderRecap({
       assessment: assessed({ advanced: "step" }),

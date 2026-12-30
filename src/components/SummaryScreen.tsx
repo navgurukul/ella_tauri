@@ -149,9 +149,11 @@ export function SummaryScreen({
   const questsDone = quests && quests.finished.length > 0 ? quests : null;
   // The shells the talk earned, and the friend waiting on the island it
   // crossed to: short rows in the same column. What is in the island's
-  // chest joins what the learner has once it is opened.
+  // chest joins what the learner has once it is opened; a role's recap shows
+  // no chest to open, so there it joins at once, as Home counts it.
   const [chestOpened, setChestOpened] = useState(false);
-  const chestHeld = chestOpened && islandChest?.chest ? islandChest.chest.shells + islandChest.chest.bonus : 0;
+  const chestIn = crossing?.chest ? crossing.chest.shells + crossing.chest.bonus : 0;
+  const chestHeld = islandChest ? (chestOpened ? chestIn : 0) : chestIn;
   const shells = talkPet?.shells ? { ...talkPet.shells, total: talkPet.shells.total + chestHeld } : null;
   const friend = crossing?.friend && recapShowsCrossing(summary) ? crossing.friend : null;
   // The quests share the column while at most one other tile is in it; with

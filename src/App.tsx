@@ -97,6 +97,20 @@ type Screen =
   | "step"
   | "summary";
 
+/** The pages a talk comes back to, outside any talk: where a celebration
+ * left owing from a recap shows (Ella Mobile's `onAfterTalk`). */
+const AFTER_TALK: ReadonlySet<Screen> = new Set<Screen>([
+  "home",
+  "topics",
+  "cast",
+  "profile",
+  "levels",
+  "islands",
+  "pets",
+  "shop",
+  "words",
+]);
+
 /** Which nav item each screen that shows the sidebar lights up. */
 const NAV_FOR: Partial<Record<Screen, NavKey | null>> = {
   home: "home",
@@ -155,8 +169,15 @@ export default function App() {
   /** The island a finished talk crossed: in its recap's band while that is
    * up (a talk's, not a role's), else in a toast wherever the learner is (`seen` once either shows
    * it), as a step or level finished late is (`movedOn`); `played` once the
-   * map has played the learner moving on from it. */
-  const [crossed, setCrossed] = useState<{ sessionId: string; crossing: IslandCrossing; seen: boolean; played?: boolean } | null>(null);
+   * map has taken it up to play the learner moving on from it, and `landed`
+   * once that has played out. */
+  const [crossed, setCrossed] = useState<{
+    sessionId: string;
+    crossing: IslandCrossing;
+    seen: boolean;
+    played?: boolean;
+    landed?: boolean;
+  } | null>(null);
   // The crossing's own recap is up, and shows it in its band: no toast need.
   // A role's recap has no room for it, so the toast says it there too.
   const crossingOnRecap =
@@ -183,8 +204,12 @@ export default function App() {
   const [introduce, setIntroduce] = useState<PetAnimal | null>(null);
   // Which talk's growing has been celebrated, so it is celebrated once.
   const celebrated = useRef<string | null>(null);
-  // The talk whose recap the learner has left, for an answer that comes after.
-  const leftRecap = useRef<string | null>(null);
+  // The talks whose recaps the learner left with their celebration still
+  // owed, oldest first, each with what it earned once that is in: the pet it
+  // grew, then the friend waiting on the island it crossed to. Shown once
+  // they are on a page outside a talk, the map once it has played the
+  // arrival, as Ella Mobile holds a late one (`lateMove`).
+  const [owed, setOwed] = useState<{ sessionId: string; pet: TalkPet | null }[]>([]);
   // The introduction is for the Friends page as a crossing opens it, not
   // for the next time it is opened.
   useEffect(() => {
@@ -988,11 +1013,14 @@ export default function App() {
   function askTalkPet(sessionId: string, signIn: number) {
     bridge
       .talkPet?.(sessionId)
-      .then((pet) => {
-        if (!pet || signIns.current !== signIn) return;
+      .then((answer) => {
+        if (signIns.current !== signIn) return;
+        // Nothing earned is an answer too: a celebration owed for the talk
+        // goes on to its friend.
+        const pet = answer ?? {};
+        setOwed((list) => list.map((item) => (item.sessionId === sessionId ? { ...item, pet } : item)));
+        if (!answer) return;
         setTalkPet({ sessionId, pet });
-        // Come after the learner left its recap: celebrated where they are.
-        if (leftRecap.current === sessionId && pet.pet_grew) celebrate(sessionId, pet, () => undefined);
       })
       .catch(() => undefined);
   }
@@ -1009,12 +1037,10 @@ export default function App() {
     setGrowing({ growing: grew, then });
   }
 
-  /** On the way out of the recap of the talk `sessionId`: the pet it grew
-   * bigger, then the friend waiting on the island it crossed to, whom Ella
-   * introduces on the Friends page; and otherwise `then`. */
-  function leaveRecap(sessionId: string, then: () => void) {
-    leftRecap.current = sessionId;
-    const pet = talkPet?.sessionId === sessionId ? talkPet.pet : null;
+  /** The pet the talk `sessionId` grew bigger, then the friend waiting on
+   * the island it crossed to, whom Ella introduces on the Friends page; and
+   * otherwise `then`. */
+  function celebrateTalk(sessionId: string, pet: TalkPet, then: () => void) {
     const friend = crossed?.sessionId === sessionId ? crossed.crossing.friend : undefined;
     celebrate(sessionId, pet, () => {
       if (friend && snapshot?.path && bridge.petPage && bridge.choosePet) {
@@ -1025,6 +1051,44 @@ export default function App() {
       }
     });
   }
+
+  /** On the way out of the recap of the talk `sessionId` by Done or Try
+   * again: celebrated there and then, if what it earned is in, before
+   * `then`; else owed, for a page outside a talk. */
+  function leaveRecap(sessionId: string, then: () => void) {
+    // With no way to ask what a talk earned, there is nothing to wait for.
+    const pet = talkPet?.sessionId === sessionId ? talkPet.pet : bridge.talkPet ? null : {};
+    if (pet) {
+      celebrateTalk(sessionId, pet, then);
+    } else {
+      owe(sessionId, null);
+      then();
+    }
+  }
+
+  /** Out of the recap of the talk `sessionId` to another page, Levels or the
+   * map: `go` there, with what is still to celebrate shown on it. */
+  function leaveRecapFor(sessionId: string, go: () => void) {
+    owe(sessionId, talkPet?.sessionId === sessionId ? talkPet.pet : bridge.talkPet ? null : {});
+    go();
+  }
+
+  function owe(sessionId: string, pet: TalkPet | null) {
+    setOwed((list) => [...list.filter((item) => item.sessionId !== sessionId), { sessionId, pet }]);
+  }
+
+  // The oldest celebration owed whose talk's earnings are in, once the
+  // learner is on a page outside a talk (the map once it has played the
+  // arrival) and nothing else celebrates over it.
+  const due = owed.find((item) => item.pet !== null) ?? null;
+  const arriving = due !== null && screen === "islands" && crossed?.sessionId === due.sessionId && !crossed.landed;
+  useEffect(() => {
+    if (!due?.pet || growing || !AFTER_TALK.has(screen) || arriving) return;
+    setOwed((list) => list.filter((item) => item.sessionId !== due.sessionId));
+    celebrateTalk(due.sessionId, due.pet, () => undefined);
+    // celebrateTalk reads the crossing and the snapshot as they are now: they
+    // need not run it again.
+  }, [due, growing, screen, arriving]);
 
   /**
    * "Log out" only signs out. Nothing is deleted: every talk, the streak and
@@ -1047,6 +1111,7 @@ export default function App() {
       setTalkPet(null);
       setGrowing(null);
       setIntroduce(null);
+      setOwed([]);
       setOnboardingStart(start);
       setScreen("onboarding");
     });
@@ -1289,6 +1354,7 @@ export default function App() {
             pet={snapshot.pet}
             arrival={crossed && !crossed.played ? crossed.crossing : null}
             onArrived={() => setCrossed((current) => current && { ...current, played: true })}
+            onPlayed={() => setCrossed((current) => current && { ...current, landed: true })}
             quests={snapshot.quests}
             onQuests={tapQuests}
           />
@@ -1431,11 +1497,11 @@ export default function App() {
                 throughEllaFirst(partnerName(chorePartner(choreId)) ?? "this talk", () => void handleStartChore(choreId)),
               )
             }
-            onLevels={openLevels}
+            onLevels={() => leaveRecapFor(summary.session_id, openLevels)}
             crossing={crossed?.sessionId === summary.session_id ? crossed.crossing : null}
             quests={afterTalk?.sessionId === summary.session_id ? afterTalk.quests : null}
             talkPet={talkPet?.sessionId === summary.session_id ? talkPet.pet : null}
-            onIslands={snapshot.path ? () => setScreen("islands") : undefined}
+            onIslands={snapshot.path ? () => leaveRecapFor(summary.session_id, () => setScreen("islands")) : undefined}
           />
         )}
       </main>
