@@ -2062,6 +2062,35 @@ button.settings__row--danger:not(:disabled):hover { color: var(--pink-deep); }
 .lesson-nudge__continue:not(:disabled):hover { color: var(--ink); }
 .lesson-nudge__continue:disabled { opacity: 0.55; cursor: not-allowed; }
 
+/* "Talk to someone": the helplines from Settings, calm and plain. Each
+   number large, to dial from a phone, since a laptop cannot call. */
+.help-lines__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 440px;
+  text-align: center;
+}
+.help-lines__title { margin: 8px 0 0; font-size: 28px; line-height: 1.1; }
+.help-lines__hindi { margin: 4px 0 0; font-size: 15.5px; line-height: 1.5; color: var(--ink); }
+.help-lines__when { margin: 14px 0 0; font-size: 15.5px; font-weight: 600; line-height: 1.4; }
+.help-lines__list { margin: 0; padding: 0; list-style: none; width: 100%; }
+.help-lines__line { margin-top: 22px; }
+.help-lines__call { margin: 18px 0 0; font-size: 15.5px; font-weight: 600; line-height: 1.4; }
+.help-lines__line .help-lines__call { margin-top: 0; }
+.help-lines__number { margin: 10px 0 0; font-size: 34px; line-height: 1; letter-spacing: 0.04em; }
+.help-lines__close {
+  margin-top: 16px;
+  padding: 12px 8px;
+  border: none;
+  background: none;
+  color: var(--ink-55);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.help-lines__close:hover { color: var(--ink); }
+
 /* One badge over the whole window: how it is going, what earns it, where. */
 .badge-sheet {
   position: fixed;

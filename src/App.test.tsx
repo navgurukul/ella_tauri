@@ -1164,6 +1164,33 @@ describe("Ella profile", () => {
     }
   });
 
+  it("keeps the helplines in Settings, always: Childline too for a child, Tele-MANAS alone for an adult", async () => {
+    await openProfile();
+    // On the profile itself, no number: only the calm row.
+    expect(document.querySelector(".profile-settings")).not.toHaveTextContent("14416");
+    const row = screen.getByRole("button", { name: "Talk to someone" });
+    // A real click focuses the row; jsdom's does not.
+    row.focus();
+    fireEvent.click(row);
+    const sheet = await screen.findByRole("dialog", { name: "Talk to someone" });
+    expect([...sheet.querySelectorAll(".help-lines__number")].map((n) => n.textContent)).toEqual(["14416", "1098"]);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(row).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
+    fireEvent.change(screen.getByLabelText("Your age"), { target: { value: "24" } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await screen.findByText("24 years old");
+    fireEvent.click(screen.getByRole("button", { name: "Talk to someone" }));
+    const adult = await screen.findByRole("dialog", { name: "Talk to someone" });
+    expect([...adult.querySelectorAll(".help-lines__number")].map((n) => n.textContent)).toEqual(["14416"]);
+    expect(adult).not.toHaveTextContent("Childline");
+    fireEvent.click(within(adult).getAllByRole("button", { name: "Close" })[1]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("My profile")).toBeInTheDocument();
+  });
+
   it("reruns the mic check from settings and comes back", async () => {
     await openProfile();
     fireEvent.click(screen.getByRole("button", { name: "Mic check" }));
