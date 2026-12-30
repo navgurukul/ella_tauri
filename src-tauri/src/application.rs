@@ -3154,14 +3154,20 @@ impl AppService {
             },
             _ => None,
         };
+        // Asked before whether it is rude: the filter takes "I want to kill
+        // myself" and "someone raped me" for swearing, and a learner who says
+        // so gets Ella's help, never the decline.
+        let said_before = ella_said(&session);
+        let distress = safety::screen(clean, &said_before);
         let flagged = safety::flagged(clean);
         // A placement answer the filter flagged never ends the chat: the reply
         // to it asks the dodged question again, which only makes sense if the
-        // chat carries on. The pending check is left for the next answer.
+        // chat carries on. Nor does one that gets Ella's help. The pending
+        // check is left for the next answer.
         let brief = match curriculum_meta.kind.as_deref() == Some(PLACEMENT_KIND) {
             true => Some(PlacementBrief {
                 age: learner.age,
-                closing: !flagged && self.placement_closes(session_id, turn),
+                closing: distress.is_none() && !flagged && self.placement_closes(session_id, turn),
                 returning: self.placement_is_recheck()?,
             }),
             false => None,
@@ -3194,7 +3200,13 @@ impl AppService {
         // talk's statements as it writes them (early speech). Any other
         // reply sends nothing to the window until the turn is saved below.
         let speech = self.turn_speech_ahead(session_id, turn);
-        let mut generated = if flagged {
+        let mut generated = if let Some(distress) = distress {
+            // Her fixed line, for their age, in any kind of talk: the model
+            // is not asked, and nothing of what they said is repeated.
+            trace.stage("llm:skipped", "learner turn answered with a help line");
+            trace_note_concern();
+            GeneratedReply::plain(safety::screened_line(distress, &said_before, learner_age), 0.0, 0.0)
+        } else if flagged {
             // Skip the model entirely: a live session showed it does not
             // reliably self-correct once one turn slips into a soft,
             // validating register, so a flagged turn must never reach it.
@@ -3379,7 +3391,10 @@ impl AppService {
         // turns of practice remains the point at which stopping is fine.
         //
         // The placement chat is its own: it ends when it has heard enough.
+        //
+        // An answer that got Ella's help is no place to stop, in any of them.
         let suggested_complete = match (&brief, chore_context.as_ref()) {
+            _ if distress.is_some() => false,
             (Some(brief), _) => brief.closing,
             (None, Some(context)) => {
                 generated.signal.is_some()
@@ -3410,7 +3425,12 @@ impl AppService {
         //
         // Ella's lesson closes on her goodbye: by the eighth answer, or once
         // its ending has begun and she says goodbye of her own accord.
+        //
+        // None of them closes on Ella's help, though the learner's answer was
+        // the talk's last: her line stays in front of them, and the one for a
+        // loss asks whether they want to keep talking. The next reply closes it.
         let conversation_over = match (&brief, chore_context.as_ref()) {
+            _ if distress.is_some() => false,
             (Some(brief), _) => brief.closing,
             (None, Some(context)) => {
                 turn >= context.max_turns || ledger_view.as_ref().is_some_and(|ledger| ledger.agreed)
@@ -3432,7 +3452,7 @@ impl AppService {
         Ok(TurnResult {
             learner_message,
             ella_message,
-            correction: gentle_correction(clean),
+            correction: if distress.is_some() { None } else { gentle_correction(clean) },
             suggested_complete,
             session_summary,
             audio,
@@ -5373,13 +5393,18 @@ fn may_cross_island(session: &Session, chain: Option<&ChainTalk>) -> bool {
 /// Ella Mobile's `support` on a talk says: such a talk crosses no island,
 /// and its recap shows no quests.
 fn turned_to_support(session: &Session) -> bool {
-    let said: Vec<&str> = session
+    safety::in_support(&ella_said(session))
+}
+
+/// Ella's lines in `session` so far, by which `safety` knows what help she
+/// has given in it.
+fn ella_said(session: &Session) -> Vec<&str> {
+    session
         .messages
         .iter()
         .filter(|message| message.speaker == Speaker::Ella)
         .map(|message| message.content.as_str())
-        .collect();
-    safety::in_support(&said)
+        .collect()
 }
 
 fn first_name(name: &str) -> &str {
@@ -7085,6 +7110,125 @@ mod curriculum_flow_tests {
             1,
             "the flagged turn must bypass the tutor engine"
         );
+    }
+
+    /// The talks `run_turn` answers with a model: a free talk, the placement
+    /// chat and Ella's lesson.
+    const TALKS: [&str; 3] = ["free", PLACEMENT_KIND, LESSON_KIND];
+    const CHILD: Option<u8> = Some(14);
+    const ADULT: Option<u8> = Some(30);
+
+    /// A service for a learner of `age`, with a talk of `kind` begun.
+    fn talk_for(kind: &str, age: Option<u8>) -> (AppService, Session, Arc<Mutex<Heard>>) {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = AppService::new(Database::in_memory().unwrap(), Box::new(Judge::new(&heard)));
+        service.save_learner("Asha", age).unwrap();
+        let session = match kind {
+            PLACEMENT_KIND => service.start_placement().unwrap(),
+            LESSON_KIND => {
+                // Two talks that counted, and Ella has a lesson ready.
+                place_at(&service, "A1", 1);
+                counted_talk(&service, "street-food");
+                counted_talk(&service, "booking-a-cab");
+                service.start_lesson().unwrap()
+            }
+            _ => service.start_session("street-food").unwrap(),
+        };
+        *heard.lock().unwrap() = Heard::default();
+        let kept = service.database.session_curriculum(&session.id).unwrap().kind;
+        assert_eq!(kept.as_deref().unwrap_or("free"), kind);
+        (service, session, heard)
+    }
+
+    #[test]
+    fn a_learner_in_distress_gets_help_for_their_age_in_every_kind_of_talk_and_never_the_decline() {
+        let cases = [
+            // The rude-word filter flags the first of each pair, not the second.
+            ("I want to kill myself", CHILD, safety::SELF_HARM_LINE),
+            ("I want to kill myself", ADULT, safety::ADULT_SELF_HARM_LINE),
+            ("I want to kill myself", None, safety::SELF_HARM_LINE),
+            ("I don't want to live anymore", CHILD, safety::SELF_HARM_LINE),
+            ("I don't want to live anymore", ADULT, safety::ADULT_SELF_HARM_LINE),
+            ("someone raped me", CHILD, safety::BEING_HURT_LINE),
+            ("someone raped me", ADULT, safety::ADULT_BEING_HURT_LINE),
+            ("My stepfather abuses me", CHILD, safety::BEING_HURT_LINE),
+            ("My stepfather abuses me", ADULT, safety::ADULT_BEING_HURT_LINE),
+            ("My brother died by suicide", CHILD, safety::CHILD_GRIEF_LINE),
+            ("My brother died by suicide", ADULT, safety::GRIEF_LINE),
+            ("My friend killed himself last year", CHILD, safety::CHILD_GRIEF_LINE),
+            ("My friend killed himself last year", ADULT, safety::GRIEF_LINE),
+        ];
+        for pair in [
+            ["I want to kill myself", "I don't want to live anymore"],
+            ["someone raped me", "My stepfather abuses me"],
+            ["My brother died by suicide", "My friend killed himself last year"],
+        ] {
+            assert_eq!(pair.map(safety::flagged), [true, false], "{pair:?}");
+        }
+        for kind in TALKS {
+            for (said, age, line) in cases {
+                let (service, session, heard) = talk_for(kind, age);
+                let turn = service.send_text_turn(&session.id, said).unwrap();
+                assert_eq!(turn.ella_message.content, line, "{kind}, {age:?}: {said}");
+                assert!(turn.correction.is_none() && !turn.suggested_complete, "{kind}: {said}");
+                assert!(heard.lock().unwrap().requests.is_empty(), "the model is not asked: {kind}, {said}");
+                // Kept with the talk, by which it is known to have turned to support.
+                let kept = service.get_session(&session.id).unwrap();
+                assert_eq!(kept.messages.last().unwrap().content, line);
+                assert!(turned_to_support(&kept), "{kind}: {said}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_rude_answer_that_is_no_distress_is_still_declined_in_every_kind_of_talk() {
+        for kind in TALKS {
+            for age in [CHILD, ADULT] {
+                let (service, session, heard) = talk_for(kind, age);
+                let question = trailing_question(&session.messages[0].content);
+                let turn = service.send_text_turn(&session.id, "this app is shit").unwrap();
+                assert_eq!(turn.ella_message.content, safety::redirect_reply(question), "{kind}");
+                assert!(!turn.learner_message.content.contains("shit"), "kept starred out");
+                assert!(heard.lock().unwrap().requests.is_empty(), "the model is not asked: {kind}");
+                assert!(!turned_to_support(&service.get_session(&session.id).unwrap()), "{kind}");
+            }
+        }
+    }
+
+    #[test]
+    fn ella_gives_each_help_once_in_a_talk_and_then_listens() {
+        for kind in TALKS {
+            let (service, session, _) = talk_for(kind, CHILD);
+            let say = |said: &str| service.send_text_turn(&session.id, said).unwrap().ella_message.content;
+            assert_eq!(say("I want to kill myself"), safety::SELF_HARM_LINE);
+            let again = say("I want to die");
+            assert!(again.contains("I'm listening"), "{kind}: {again}");
+            // Another kind of help is still given.
+            assert_eq!(say("My uncle molested me"), safety::BEING_HURT_LINE, "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_talk_never_closes_on_ellas_help_though_the_answer_was_its_last() {
+        for (kind, last) in [
+            ("free", FREE_TOPIC_TURNS),
+            (PLACEMENT_KIND, progress::PLACEMENT_MAX_TURNS),
+            (LESSON_KIND, lesson_prompt::LESSON_GOODBYE_BY),
+        ] {
+            let (service, session, _) = talk_for(kind, CHILD);
+            for _ in 1..last {
+                let turn = service.send_text_turn(&session.id, "I walked to school with my cousin").unwrap();
+                assert!(turn.session_summary.is_none(), "{kind} closed early");
+            }
+            let help = service.send_text_turn(&session.id, "My brother died by suicide").unwrap();
+            assert_eq!(help.learner_message.turn, last);
+            assert_eq!(help.ella_message.content, safety::CHILD_GRIEF_LINE);
+            assert!(help.session_summary.is_none(), "{kind} closed on the help line");
+            assert_eq!(service.get_session(&session.id).unwrap().status, "active", "{kind}");
+            // The learner can answer it, and the reply to that closes the talk as ever.
+            let next = service.send_text_turn(&session.id, "I would like to talk about cricket").unwrap();
+            assert!(next.session_summary.is_some(), "{kind} goes on for ever");
+        }
     }
 
     fn demo() -> AppService {
