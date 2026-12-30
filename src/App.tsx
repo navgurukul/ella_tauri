@@ -1150,16 +1150,19 @@ export default function App() {
 
   // The oldest celebration owed whose talk's earnings are in, once the
   // learner is on a page outside a talk (the map once it has played the
-  // arrival) and nothing else celebrates over it.
+  // arrival) and nothing is up over it: no other growing, the day's quests or
+  // their chest, nor Ella asking for her lesson, as Mobile opens a late one
+  // over nothing that is already up.
   const due = owed.find((item) => item.pet !== null) ?? null;
   const arriving = due !== null && screen === "islands" && crossed?.sessionId === due.sessionId && !crossed.landed;
+  const covered = growing !== null || questsOpen || chestOpening !== null || nudge !== null;
   useEffect(() => {
-    if (!due?.pet || growing || !AFTER_TALK.has(screen) || arriving) return;
+    if (!due?.pet || covered || !AFTER_TALK.has(screen) || arriving) return;
     setOwed((list) => list.filter((item) => item.sessionId !== due.sessionId));
     celebrateTalk(due.sessionId, due.pet, () => undefined);
     // celebrateTalk reads the crossing and the snapshot as they are now: they
     // need not run it again.
-  }, [due, growing, screen, arriving]);
+  }, [due, covered, screen, arriving]);
 
   /**
    * "Log out" only signs out. Nothing is deleted: every talk, the streak and

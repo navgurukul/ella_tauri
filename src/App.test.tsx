@@ -2405,6 +2405,63 @@ describe("Ella levels", () => {
     }
   });
 
+  it("holds a late growing while the day's chest is being opened, and celebrates it once the chest is collected", async () => {
+    const PATH = {
+      island: 0,
+      islands: [{ name: "Sri Lanka", stops: 4 }],
+      walked: 1,
+      part: 1,
+      ready: false,
+      talks_left: 1,
+      goals: [{ kind: "words", have: 4, need: 10 }],
+      done: false,
+    };
+    const quests = {
+      day: "2026-12-22",
+      quests: [
+        { kind: "talks" as const, need: 1, title: "Have a talk", have: 1, done: true },
+        { kind: "xp" as const, need: 20, title: "Earn 20 XP", have: 20, done: true },
+        { kind: "lesson" as const, need: 1, title: "Do a lesson", have: 1, done: true },
+      ],
+      chest: { state: "ready" as const },
+    };
+    const read = bridge.bootstrap.bind(bridge);
+    const home = vi.spyOn(bridge, "bootstrap").mockImplementation(async () => {
+      const snapshot = await read();
+      return snapshot.learner ? { ...snapshot, news: null, path: PATH, quests } : snapshot;
+    });
+    const answers: ((pet: TalkPet) => void)[] = [];
+    (bridge as EllaBridge).talkPet = vi.fn(() => new Promise<TalkPet>((resolve) => answers.push(resolve)));
+    (bridge as EllaBridge).openQuestChest = vi.fn(async () => ({ shells: 14, total: 14 }));
+    try {
+      await onboard("Tara");
+      fireEvent.click(screen.getByRole("button", { name: /start talking/i }));
+      await screen.findByText("End talk");
+      await typeAnswers(3);
+      fireEvent.click(screen.getByRole("button", { name: "End talk" }));
+      await waitFor(() => expect(answers.length).toBeGreaterThan(0));
+      fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+      await screen.findByText("Namaste, Tara!");
+      fireEvent.click(screen.getByRole("button", { name: /your chest is ready/i }));
+      // The answer comes with the chest opening: the chest is seen first.
+      await act(async () =>
+        answers.forEach((answer) =>
+          answer({ pet_grew: { animal: "leopard", stage: "young", was: "baby", step: "Step 1" } }),
+        ),
+      );
+      expect(screen.queryByTestId("pet-grew")).not.toBeInTheDocument();
+      expect(await screen.findByText("Chest opened!", {}, { timeout: 3000 })).toBeInTheDocument();
+      expect(screen.queryByTestId("pet-grew")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Collect" }));
+      expect(await screen.findByTestId("pet-grew")).toHaveAttribute("aria-label", "Taru grew!");
+      expect(screen.queryByTestId("chest-celebration")).not.toBeInTheDocument();
+    } finally {
+      delete (bridge as EllaBridge).talkPet;
+      delete (bridge as EllaBridge).openQuestChest;
+      home.mockRestore();
+    }
+  }, 15000);
+
   it("celebrates the pet on Levels when the learner leaves the recap by its Step complete! band", async () => {
     const standing = {
       level_number: 3,
