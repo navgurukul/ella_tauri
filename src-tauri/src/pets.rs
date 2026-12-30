@@ -1170,12 +1170,18 @@ pub fn milestone_days(shells: u32) -> Option<u32> {
 pub fn talk_shells(kept_rows: &[(String, String, u32)], kept: i64, chest: i64) -> Option<ShellsEarned> {
     let earned: Vec<ShellEarning> = kept_rows
         .iter()
-        .map(|(reason, _, shells)| ShellEarning {
+        .map(|(reason, of, shells)| ShellEarning {
             reason: reason.clone(),
             shells: *shells,
-            days: (reason == MILESTONE_REASON)
-                .then(|| milestone_days(*shells))
-                .flatten(),
+            // A milestone's days are read from what it paid; a streak goal's
+            // from what it is kept by, its run and days (`2026-12-18:7`).
+            days: if reason == MILESTONE_REASON {
+                milestone_days(*shells)
+            } else if reason == crate::streak_goals::GOAL_REASON {
+                of.rsplit_once(':').and_then(|(_, days)| days.parse().ok())
+            } else {
+                None
+            },
         })
         .collect();
     (!earned.is_empty()).then(|| ShellsEarned { earned, total: shells_of(kept) - chest })

@@ -1030,6 +1030,12 @@ fn a_talks_recap_names_what_it_earned_and_leaves_the_chest_out_of_what_they_have
     // the chest there, so what they have is said without them until then.
     let rows = [row(STOP_REASON, "talk", EARN_STOP)];
     assert_eq!(talk_shells(&rows, 85, 45).map(|shells| shells.total), Some(SHELLS_TO_START + 40));
+    // A streak goal says its days, read from what it is kept by.
+    let rows = [row(crate::streak_goals::GOAL_REASON, "2026-12-18:7", 25)];
+    assert_eq!(
+        talk_shells(&rows, 25, 0).map(|shells| shells.earned),
+        Some(vec![earned(crate::streak_goals::GOAL_REASON, 25, Some(7))])
+    );
     // A talk that earned nothing says nothing.
     assert_eq!(talk_shells(&[], 85, 0), None);
     // Every milestone pays its own, so each is read back.
