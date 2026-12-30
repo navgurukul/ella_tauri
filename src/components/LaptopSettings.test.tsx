@@ -7,6 +7,7 @@ import type { DesktopSettings } from "../types";
 type TrayBridge = {
   desktopSettings?: () => Promise<DesktopSettings>;
   saveDesktopSettings?: (settings: DesktopSettings) => Promise<DesktopSettings>;
+  storeBuild?: () => Promise<boolean>;
 };
 
 const DEFAULTS: DesktopSettings = {
@@ -37,6 +38,28 @@ describe("On this laptop", () => {
   afterEach(() => {
     delete (bridge as TrayBridge).desktopSettings;
     delete (bridge as TrayBridge).saveDesktopSettings;
+    delete (bridge as TrayBridge).storeBuild;
+  });
+
+  it("does not offer starting with the laptop in the Microsoft Store build, and keeps the rest", async () => {
+    const save = withTray(DEFAULTS);
+    (bridge as TrayBridge).storeBuild = async () => true;
+    render(<LaptopSettings />);
+    await screen.findByText("On this laptop");
+    expect(screen.queryByRole("switch", { name: /Start Ella when the laptop starts/ })).toBeNull();
+    expect(toggle(/Keep Ella running/)).toBeChecked();
+
+    fireEvent.click(toggle(/Free memory when Ella is hidden/));
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith({ ...DEFAULTS, free_memory_when_hidden: true }));
+  });
+
+  it("offers it when the window cannot tell which build it is", async () => {
+    withTray(DEFAULTS);
+    (bridge as TrayBridge).storeBuild = async () => {
+      throw new Error("no such command");
+    };
+    render(<LaptopSettings />);
+    expect(await screen.findByRole("switch", { name: /Start Ella when the laptop starts/ })).not.toBeChecked();
   });
 
   it("shows nothing where there is no tray", () => {

@@ -10,18 +10,29 @@ export const DEFAULT_REMINDER = "18:00";
  * starting with the laptop, the daily reminder and freeing memory. These are
  * the laptop's, not the learner's, so every learner sees and changes the same
  * ones. Nothing shows where there is no tray to talk about (the browser).
+ *
+ * The Microsoft Store build does not offer starting with the laptop: a
+ * packaged app's start-up entry is the Store's own start-up task, which it
+ * does not have yet, and the usual one would point at a folder each Store
+ * update replaces.
  */
 export function LaptopSettings() {
   const [settings, setSettings] = useState<DesktopSettings | null>(null);
+  const [storeBuild, setStoreBuild] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!bridge.desktopSettings) return;
     let active = true;
-    bridge
-      .desktopSettings()
-      .then((read) => active && setSettings(read))
+    // A window that cannot ask goes on as any other build.
+    const store = bridge.storeBuild ? bridge.storeBuild().catch(() => false) : Promise.resolve(false);
+    Promise.all([bridge.desktopSettings(), store])
+      .then(([read, isStore]) => {
+        if (!active) return;
+        setStoreBuild(isStore === true);
+        setSettings(read);
+      })
       .catch(() => undefined);
     return () => {
       active = false;
@@ -62,13 +73,15 @@ export function LaptopSettings() {
           disabled={saving}
           onChange={(on) => void save({ ...settings, keep_running: on })}
         />
-        <Toggle
-          label="Start Ella when the laptop starts"
-          hint="She gets ready in the tray before you open her."
-          checked={settings.start_with_laptop}
-          disabled={saving}
-          onChange={(on) => void save({ ...settings, start_with_laptop: on })}
-        />
+        {!storeBuild && (
+          <Toggle
+            label="Start Ella when the laptop starts"
+            hint="She gets ready in the tray before you open her."
+            checked={settings.start_with_laptop}
+            disabled={saving}
+            onChange={(on) => void save({ ...settings, start_with_laptop: on })}
+          />
+        )}
         <Toggle
           label="Daily practice reminder"
           hint="On days nobody has talked with Ella yet."

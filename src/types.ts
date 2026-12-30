@@ -1265,6 +1265,9 @@ export interface EllaBridge {
   desktopSettings?(): Promise<DesktopSettings>;
   /** Keeps them, and answers with what is now in force. */
   saveDesktopSettings?(settings: DesktopSettings): Promise<DesktopSettings>;
+  /** Whether this is the Microsoft Store build, which cannot start with the
+   * laptop yet. Tauri only. */
+  storeBuild?(): Promise<boolean>;
   /** Live chunked STT while recording; only implemented by the Tauri bridge. */
   beginVoiceStream?(sessionId: string): Promise<string>;
   pushVoiceStream?(streamId: string, samples: number[], sampleRate: number): Promise<void>;
