@@ -493,7 +493,8 @@ pub struct StepView {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LevelSkillView {
     pub label: String,
-    /// "I can …", word for word.
+    /// "I can …", word for word, but a level in it by its name
+    /// (`curriculum::can_do`): the page shows it under the skill's name.
     pub text: String,
     pub passed: bool,
     /// Where it stands, as a level's page words it.
