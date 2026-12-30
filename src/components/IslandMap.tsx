@@ -235,6 +235,7 @@ export function IslandMapScreen({
   pet = null,
   arrival = null,
   onArrived,
+  onPlayed,
   quests = null,
   onQuests,
 }: {
@@ -263,6 +264,9 @@ export function IslandMapScreen({
   arrival?: IslandCrossing | null;
   /** The crossing has been taken up to play: it is not to play again. */
   onArrived?: () => void;
+  /** The crossing has played out, or was skipped: what celebrates it can
+   * show now (Mobile's `celebrateOnMap`). */
+  onPlayed?: () => void;
   /** The day's quests, where the island is named, as Mobile's open map has them. */
   quests?: DailyQuests | null;
   onQuests?: () => void;
@@ -281,12 +285,16 @@ export function IslandMapScreen({
   // path still stands on the island crossed.
   useEffect(() => {
     if (move === "play" || move === "skip") onArrived?.();
+    if (move === "skip") onPlayed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [move, arrival]);
   useEffect(() => {
     if (!playing) return undefined;
     const header = window.setTimeout(() => setStage("arriving"), Math.round(ARRIVAL.header * 1000));
-    const end = window.setTimeout(() => setStage(null), Math.round(ARRIVAL.end * 1000));
+    const end = window.setTimeout(() => {
+      setStage(null);
+      onPlayed?.();
+    }, Math.round(ARRIVAL.end * 1000));
     return () => {
       window.clearTimeout(header);
       window.clearTimeout(end);

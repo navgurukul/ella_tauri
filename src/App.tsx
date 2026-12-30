@@ -11,6 +11,7 @@ import { LevelsScreen } from "./components/LevelsScreen";
 import { MicRecheck, OnboardingFlow, PinChange, PinGate, type ObStep } from "./components/OnboardingFlow";
 import { PlacementTalk } from "./components/PlacementTalk";
 import { ChestCelebration, QuestsSheet } from "./components/Quests";
+import { PetGrew, grewUp, type Growing } from "./components/PetGrew";
 import { StreakGoalSheet } from "./components/StreakGoal";
 import { StreakGoalPage, goalPageChoices } from "./components/StreakGoalPage";
 import { ProfileScreen } from "./components/ProfileScreen";
@@ -46,7 +47,9 @@ import type {
   ChestOpened,
   IslandCrossing,
   QuestKind,
+  PetAnimal,
   QuestsAfterTalk,
+  TalkPet,
   LearnerProgress,
   LessonStep,
   Session,
@@ -98,6 +101,20 @@ type Screen =
   | "talk"
   | "step"
   | "summary";
+
+/** The pages a talk comes back to, outside any talk: where a celebration
+ * left owing from a recap shows (Ella Mobile's `onAfterTalk`). */
+const AFTER_TALK: ReadonlySet<Screen> = new Set<Screen>([
+  "home",
+  "topics",
+  "cast",
+  "profile",
+  "levels",
+  "islands",
+  "pets",
+  "shop",
+  "words",
+]);
 
 /** Which nav item each screen that shows the sidebar lights up. */
 const NAV_FOR: Partial<Record<Screen, NavKey | null>> = {
@@ -157,8 +174,15 @@ export default function App() {
   /** The island a finished talk crossed: in its recap's band while that is
    * up (a talk's, not a role's), else in a toast wherever the learner is (`seen` once either shows
    * it), as a step or level finished late is (`movedOn`); `played` once the
-   * map has played the learner moving on from it. */
-  const [crossed, setCrossed] = useState<{ sessionId: string; crossing: IslandCrossing; seen: boolean; played?: boolean } | null>(null);
+   * map has taken it up to play the learner moving on from it, and `landed`
+   * once that has played out. */
+  const [crossed, setCrossed] = useState<{
+    sessionId: string;
+    crossing: IslandCrossing;
+    seen: boolean;
+    played?: boolean;
+    landed?: boolean;
+  } | null>(null);
   // The crossing's own recap is up, and shows it in its band: no toast need.
   // A role's recap has no room for it, so the toast says it there too.
   const crossingOnRecap =
@@ -181,6 +205,27 @@ export default function App() {
   const [goalPage, setGoalPage] = useState<number[] | null>(null);
   // The day's quests after the talk just had, for its recap (`talkQuests`).
   const [afterTalk, setAfterTalk] = useState<{ sessionId: string; quests: QuestsAfterTalk } | null>(null);
+  // What the talk just had earned in shells and how it grew the pet
+  // (`talkPet`), for its recap.
+  const [talkPet, setTalkPet] = useState<{ sessionId: string; pet: TalkPet } | null>(null);
+  // The pet growing bigger, over the whole window, and what comes after it.
+  const [growing, setGrowing] = useState<{ growing: Growing; then: () => void } | null>(null);
+  // A friend to introduce as the Friends page opens: one waiting on an island
+  // a talk crossed to.
+  const [introduce, setIntroduce] = useState<PetAnimal | null>(null);
+  // Which talk's growing has been celebrated, so it is celebrated once.
+  const celebrated = useRef<string | null>(null);
+  // The talks whose recaps the learner left with their celebration still
+  // owed, oldest first, each with what it earned once that is in: the pet it
+  // grew, then the friend waiting on the island it crossed to. Shown once
+  // they are on a page outside a talk, the map once it has played the
+  // arrival, as Ella Mobile holds a late one (`lateMove`).
+  const [owed, setOwed] = useState<{ sessionId: string; pet: TalkPet | null }[]>([]);
+  // The introduction is for the Friends page as a crossing opens it, not
+  // for the next time it is opened.
+  useEffect(() => {
+    if (screen !== "pets") setIntroduce(null);
+  }, [screen]);
   const [chestOpening, setChestOpening] = useState<Promise<ChestOpened | null> | null>(null);
   // A talk the learner picked while Ella's lesson is overdue, held while she
   // asks them to talk to her first: what they picked, and how to open it.
@@ -975,8 +1020,10 @@ export default function App() {
       );
       // Kept until something shows it: the summary, if it is still up, or
       // else the toast wherever the learner has gone.
-      // The island is crossed as soon as the talk is scored, before its fixes.
+      // The island is crossed as soon as the talk is scored, before its fixes,
+      // and its shells and the pet's growing kept with it.
       askCrossing(sessionId, signIn);
+      askTalkPet(sessionId, signIn);
       if (settled) {
         analytics.event("talk_result", {
           talk_type: result.kind,
@@ -1027,6 +1074,96 @@ export default function App() {
       .catch(() => undefined);
   }
 
+  /** Asks what the talk `sessionId` earned in shells and how it grew the
+   * pet, for its recap: kept as the talk is scored, so asked again the same. */
+  function askTalkPet(sessionId: string, signIn: number) {
+    bridge
+      .talkPet?.(sessionId)
+      .then((answer) => {
+        if (signIns.current !== signIn) return;
+        // Nothing earned is an answer too: a celebration owed for the talk
+        // goes on to its friend.
+        const pet = answer ?? {};
+        setOwed((list) => list.map((item) => (item.sessionId === sessionId ? { ...item, pet } : item)));
+        if (!answer) return;
+        setTalkPet({ sessionId, pet });
+      })
+      .catch(() => {
+        // Nor is one that never comes: a celebration owed for the talk still
+        // goes on to its friend.
+        if (signIns.current !== signIn) return;
+        setOwed((list) => list.map((item) => (item.sessionId === sessionId ? { ...item, pet: {} } : item)));
+      });
+  }
+
+  /** Celebrates the pet the talk `sessionId` grew bigger, once, then runs
+   * `then`; straight to `then` for a talk that grew it no bigger. */
+  function celebrate(sessionId: string, pet: TalkPet | null, then: () => void) {
+    const grew = pet?.pet_grew;
+    if (!grew || !grewUp(grew) || celebrated.current === sessionId) {
+      then();
+      return;
+    }
+    celebrated.current = sessionId;
+    setGrowing({ growing: grew, then });
+  }
+
+  /** The pet the talk `sessionId` grew bigger, then the friend waiting on
+   * the island it crossed to, whom Ella introduces on the Friends page; and
+   * otherwise `then`. */
+  function celebrateTalk(sessionId: string, pet: TalkPet, then: () => void) {
+    const friend = crossed?.sessionId === sessionId ? crossed.crossing.friend : undefined;
+    celebrate(sessionId, pet, () => {
+      if (friend && snapshot?.path && bridge.petPage && bridge.choosePet) {
+        setIntroduce(friend.id);
+        setScreen("pets");
+      } else {
+        then();
+      }
+    });
+  }
+
+  /** On the way out of the recap of the talk `sessionId` by Done or Try
+   * again: celebrated there and then, if what it earned is in, before
+   * `then`; else owed, for a page outside a talk. */
+  function leaveRecap(sessionId: string, then: () => void) {
+    // With no way to ask what a talk earned, there is nothing to wait for.
+    const pet = talkPet?.sessionId === sessionId ? talkPet.pet : bridge.talkPet ? null : {};
+    if (pet) {
+      celebrateTalk(sessionId, pet, then);
+    } else {
+      owe(sessionId, null);
+      then();
+    }
+  }
+
+  /** Out of the recap of the talk `sessionId` to another page, Levels or the
+   * map: `go` there, with what is still to celebrate shown on it. */
+  function leaveRecapFor(sessionId: string, go: () => void) {
+    owe(sessionId, talkPet?.sessionId === sessionId ? talkPet.pet : bridge.talkPet ? null : {});
+    go();
+  }
+
+  function owe(sessionId: string, pet: TalkPet | null) {
+    setOwed((list) => [...list.filter((item) => item.sessionId !== sessionId), { sessionId, pet }]);
+  }
+
+  // The oldest celebration owed whose talk's earnings are in, once the
+  // learner is on a page outside a talk (the map once it has played the
+  // arrival) and nothing is up over it: no other growing, the day's quests or
+  // their chest, nor Ella asking for her lesson, as Mobile opens a late one
+  // over nothing that is already up.
+  const due = owed.find((item) => item.pet !== null) ?? null;
+  const arriving = due !== null && screen === "islands" && crossed?.sessionId === due.sessionId && !crossed.landed;
+  const covered = growing !== null || questsOpen || chestOpening !== null || nudge !== null;
+  useEffect(() => {
+    if (!due?.pet || covered || !AFTER_TALK.has(screen) || arriving) return;
+    setOwed((list) => list.filter((item) => item.sessionId !== due.sessionId));
+    celebrateTalk(due.sessionId, due.pet, () => undefined);
+    // celebrateTalk reads the crossing and the snapshot as they are now: they
+    // need not run it again.
+  }, [due, covered, screen, arriving]);
+
   /**
    * "Log out" only signs out. Nothing is deleted: every talk, the streak and
    * the avatar colour stay saved on this laptop, and "Log in" brings them all
@@ -1045,6 +1182,10 @@ export default function App() {
       setMovedOn(null);
       setCrossed(null);
       setAfterTalk(null);
+      setTalkPet(null);
+      setGrowing(null);
+      setIntroduce(null);
+      setOwed([]);
       setGoalSheet(null);
       setGoalPage(null);
       setOnboardingStart(start);
@@ -1256,7 +1397,11 @@ export default function App() {
           <PetScreen
             load={bridge.petPage}
             choose={bridge.choosePet}
-            onBack={() => setScreen("home")}
+            introduce={introduce ?? undefined}
+            onBack={() => {
+              setIntroduce(null);
+              setScreen("home");
+            }}
             onChanged={() => void refreshSnapshot()}
             onNextStep={() => {
               if (snapshot.lesson) void handleLesson();
@@ -1298,6 +1443,7 @@ export default function App() {
             pet={snapshot.pet}
             arrival={crossed && !crossed.played ? crossed.crossing : null}
             onArrived={() => setCrossed((current) => current && { ...current, played: true })}
+            onPlayed={() => setCrossed((current) => current && { ...current, landed: true })}
             quests={snapshot.quests}
             onQuests={tapQuests}
           />
@@ -1435,18 +1581,22 @@ export default function App() {
               setMovedOn((current) => (current?.session_id === summary.session_id ? null : current))
             }
             onDone={() => {
-              // A recap that says to ask for a goal hands the ask to Home.
+              // A recap that says to ask for a goal hands the ask to Home;
+              // the pet's growing, and the friend after it, come first.
               if (snapshot.streak_goal?.ask) askForGoal(snapshot.streak_goal);
-              setScreen("home");
+              leaveRecap(summary.session_id, () => setScreen("home"));
             }}
             onTryAgain={(choreId) =>
-              throughEllaFirst(partnerName(chorePartner(choreId)) ?? "this talk", () => void handleStartChore(choreId))
+              leaveRecap(summary.session_id, () =>
+                throughEllaFirst(partnerName(chorePartner(choreId)) ?? "this talk", () => void handleStartChore(choreId)),
+              )
             }
-            onLevels={openLevels}
+            onLevels={() => leaveRecapFor(summary.session_id, openLevels)}
             crossing={crossed?.sessionId === summary.session_id ? crossed.crossing : null}
             quests={afterTalk?.sessionId === summary.session_id ? afterTalk.quests : null}
+            talkPet={talkPet?.sessionId === summary.session_id ? talkPet.pet : null}
             streakGoal={snapshot.streak_goal}
-            onIslands={snapshot.path ? () => setScreen("islands") : undefined}
+            onIslands={snapshot.path ? () => leaveRecapFor(summary.session_id, () => setScreen("islands")) : undefined}
           />
         )}
       </main>
@@ -1494,7 +1644,8 @@ export default function App() {
         (screen === "home" || screen === "cast") &&
         !questsOpen &&
         !chestOpening &&
-        !nudge && (
+        !nudge &&
+        !growing && (
           <StreakGoalSheet
             standing={snapshot.streak_goal}
             asked={goalSheet.asked}
@@ -1503,6 +1654,17 @@ export default function App() {
             onClose={() => setGoalSheet(null)}
           />
         )}
+      {growing && (
+        <PetGrew
+          growing={growing.growing}
+          wears={snapshot.pet?.wears}
+          onDone={() => {
+            const then = growing.then;
+            setGrowing(null);
+            then();
+          }}
+        />
+      )}
       {nudge && snapshot.lesson && (
         <LessonNudge
           lesson={snapshot.lesson}

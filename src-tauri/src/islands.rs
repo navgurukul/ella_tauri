@@ -196,6 +196,12 @@ pub struct Crossing {
     /// daily quests are on; absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chest: Option<crate::quests::IslandChest>,
+    /// The friend who waits on the island it brought the learner to
+    /// (`crate::pets::friend_on_arrival`), for the card to say so: absent
+    /// for an island no friend lives on, a lap of Andaman, a learner with no
+    /// pet yet, and one they have met.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub friend: Option<crate::pets::FriendWaiting>,
 }
 
 /// An island as the map shows it.
@@ -381,6 +387,7 @@ pub fn crossing(rows: &[IslandRow], yours: u32, talks: &[KindTalks], offered: Of
             lap: andaman.then_some(here.laps + 1),
             unlocks: island.game.map(str::to_owned),
             chest: None,
+            friend: None,
         },
         island: here.island,
         laps: here.laps,
@@ -644,6 +651,7 @@ mod tests {
                 lap: None,
                 unlocks: Some("chain".into()),
                 chest: None,
+                friend: None,
             }
         );
         assert_eq!((crossed.island, crossed.next, crossed.andaman, crossed.yours), (1, Some(2), false, 25));

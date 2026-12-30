@@ -1121,6 +1121,120 @@ pub fn grown_at_end(pet: &KeptPet, finished: &Position) -> (Option<PetGrew>, Opt
     (None, next)
 }
 
+/// What a talk's end says of how it grew `pet`, as [`grown_at_end`] does,
+/// but of the pet as that talk left it: its growing the `through`th, in the
+/// order kept, and none after it counted. Asked again after another talk
+/// grew it, the same.
+pub fn grown_by_talk(pet: &KeptPet, through: usize, finished: &Position) -> (Option<PetGrew>, Option<PetNext>) {
+    let then = KeptPet {
+        growth: pet.growth.iter().take(through).cloned().collect(),
+        ..pet.clone()
+    };
+    grown_at_end(&then, finished)
+}
+
+/// One thing a talk earned shells for, as its recap names it: the reason
+/// Mobile's talk end sends as `for`, the shells, and a milestone's days.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShellEarning {
+    #[serde(rename = "for")]
+    pub reason: String,
+    pub shells: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub days: Option<u32>,
+}
+
+/// What a talk earned in shells, and what the learner had once it had.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShellsEarned {
+    pub earned: Vec<ShellEarning>,
+    pub total: i64,
+}
+
+/// The streak milestone that earns `shells`, in days: each earns its own
+/// number of them, so what was kept says which it was.
+pub fn milestone_days(shells: u32) -> Option<u32> {
+    MILESTONE_SHELLS
+        .iter()
+        .find(|(_, paid)| *paid == shells)
+        .map(|(days, _)| *days)
+}
+
+/// What a talk's shells say on its recap, from the rows it kept
+/// (`reason`, what for, shells) in the order kept, and `kept`, the sum of
+/// every row up to its last. Its island's shells and the chest's bonus are
+/// kept by the crossing, not by the talk, and come out of the chest on the
+/// crossing's card; `chest`, what that chest holds, is left out of what the
+/// learner has until it is opened, as Mobile's recap does. `None` for a talk
+/// that earned nothing.
+pub fn talk_shells(kept_rows: &[(String, String, u32)], kept: i64, chest: i64) -> Option<ShellsEarned> {
+    let earned: Vec<ShellEarning> = kept_rows
+        .iter()
+        .map(|(reason, of, shells)| ShellEarning {
+            reason: reason.clone(),
+            shells: *shells,
+            // A milestone's days are read from what it paid; a streak goal's
+            // from what it is kept by, its run and days (`2026-12-18:7`).
+            days: if reason == MILESTONE_REASON {
+                milestone_days(*shells)
+            } else if reason == crate::streak_goals::GOAL_REASON {
+                of.rsplit_once(':').and_then(|(_, days)| days.parse().ok())
+            } else {
+                None
+            },
+        })
+        .collect();
+    (!earned.is_empty()).then(|| ShellsEarned { earned, total: shells_of(kept) - chest })
+}
+
+/// What a talk's end says of the shells it earned and how it grew the pet,
+/// for its recap: each absent when it says nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct TalkPet {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shells: Option<ShellsEarned>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pet_grew: Option<PetGrew>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pet_next: Option<PetNext>,
+}
+
+/// The friend waiting on an island a crossing brought the learner to, for
+/// the crossing's card: who it is, and where it comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FriendWaiting {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub from: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub island: Option<String>,
+}
+
+impl From<&Animal> for FriendWaiting {
+    fn from(animal: &Animal) -> Self {
+        FriendWaiting {
+            id: animal.id.to_owned(),
+            name: animal.name.to_owned(),
+            kind: animal.kind.to_owned(),
+            from: animal.from.to_owned(),
+            island: animal.island.map(str::to_owned),
+        }
+    }
+}
+
+/// The friend waiting on the island a crossing of the island at `index` on
+/// the route brought the learner to, for its card (`friend_on_arrival`).
+/// Never after a lap of Andaman, `lap`, which brings them to no new island,
+/// nor after the last island.
+pub fn friend_waiting(pet: Option<&KeptPet>, index: usize, lap: Option<u32>) -> Option<FriendWaiting> {
+    if lap.is_some() {
+        return None;
+    }
+    let next = ISLANDS.get(index + 1)?;
+    friend_on_arrival(pet, next.name).map(FriendWaiting::from)
+}
+
 /// The step a talk that moved the learner on to `now` finished: the one
 /// before it, or the last of the level below for Step 1. `None` at the
 /// bottom of the ladder, and for a level the curriculum does not have.
