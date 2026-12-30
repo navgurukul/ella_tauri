@@ -49,7 +49,9 @@
   </Resources>
 
   <Applications>
-    <Application Id="Ella" Executable="Ella.exe" EntryPoint="Windows.FullTrustApplication">
+    <!-- One folder down, so no DLL sits at the package's root, where Windows
+         looks first for llama-server's (scripts/pack-msix.ps1). -->
+    <Application Id="Ella" Executable="Ella\Ella.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="Ella"
         Description="Voice-first English practice with Ella"

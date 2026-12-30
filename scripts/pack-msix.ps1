@@ -5,13 +5,18 @@
 .DESCRIPTION
   Run after `npm run desktop:build:store`, with the engines staged
   (scripts/fetch-windows-engines.ps1). The package holds what the NSIS
-  installer puts in the install folder:
+  installer puts in the install folder, one folder down:
 
-    Ella.exe                    the Store build (src-tauri/target/release/ella-tauri.exe)
-    *.dll                       transcribe-cpp's libraries (src-tauri/transcribe-libs)
-    engines\                    llama-server, Piper and the Piper voice
+    Ella\Ella.exe               the Store build (src-tauri/target/release/ella-tauri.exe)
+    Ella\*.dll                  transcribe-cpp's libraries (src-tauri/transcribe-libs)
+    Ella\engines\               llama-server, Piper and the Piper voice
     Assets\                     the Store's logos (src-tauri/icons)
     AppxManifest.xml            src-tauri/windows/msix/AppxManifest.xml, filled in
+
+  Not at the package's root: Windows looks for a packaged program's DLLs in
+  the package's root before the program's own folder, and transcribe-cpp's
+  ggml DLLs there would be loaded into llama-server in place of its own
+  (same names, another build): it stops at once with 0xc0000139.
 
   The models are not packed: Ella downloads them on first launch, into app
   data, as any other install does.
@@ -66,14 +71,18 @@ if (-not (Test-Path (Join-Path $bin "llama\llama-server.exe")) -or -not (Test-Pa
 
 $layout = Join-Path $tauri "target\msix\layout"
 if (Test-Path $layout) { Remove-Item -Recurse -Force $layout }
+$app = Join-Path $layout "Ella"
 New-Item -ItemType Directory -Force (Join-Path $layout "Assets") | Out-Null
+New-Item -ItemType Directory -Force $app | Out-Null
 
-Copy-Item $Exe (Join-Path $layout "Ella.exe")
+Copy-Item $Exe (Join-Path $app "Ella.exe")
 Get-ChildItem (Join-Path $tauri "transcribe-libs") -File |
   Where-Object { $_.Name -ne ".gitkeep" } |
-  Copy-Item -Destination $layout
-Copy-Item $Engines (Join-Path $layout "engines") -Recurse
-Get-ChildItem (Join-Path $layout "engines") -Recurse -Filter ".gitkeep" | Remove-Item -Force
+  Copy-Item -Destination $app
+Copy-Item $Engines (Join-Path $app "engines") -Recurse
+Get-ChildItem (Join-Path $app "engines") -Recurse -Filter ".gitkeep" | Remove-Item -Force
+# Nothing a program could load may sit at the root (see above).
+if (Get-ChildItem $layout -File -Filter "*.dll") { throw "A DLL is at the package's root" }
 
 foreach ($logo in "StoreLogo", "Square150x150Logo", "Square44x44Logo", "Square71x71Logo") {
   Copy-Item (Join-Path $tauri "icons\$logo.png") (Join-Path $layout "Assets\$logo.png")

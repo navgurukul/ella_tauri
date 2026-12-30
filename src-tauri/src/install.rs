@@ -236,7 +236,7 @@ mod tests {
         assert_eq!(at(r"c:/users/asha/appdata/local/Ella/Ella.exe"), "per_user");
         assert_eq!(at(r"C:\Program Files\Ella\Ella.exe"), "per_machine");
         assert_eq!(
-            at(r"C:\Program Files\WindowsApps\NavGurukul.Ella_0.1.32.0_x64__8wekyb3d8bbwe\Ella.exe"),
+            at(r"C:\Program Files\WindowsApps\NavGurukul.Ella_0.1.32.0_x64__8wekyb3d8bbwe\Ella\Ella.exe"),
             "store",
             "the Store's copy, not the MSI's"
         );
