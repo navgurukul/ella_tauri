@@ -4,17 +4,28 @@ import { LoaderCircle } from "lucide-react";
 import { EllaMascot, VoiceMeter } from "./EllaMascot";
 import { AvatarRising } from "./LearnerAvatar";
 import { MicGlyph } from "./HomeScreen";
+import { OnboardingIntro } from "./OnboardingIntro";
 import { PinPad } from "./PinPad";
 import { PlacementTalk } from "./PlacementTalk";
 import { avatarFor } from "../lib/avatar";
 import { createVoiceCapture } from "../lib/speech";
-import type { LearnerProfile, ProfileEntry } from "../types";
+import type { IntroField, LearnerProfile, OnboardingAnswers, ProfileEntry, SpokenLine } from "../types";
 
 /** `welcome-back` is Log in's own step, off to the side of the six in order:
  * the learner picker, or with one learner saved, Ella greeting them. From
  * there, `unlock` asks a learner with a PIN for it. In order, `pin` is where
- * a new learner chooses theirs. */
-export type ObStep = "welcome" | "welcome-back" | "unlock" | "name" | "age" | "pin" | "miccheck" | "placement";
+ * a new learner chooses theirs. `intro`, Ella's introduction, is off to the
+ * side too: with the island map on, between the PIN and the mic check, once. */
+export type ObStep =
+  | "welcome"
+  | "welcome-back"
+  | "unlock"
+  | "name"
+  | "age"
+  | "pin"
+  | "intro"
+  | "miccheck"
+  | "placement";
 
 const ORDER: ObStep[] = ["welcome", "name", "age", "pin", "miccheck", "placement"];
 /** The dots track the five steps after the welcome screen. */
@@ -35,6 +46,9 @@ export function OnboardingFlow({
   onPlacementRead,
   onPlacementDone,
   onDone,
+  introAnswers,
+  onSpeakIntro,
+  onKeepIntroAnswer,
 }: {
   busy: boolean;
   error: string | null;
@@ -65,6 +79,11 @@ export function OnboardingFlow({
   /** Onboarding is over without its placement chat: a returning learner
    * logged in, or was picked. */
   onDone: () => void;
+  /** What the new learner has answered in Ella's introduction; its being
+   * there, with the island map on, is what shows the introduction. */
+  introAnswers?: OnboardingAnswers | null;
+  onSpeakIntro?: (page: number) => Promise<SpokenLine>;
+  onKeepIntroAnswer?: (field: IntroField, value: string | null) => Promise<unknown>;
 }) {
   const [step, setStep] = useState<ObStep>(
     initialStep === "welcome-back" && profiles.length === 0 ? "welcome" : initialStep,
@@ -84,6 +103,9 @@ export function OnboardingFlow({
   // A PIN chosen in this run is only changed from the profile, with the old
   // one; going back past its step skips it.
   const [pinChosen, setPinChosen] = useState(false);
+  // Ella's introduction is seen once: once through, both ways pass it by.
+  const [introDone, setIntroDone] = useState(false);
+  const introDue = Boolean(introAnswers && onKeepIntroAnswer) && !introDone;
 
   const index = Math.max(0, ORDER.indexOf(step));
   const next = () => setStep(ORDER[Math.min(index + 1, ORDER.length - 1)]);
@@ -127,7 +149,9 @@ export function OnboardingFlow({
   async function submitAge() {
     if (await onSaveLearner(name, age ? Number(age) : null, adding)) {
       setAdding(false);
-      next();
+      // A PIN chosen in this run is passed by, as going back passes it.
+      if (pinChosen) setStep(introDue ? "intro" : "miccheck");
+      else next();
     }
   }
 
@@ -235,8 +259,24 @@ export function OnboardingFlow({
           onChosen={async (pin) => {
             if (!(await onSetPin(pin))) return false;
             setPinChosen(true);
-            next();
+            if (introDue) setStep("intro");
+            else next();
             return true;
+          }}
+        />
+      )}
+      {step === "intro" && onKeepIntroAnswer && (
+        <OnboardingIntro
+          name={name}
+          answers={introAnswers}
+          onSpeak={onSpeakIntro}
+          onAnswer={onKeepIntroAnswer}
+          // Back from her hello is the age step: the PIN, once chosen, is
+          // changed only from the profile.
+          onBack={() => setStep("age")}
+          onDone={() => {
+            setIntroDone(true);
+            setStep("miccheck");
           }}
         />
       )}

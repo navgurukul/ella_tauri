@@ -264,6 +264,25 @@ pub async fn speak_lesson_step(
     off_main_thread(move || service.speak_lesson_step(&skill, index)).await
 }
 
+/// Ella's introduction in onboarding: what she says on `page`.
+#[tauri::command]
+pub async fn speak_intro(state: State<'_, AppState>, page: usize) -> Result<SpokenLine, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.speak_intro(page)).await
+}
+
+/// Keeps an answer to a question of Ella's introduction; `None` for one
+/// skipped.
+#[tauri::command]
+pub async fn keep_onboarding_answer(
+    state: State<'_, AppState>,
+    field: String,
+    value: Option<String>,
+) -> Result<crate::onboarding_intro::OnboardingAnswers, String> {
+    let service = state.0.clone();
+    off_main_thread(move || service.keep_onboarding_answer(&field, value.as_deref())).await
+}
+
 /// Word of the day: the talk on today's word, from Home's daily card.
 #[tauri::command]
 pub async fn start_word(state: State<'_, AppState>) -> Result<Session, String> {

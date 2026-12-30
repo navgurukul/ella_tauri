@@ -41,6 +41,7 @@ use crate::{
     islands,
     lesson::{self, LessonCadence, LessonPlan},
     lesson_steps::{self, KeptStep},
+    onboarding_intro::{self, OnboardingAnswers},
     placement_recheck,
     pets,
     quests,
@@ -540,8 +541,13 @@ impl AppService {
         let mut shells = None;
         let mut pet = None;
         let mut streak_goal = None;
+        let mut onboarding_answers = None;
         if let Some(learner) = &learner {
             if self.island_map {
+                onboarding_answers = self.database.onboarding_answers().map(Some).unwrap_or_else(|error| {
+                    eprintln!("[intro] could not read the learner's answers: {error}");
+                    None
+                });
                 path = self.island_path(learner).unwrap_or_else(|error| {
                     eprintln!("[islands] could not work out the island path: {error}");
                     None
@@ -626,6 +632,7 @@ impl AppService {
             shells,
             pet,
             streak_goal,
+            onboarding_answers,
             engine_status: self.engine.status(),
         })
     }
@@ -1491,6 +1498,39 @@ impl AppService {
             }
         }
         Ok(KeptStep { done: true })
+    }
+
+    /// Ella's introduction in onboarding (`onboarding_intro`), with the island
+    /// map on: what she says on `page`, her hello with the learner's own name.
+    pub fn speak_intro(&self, page: usize) -> EllaResult<SpokenLine> {
+        if !self.island_map {
+            return Err(EllaError::NotFound("Ella's introduction comes with the island map.".into()));
+        }
+        let learner = self
+            .database
+            .signed_in_learner()?
+            .ok_or_else(|| EllaError::Conflict("Tell Ella your name first.".into()))?;
+        let synthesized = self.engine.speak(&onboarding_intro::line(page, &learner.name)?, None)?;
+        Ok(SpokenLine {
+            streamed_segments: synthesized.segments,
+            audio: synthesized.audio,
+            speech_words: synthesized.words,
+            speech_phonemes: synthesized.phonemes,
+        })
+    }
+
+    /// Keeps the learner's answer to a question of Ella's introduction, or
+    /// with `None`, a question skipped, drops one given before; answers with
+    /// all they have answered. With the island map on, while signed in.
+    pub fn keep_onboarding_answer(&self, field: &str, value: Option<&str>) -> EllaResult<OnboardingAnswers> {
+        if !self.island_map {
+            return Err(EllaError::NotFound("Ella's introduction comes with the island map.".into()));
+        }
+        let (column, value) = onboarding_intro::answer(field.trim(), value.map(str::trim))?;
+        if !self.database.keep_onboarding_answer(column, value.as_deref())? {
+            return Err(EllaError::Conflict("Tell Ella your name first.".into()));
+        }
+        self.database.onboarding_answers()
     }
 
     /// Quick practice: question `index` of the written step for `skill`,
@@ -6287,6 +6327,7 @@ mod tests {
             "learner",
             "lesson",
             "news",
+            "onboarding_answers",
             "path",
             "pet",
             "placement_recheck_due",
@@ -6314,6 +6355,7 @@ mod tests {
         assert_eq!(fresh["quests"], serde_json::Value::Null, "signed out: no quests");
         assert_eq!(fresh["shells"], serde_json::Value::Null, "signed out: no shells");
         assert_eq!(fresh["streak_goal"], serde_json::Value::Null, "signed out: no streak goal");
+        assert_eq!(fresh["onboarding_answers"], serde_json::Value::Null, "signed out: no introduction");
         assert_eq!(fresh["talks_to_lesson"], serde_json::Value::Null, "signed out: nothing to count down");
         assert_eq!(fresh["saved_learner"], serde_json::Value::Null);
         assert_eq!(fresh["placement_recheck_due"], false, "signed out: no level check owed");
@@ -8769,6 +8811,47 @@ mod curriculum_flow_tests {
         assert!(service.bootstrap().unwrap().shells.is_none());
         assert_eq!(service.pet_page().unwrap_err().to_string(), "There are no friends here yet.");
         assert!(service.choose_pet("leopard", false).is_err());
+    }
+
+    #[test]
+    fn ella_s_introduction_keeps_each_answer_and_a_skip_drops_it() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard)).with_island_map(true);
+        assert_eq!(service.bootstrap().unwrap().onboarding_answers, Some(OnboardingAnswers::default()));
+        service.keep_onboarding_answer("mother_tongue", Some("tamil")).unwrap();
+        service.keep_onboarding_answer("practice_time", Some("evening")).unwrap();
+        let kept = service.keep_onboarding_answer("daily_minutes", Some("10")).unwrap();
+        assert_eq!(
+            kept,
+            OnboardingAnswers {
+                mother_tongue: Some("tamil".into()),
+                practice_time: Some("evening".into()),
+                daily_minutes: Some(10),
+            }
+        );
+        // Back to a question, then Skip: the answer given before goes.
+        let skipped = service.keep_onboarding_answer("practice_time", None).unwrap();
+        assert_eq!(skipped.practice_time, None);
+        assert_eq!(service.bootstrap().unwrap().onboarding_answers, Some(skipped));
+        assert!(matches!(
+            service.keep_onboarding_answer("daily_minutes", Some("60")),
+            Err(EllaError::Validation(_))
+        ));
+        assert!(service.speak_intro(0).is_ok());
+        assert!(service.speak_intro(onboarding_intro::PAGES).is_err());
+
+        // Signed out, nothing is kept.
+        service.log_out().unwrap();
+        assert!(service.keep_onboarding_answer("mother_tongue", Some("hindi")).is_err());
+    }
+
+    #[test]
+    fn with_the_map_off_there_is_no_introduction() {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let service = judged(Judge::new(&heard));
+        assert_eq!(service.bootstrap().unwrap().onboarding_answers, None);
+        assert!(service.keep_onboarding_answer("mother_tongue", Some("tamil")).is_err());
+        assert!(service.speak_intro(0).is_err());
     }
 
     #[test]

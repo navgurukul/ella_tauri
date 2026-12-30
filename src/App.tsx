@@ -1158,6 +1158,9 @@ export default function App() {
           onPlacementRead={() => void refreshSnapshot()}
           onPlacementDone={handlePlacementDone}
           onDone={handleSignedIn}
+          introAnswers={snapshot.onboarding_answers ?? null}
+          onSpeakIntro={bridge.speakIntro?.bind(bridge)}
+          onKeepIntroAnswer={bridge.keepOnboardingAnswer?.bind(bridge)}
         />
         {updateToast}
         {busy && <BusyVeil />}
