@@ -25,9 +25,10 @@
 //!   each is earned once; buying never touches XP.
 //!
 //! What differs from Mobile:
-//! - Desktop has neither Mobile's streak goals nor the chest at the end of a
-//!   placement, so neither earns shells here yet; a streak milestone earns
-//!   its shells, though the recap has no celebration of its own for it.
+//! - Desktop has no chest at the end of a placement, so it earns no shells
+//!   here yet; a streak milestone earns its shells, though the recap has no
+//!   celebration of its own for it. A streak goal reached earns its own, as
+//!   the talk is completed (`crate::streak_goals`).
 //! - The day is the laptop's own, as the streak's is.
 //!
 //! Every number and every line here is Mobile's, changed there first.

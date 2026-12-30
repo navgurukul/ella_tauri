@@ -405,6 +405,9 @@ export interface AppSnapshot {
   /** Their pet as Home shows it (`pets.rs`), with the island map on; null
    * before they choose one. */
   pet?: HomePet | null;
+  /** Where the learner stands with their streak goal, with the island map
+   * on (`streak_goals::GoalStanding`). */
+  streak_goal?: StreakGoalStanding | null;
   /** What the learner answered in Ella's introduction (`onboarding_intro.rs`),
    * with the island map on: its being there is what tells onboarding to show
    * the introduction. Null or left out otherwise. */
@@ -533,6 +536,22 @@ export type PetStage = "baby" | "young" | "grown";
 
 /** How a friend stands with the learner (`pets::FriendState`). */
 export type FriendState = "with" | "met" | "open" | "locked";
+
+/** A streak goal in force (`streak_goals::Goal`): the days in a row it aims
+ * at, and whether the run has reached them. */
+export interface StreakGoal {
+  days: number;
+  reached: boolean;
+}
+
+/** Where the learner stands with the goal of the run they are on
+ * (`streak_goals::GoalStanding`): the goal that runs or was reached, the
+ * goals they can choose, nearest first, and whether to ask them now. */
+export interface StreakGoalStanding {
+  goal?: StreakGoal;
+  choices?: number[];
+  ask?: boolean;
+}
 
 /** The learner's pet as Home shows it (`pets::HomePet`). */
 export interface HomePet {
@@ -1139,6 +1158,9 @@ export interface EllaBridge {
   /** Puts `item`, a thing of the learner's, on their pet; or, with no item,
    * takes off what is in `slot`. Answers with the page. */
   wearOnPet?(item: string | null, slot?: string | null): Promise<PetPage>;
+  /** Sets the learner's streak goal to `days`, 0 being "Not now"; answers
+   * with where they stand after. */
+  setStreakGoal?(days: number): Promise<StreakGoalStanding>;
   /** Start a talk partner's goal: a chore from the Rust catalog, played by its
    * character and scored by the backend. The session reads like any other. */
   startChore(choreId: string): Promise<Session>;
