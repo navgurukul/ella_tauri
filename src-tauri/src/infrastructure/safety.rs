@@ -250,13 +250,14 @@ pub fn concern_line(said: &[&str], age: Option<u8>) -> String {
 // ------------------------------------------------------------- distress
 
 /*
- * Ella Mobile's distress lists (`safety.ts`), for a talk with no model to
- * hear a concern, as Word chain is. Only what cannot be anything else gets a
- * fixed line: "I want to kill myself", not "I hurt myself playing cricket";
- * "he molested me", not "my friend hit me with a pillow". In English, in
- * romanised Hindi and in Devanagari. The lines are Mobile's in English
- * alone, as `CONCERN_LINE` is: the laptop's voice would read the Hindi in an
- * English accent.
+ * Ella Mobile's distress lists (`safety.ts`), read before [`flagged`] and
+ * before any model, in every kind of talk: rustrict takes "I want to kill
+ * myself" for swearing. Only what cannot be
+ * anything else gets a fixed line: "I want to kill myself", not "I hurt
+ * myself playing cricket"; "he molested me", not "my friend hit me with a
+ * pillow". In English, in romanised Hindi and in Devanagari. The lines are
+ * Mobile's in English alone, as `CONCERN_LINE` is: the laptop's voice would
+ * read the Hindi in an English accent.
  */
 
 /// What the learner said that needs help, not a game: they want to hurt
