@@ -26,16 +26,27 @@ use crate::{
     topics,
 };
 
-/// A lesson's ending begins with the learner's sixth answer: Ella's seventh
-/// line asks what they have learned, as Ella Prompt v8 has it...
-pub const LESSON_ENDING_AT: u32 = 6;
-/// ...and her goodbye comes by the eighth, after their answer and one hint.
-/// The lesson closes on it.
-pub const LESSON_GOODBYE_BY: u32 = 8;
+/// A lesson's goodbye comes by the learner's thirtieth answer, whatever
+/// happens. Until then its prompt decides when it ends: by its own order, or
+/// when the learner wants to wrap up. It was the eighth, which cut most
+/// lessons off mid-teaching (842 of 1,543 of Ella Mobile's lessons in the 14
+/// days to 20 Dec 2026 got that far), and Prachi asked for about thirty, as
+/// Ella Mobile has it (#787).
+pub const LESSON_GOODBYE_BY: u32 = 30;
+/// A lesson that goes that far begins its ending two answers before: Ella's
+/// next line asks what they have learned, as Ella Prompt v8 has it, then
+/// comes one hint if they need it, then the goodbye.
+pub const LESSON_ENDING_AT: u32 = LESSON_GOODBYE_BY - 2;
 /// The offer to wrap up comes with the third good use, if there is room to go on.
 pub const LESSON_OFFER_AT: usize = 3;
-/// The opening says the rule; v8 says it again every four or five replies.
+/// The opening says the rule; v8 says it again every four or five replies,
+/// so the note asks for it at every fourth answer.
 pub const LESSON_RULE_AGAIN_AT: u32 = 4;
+/// The laptop's lesson keeps its own short script (`laptop_step`): its
+/// ending begins with the learner's sixth answer...
+pub const LAPTOP_LESSON_ENDING_AT: u32 = 6;
+/// ...and its goodbye comes by the eighth.
+pub const LAPTOP_LESSON_GOODBYE_BY: u32 = 8;
 /// An answer this many words long, or shorter, is very short.
 const SHORT_ANSWER_WORDS: usize = 2;
 
@@ -407,7 +418,7 @@ pub fn pacing(answers: u32, uses: usize, short: bool) -> Pacing {
                  then do the pattern check instead of a question about the topic.",
             );
         }
-        if answers == LESSON_RULE_AGAIN_AT {
+        if answers % LESSON_RULE_AGAIN_AT == 0 {
             notes.push("Unless you are doing the pattern check or the offer, also say the rule again.");
         }
         if short {
@@ -420,6 +431,10 @@ pub fn pacing(answers: u32, uses: usize, short: bool) -> Pacing {
         if notes.is_empty() {
             notes.push("Keep teaching: react to their answer, then ask your next question.");
         }
+        // A lesson's prompt may end it before the app's ending, by its own
+        // order or because the learner wants to wrap up: once that ending has
+        // begun, its steps come before anything asked above.
+        notes.push("If the ending has begun, take its next step instead.");
     }
     Pacing {
         note: format!(
@@ -432,12 +447,11 @@ pub fn pacing(answers: u32, uses: usize, short: bool) -> Pacing {
 }
 
 /// Whether the reply to the learner's `turn`-th answer ends Ella's lesson:
-/// by the eighth answer, its goodbye whatever was said; before that, a
-/// goodbye she marked once the ending has begun. One she marks earlier, as
-/// when the learner says they have to go, leaves the lesson open for End
-/// talk rather than risk closing one she never meant to.
+/// by the thirtieth answer, its goodbye whatever was said; before that, any
+/// goodbye she marks. Her prompt decides when the lesson ends, and on Ella
+/// Mobile her goodbye puts Finish in the mic's place whenever it comes.
 pub fn lesson_over(turn: u32, goodbye: bool) -> bool {
-    turn >= LESSON_GOODBYE_BY || (goodbye && turn > LESSON_ENDING_AT)
+    turn >= LESSON_GOODBYE_BY || goodbye
 }
 
 /// What this turn of a lesson must do: `pacing`, from the learner's answers
@@ -586,12 +600,13 @@ pub enum LaptopStep {
 }
 
 /// The step for the reply to the learner's `answers`-th answer. The ending
-/// begins with the sixth, as the cloud's lesson's does, and what they say
-/// they learned is answered with the goodbye.
+/// begins with the sixth, as the cloud's lesson's did before it went on to
+/// thirty answers, and what they say they learned is answered with the
+/// goodbye.
 pub fn laptop_step(answers: u32) -> LaptopStep {
-    if answers > LESSON_ENDING_AT {
+    if answers > LAPTOP_LESSON_ENDING_AT {
         LaptopStep::Goodbye
-    } else if answers == LESSON_ENDING_AT {
+    } else if answers == LAPTOP_LESSON_ENDING_AT {
         LaptopStep::Ending
     } else {
         LaptopStep::Practise
@@ -1007,21 +1022,52 @@ mod tests {
         assert_eq!(
             first.note,
             "Lesson note: 1 answer so far. Keep teaching: react to their answer, then ask your next \
-             question. Begin with your mark."
+             question. If the ending has begun, take its next step instead. Begin with your mark."
         );
         assert!(!first.goodbye);
         assert!(pacing(2, 1, false).note.contains("then do the pattern check"));
         assert!(pacing(3, 2, false).note.contains("then make the offer"));
+        assert!(pacing(5, 2, false).note.contains("then make the offer"));
         // Too near the ending for an offer.
-        assert!(!pacing(5, 2, false).note.contains("make the offer"));
-        assert!(pacing(4, 0, false).note.contains("also say the rule again"));
+        assert!(!pacing(27, 2, false).note.contains("make the offer"));
         assert!(pacing(3, 0, true).note.contains("make your question a booster"));
-        assert!(pacing(6, 0, false).note.contains("must begin the ending with its first step"));
-        assert!(pacing(7, 0, false).note.contains("Take the next step of the ending."));
-        let last = pacing(8, 3, false);
+        assert!(pacing(28, 0, false).note.contains("must begin the ending with its first step"));
+        assert!(pacing(29, 0, false).note.contains("Take the next step of the ending."));
+        let last = pacing(30, 3, false);
         assert!(last.note.contains("must end the lesson with the goodbye"));
         assert!(last.goodbye);
-        assert!(pacing(9, 3, false).goodbye);
+        assert!(pacing(31, 3, false).goodbye);
+    }
+
+    #[test]
+    fn a_lesson_goes_on_to_its_thirtieth_answer_as_ella_mobiles_does() {
+        assert_eq!((LESSON_ENDING_AT, LESSON_GOODBYE_BY), (28, 30));
+        // Its own ending, before the app's, is its prompt's to begin.
+        for answers in 1..LESSON_ENDING_AT {
+            let pace = pacing(answers, 0, false);
+            assert!(!pace.goodbye, "answer {answers}");
+            assert!(pace.note.contains("If the ending has begun, take its next step instead."), "answer {answers}");
+        }
+        for answers in LESSON_ENDING_AT..=LESSON_GOODBYE_BY {
+            assert!(!pacing(answers, 0, false).note.contains("If the ending has begun"), "answer {answers}");
+        }
+        // The rule again at every fourth answer, not only the fourth.
+        for answers in 1..LESSON_ENDING_AT {
+            assert_eq!(
+                pacing(answers, 0, false).note.contains("also say the rule again"),
+                answers % 4 == 0,
+                "answer {answers}"
+            );
+        }
+    }
+
+    #[test]
+    fn her_goodbye_ends_the_lesson_whenever_it_comes_and_the_thirtieth_answer_whatever() {
+        for turn in 1..LESSON_GOODBYE_BY {
+            assert!(lesson_over(turn, true), "turn {turn}");
+            assert!(!lesson_over(turn, false), "turn {turn}");
+        }
+        assert!(lesson_over(LESSON_GOODBYE_BY, false));
     }
 
     #[test]
@@ -1142,10 +1188,12 @@ mod tests {
     #[test]
     fn the_laptop_lesson_ends_on_what_they_learned_then_goodbye() {
         assert_eq!(laptop_step(1), LaptopStep::Practise);
-        assert_eq!(laptop_step(LESSON_ENDING_AT - 1), LaptopStep::Practise);
-        assert_eq!(laptop_step(LESSON_ENDING_AT), LaptopStep::Ending);
-        assert_eq!(laptop_step(LESSON_ENDING_AT + 1), LaptopStep::Goodbye);
-        assert_eq!(laptop_step(LESSON_GOODBYE_BY), LaptopStep::Goodbye);
+        // Its own short script: the cloud's thirty answers are not the laptop's.
+        assert_eq!((LAPTOP_LESSON_ENDING_AT, LAPTOP_LESSON_GOODBYE_BY), (6, 8));
+        assert_eq!(laptop_step(LAPTOP_LESSON_ENDING_AT - 1), LaptopStep::Practise);
+        assert_eq!(laptop_step(LAPTOP_LESSON_ENDING_AT), LaptopStep::Ending);
+        assert_eq!(laptop_step(LAPTOP_LESSON_ENDING_AT + 1), LaptopStep::Goodbye);
+        assert_eq!(laptop_step(LAPTOP_LESSON_GOODBYE_BY), LaptopStep::Goodbye);
         let lesson = ask(Strand::Grammar, None);
         assert_eq!(laptop_closing(&lesson, LaptopStep::Practise), None);
         assert_eq!(laptop_closing(&lesson, LaptopStep::Ending).as_deref(), Some(LESSON_ENDING_LINE));
@@ -1205,7 +1253,7 @@ mod tests {
         assert_eq!(laptop_read(&present_perfect, 2, "I live in Pune since five years."), Some(false));
         assert_eq!(laptop_read(&present_perfect, 2, "I have never seen snow in my life."), Some(true));
         assert_eq!(
-            laptop_read(&present_perfect, LESSON_ENDING_AT + 1, "I have learned to say have and the third form."),
+            laptop_read(&present_perfect, LAPTOP_LESSON_ENDING_AT + 1, "I have learned to say have and the third form."),
             Some(false),
             "saying what they learned is not a use"
         );
@@ -1231,8 +1279,8 @@ mod tests {
             "Lesson note: begin with [NOT USED]. Then one warm sentence, and one new question.",
             "where the app read the mark, it is only named"
         );
-        assert!(laptop_note(&present_perfect, LESSON_ENDING_AT, None, None).ends_with("Ask no question."));
-        assert!(laptop_note(&present_perfect, LESSON_ENDING_AT + 1, Some(false), None).contains("what they learned"));
+        assert!(laptop_note(&present_perfect, LAPTOP_LESSON_ENDING_AT, None, None).ends_with("Ask no question."));
+        assert!(laptop_note(&present_perfect, LAPTOP_LESSON_ENDING_AT + 1, Some(false), None).contains("what they learned"));
     }
 
     #[test]

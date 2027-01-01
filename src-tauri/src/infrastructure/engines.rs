@@ -2628,8 +2628,8 @@ impl TutorEngine for DemoEngine {
     fn reply(&self, request: &TutorRequest) -> EllaResult<GeneratedReply> {
         let started = Instant::now();
         if request.lesson.is_some() {
-            // The lesson's shape without a model: its ending asked for on the
-            // sixth answer, and its goodbye by the eighth.
+            // The cloud lesson's shape without a model: its ending asked for
+            // two answers before its goodbye, which comes by the thirtieth.
             let turn = request.turn;
             let text = if turn >= lesson_prompt::LESSON_GOODBYE_BY {
                 "You did really well today. Goodbye for now, and I hope we talk again soon!"
@@ -10440,12 +10440,12 @@ mod errand_tests {
                 },
                 Scenario {
                     name: "lesson_03_ending",
-                    request: lesson_answer(lesson_prompt::LESSON_ENDING_AT, "Then we walked home and slept."),
+                    request: lesson_answer(lesson_prompt::LAPTOP_LESSON_ENDING_AT, "Then we walked home and slept."),
                     replies: &["[USED] You walked home and slept. That was a lovely day!"],
                 },
                 Scenario {
                     name: "lesson_04_goodbye",
-                    request: lesson_answer(lesson_prompt::LESSON_GOODBYE_BY, "We went home after that."),
+                    request: lesson_answer(lesson_prompt::LAPTOP_LESSON_GOODBYE_BY, "We went home after that."),
                     replies: &["[USED] You went home. Well done today, Souvik! [BYE]"],
                 },
             ]

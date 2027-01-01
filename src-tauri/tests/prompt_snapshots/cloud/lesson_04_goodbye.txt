@@ -1,4 +1,4 @@
-=== request 1 (18 messages, 8893 characters of content)
+=== request 1 (18 messages, 8728 characters of content)
 max_tokens: 140
 stream: true
 temperature: 0.65
@@ -83,6 +83,6 @@ I eat chaat with my brother.
 --- assistant
 [NOT USED] Chaat sounds great. What happened next, part 7?
 --- system
-Lesson note: 8 answers so far. This reply must end the lesson with the goodbye of the ending's last step, and ask no question. If they have not said what they learned, sum it up for them. If you have already said goodbye and they said something new, reply briefly and kindly, then say goodbye again. Do not start a new lesson. Begin with your mark.
+Lesson note: 8 answers so far. Unless you are doing the pattern check or the offer, also say the rule again. If the ending has begun, take its next step instead. Begin with your mark.
 --- user
 We went home after that.

@@ -1,4 +1,4 @@
-=== request 1 (6 messages, 7894 characters of content)
+=== request 1 (6 messages, 7947 characters of content)
 max_tokens: 140
 stream: true
 temperature: 0.65
@@ -59,6 +59,6 @@ I eat chaat.
 --- assistant
 [NOT USED] Chaat sounds great. Was that today, or yesterday?
 --- system
-Lesson note: 2 answers so far. Keep teaching: react to their answer, then ask your next question. Begin with your mark.
+Lesson note: 2 answers so far. Keep teaching: react to their answer, then ask your next question. If the ending has begun, take its next step instead. Begin with your mark.
 --- user
 Chaat.

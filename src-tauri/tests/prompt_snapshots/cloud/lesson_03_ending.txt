@@ -1,4 +1,4 @@
-=== request 1 (14 messages, 8589 characters of content)
+=== request 1 (14 messages, 8551 characters of content)
 max_tokens: 140
 stream: true
 temperature: 0.65
@@ -75,6 +75,6 @@ I eat chaat with my brother.
 --- assistant
 [NOT USED] Chaat sounds great. What happened next, part 5?
 --- system
-Lesson note: 6 answers so far. This reply must begin the ending with its first step: ask what they have learned, and nothing else. If you have already asked it, take the next step instead. Begin with your mark.
+Lesson note: 6 answers so far. Keep teaching: react to their answer, then ask your next question. If the ending has begun, take its next step instead. Begin with your mark.
 --- user
 Then we walked home and slept.
