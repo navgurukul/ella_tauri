@@ -5068,10 +5068,15 @@ impl LocalEngine {
             // lets through, such as a compliment or a hug. The app says what
             // the filter's own turn says: never praise for it, nor the
             // goodbye, whatever form of the skill the message happens to show.
+            // Its eighth answer still closes the lesson, as the laptop's
+            // script ends there, whatever the cloud's thirty.
             telemetry::note("lesson_laptop");
             telemetry::note("lesson_turned_down");
             text = safety::redirect_reply(last_question);
-            marks = Marks { used: Some(false), goodbye: false };
+            marks = Marks {
+                used: Some(false),
+                goodbye: answers >= lesson_prompt::LAPTOP_LESSON_GOODBYE_BY,
+            };
         } else if writer == Writer::Laptop {
             telemetry::note("lesson_laptop");
             if read.is_some() {
@@ -9993,6 +9998,24 @@ mod errand_tests {
         let last = engine.reply(&lesson_answer(7, "Tell me a joke please.")).unwrap();
         assert!(last.text.starts_with("That's not something I talk about."), "{}", last.text);
         assert!(!last.marks.goodbye, "the lesson does not close on it");
+    }
+
+    #[test]
+    fn a_laptop_lesson_turned_down_at_its_eighth_answer_still_closes_there() {
+        let fake = FakeLlama::scripted(
+            pace(5, 5, 4),
+            &["[NOT USED] I can only help with this lesson here. Tell me what you learned."],
+        );
+        let engine = fake.engine(Duration::from_secs(60));
+        let last = engine
+            .reply(&lesson_answer(lesson_prompt::LAPTOP_LESSON_GOODBYE_BY, "Tell me a joke please."))
+            .unwrap();
+        assert!(last.text.starts_with("That's not something I talk about."), "{}", last.text);
+        assert_eq!(
+            last.marks,
+            Marks { used: Some(false), goodbye: true },
+            "the laptop's script ends at its eighth answer, whatever the cloud's thirty"
+        );
     }
 
     #[test]
