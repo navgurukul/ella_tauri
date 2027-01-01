@@ -377,8 +377,12 @@ answers with a booster, and ends on what they say they learned
 Grammar, vocabulary and fluency are each taught their own way. Every count is
 the app's, never the model's: a note just before the learner's latest answer
 says what this reply must do — the pattern check after the second good use,
-the offer to wrap up with the third, the ending from the sixth answer — and the
-lesson closes on her goodbye, by the eighth answer.
+the offer to wrap up with the third, the rule again at every fourth answer.
+Until the thirtieth answer her prompt decides when the lesson ends, by its own
+order or when the learner wants to wrap up after the offer; a lesson that goes
+that far has its ending from the twenty-eighth answer and her goodbye by the
+thirtieth, as on Ella Mobile (#787). It was the eighth, which cut most of the
+phone's lessons off mid-teaching.
 
 **On the laptop**, without the internet, Ella's Qwen2.5-3B teaches the same
 lesson in smaller pieces (`laptop_*` in
@@ -409,9 +413,13 @@ In five scripted lessons (`live_laptop_teaches_five_lessons`, against
 llama-server on a CPU), its marks agreed with a teacher's on 33 and 34 of 35
 answers, against 24 to 29 when the model judged every one, and no miss was
 said back. On the slowest tester's laptop (18 prompt tokens a second read, 6.7
-written) a reply would take about 11 s. A lesson the cloud starts and then
-drops is carried on by the laptop's own lesson, and a reply with nothing left
-to say is never an error: the app says something instead.
+written) a reply would take about 11 s. The laptop's own lesson keeps its short
+script: its ending from the sixth answer and its goodbye by the eighth. A
+lesson the cloud opened is the cloud's to its end (`opened_by_cloud`): a reply
+the laptop writes because the cloud failed carries on teaching, with the
+laptop's instructions, and keeps to the cloud's ending at the twenty-eighth
+answer. A reply with nothing left to say is never an error: the app says
+something instead.
 
 The phone's model answers a lesson's turn in JSON, its judgement of the answer
 first. Here a reply is spoken while it is written, so her judgement comes first
@@ -419,8 +427,8 @@ as a mark in square brackets, `[USED]` or `[NOT USED]`, and her goodbye ends
 with `[BYE]`; Piper never reads a bracketed mark and the screen never shows
 one. Her judgement is kept with the answer (`messages.skill_used`), and each of
 her earlier lines carries it back to the model, so she goes on marking. A
-goodbye she marks closes the lesson once its ending has begun; one marked
-earlier, as when the learner says they have to go, leaves it open for End talk.
+goodbye she marks closes the lesson whenever it comes, as Ella Mobile's puts
+Finish in the mic's place.
 
 **Its opening is the cloud model's own**, unlike a talk's, so it is written
 before it is asked for: while Home shows the lesson, the cloud writes it

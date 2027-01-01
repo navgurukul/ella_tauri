@@ -129,7 +129,9 @@ Deno.test("lessonReply: her mark read, the line cleaned, the goodbye closing it"
     over: false,
   });
   assertEquals(lessonReply(8, "[USED] Well done today! [BYE]").over, true);
-  assertEquals(lessonReply(3, "[NOT USED] Bye for now! [BYE]").over, false, "too early to close");
+  assertEquals(lessonReply(3, "[NOT USED] Bye for now! [BYE]").over, true, "her goodbye closes it whenever it comes");
+  assertEquals(lessonReply(3, "[NOT USED] What did you do next?").over, false, "before the thirtieth answer only her goodbye does");
+  assertEquals(lessonReply(30, "[USED] Well done today!").over, true, "the thirtieth answer closes it whatever she says");
 });
 
 const SAID = [

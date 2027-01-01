@@ -3416,8 +3416,9 @@ impl AppService {
         // The placement chat closes on its goodbye, and its level is read
         // afterwards, by `assess_session`, while Ella is still saying it.
         //
-        // Ella's lesson closes on her goodbye: by the eighth answer, or once
-        // its ending has begun and she says goodbye of her own accord.
+        // Ella's lesson closes on her goodbye: by the thirtieth answer, or
+        // whenever she says goodbye of her own accord, as Ella Mobile's puts
+        // Finish in the mic's place.
         //
         // None of them closes on Ella's help, though the learner's answer was
         // the talk's last: her line stays in front of them, and the one for a
@@ -9373,7 +9374,7 @@ mod curriculum_flow_tests {
             assert_eq!(
                 result.session_summary.is_some(),
                 turn == lesson_prompt::LESSON_GOODBYE_BY,
-                "it closes on its goodbye at the eighth answer, not the free talk's sixth"
+                "it closes on its goodbye at the thirtieth answer, not the free talk's sixth"
             );
         }
 
@@ -9383,7 +9384,7 @@ mod curriculum_flow_tests {
     }
 
     #[test]
-    fn a_goodbye_she_marks_once_the_ending_has_begun_closes_the_lesson() {
+    fn a_goodbye_she_marks_closes_the_lesson_whenever_it_comes() {
         let heard = Arc::new(Mutex::new(Heard::default()));
         let service = judged(Judge {
             goodbye_from: 3,
@@ -9393,12 +9394,12 @@ mod curriculum_flow_tests {
         counted_talk(&service, "street-food");
         counted_talk(&service, "a2-cricket");
         let session = service.start_lesson().unwrap();
-        for turn in 1..=lesson_prompt::LESSON_ENDING_AT + 1 {
+        for turn in 1..=3 {
             let result = service.send_text_turn(&session.id, "I learned to say what I did").unwrap();
             assert_eq!(
                 result.session_summary.is_some(),
-                turn > lesson_prompt::LESSON_ENDING_AT,
-                "turn {turn}: an early goodbye leaves the lesson open"
+                turn == 3,
+                "turn {turn}: her prompt decides when the lesson ends, long before the thirtieth answer"
             );
         }
     }
