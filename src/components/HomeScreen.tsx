@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { EllaMascot } from "./EllaMascot";
+import { OtherCopyNotice } from "./OtherCopyNotice";
 import { LevelCard } from "./LevelCard";
 import { FlameGlyph } from "./Sidebar";
 import { DailyNewsCard } from "./NewsTalk";
@@ -142,6 +143,8 @@ export function HomeScreen({
           </button>
         )}
       </header>
+
+      <OtherCopyNotice />
 
       <div className="home-body">
         <div className="home-main">

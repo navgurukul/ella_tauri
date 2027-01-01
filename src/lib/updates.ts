@@ -16,6 +16,10 @@
  * signature that does not verify: the current version keeps working and the
  * toast simply never appears, because there is nothing the learner can act on.
  *
+ * The Microsoft Store build never looks: the Store installs and updates it,
+ * and it has no updater of its own (`store_build`). What's new still shows
+ * after a Store update, since it reads the running version, not the updater.
+ *
  * Each step is kept in latency.jsonl as an `ella_update` event, because a
  * learner who never sees the toast cannot say what went wrong: on 2026-10-12 a
  * tester ran 0.1.16 for ten launches with 0.1.19 out, and nothing showed why.
@@ -88,6 +92,16 @@ function atMost(task: Promise<void>, ms: number): Promise<void> {
   return Promise.race([task, new Promise<void>((resolve) => setTimeout(resolve, ms))]);
 }
 
+/** Whether this is the Microsoft Store build (`store_build`). A window that
+ * cannot ask goes on as any other build: its check then fails soft. */
+async function storeBuild(): Promise<boolean> {
+  try {
+    return (await invoke<boolean>("store_build")) === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Windows installs by running the installer and exiting, so it waits for close. */
 export const installExitsTheApp = () => navigator.userAgent.includes("Windows");
 
@@ -101,6 +115,8 @@ export async function downloadUpdateInBackground(
 ): Promise<ApplyUpdate | null> {
   // The browser preview has no updater to ask, and asking throws.
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return null;
+  // The Store updates its build; nothing is checked, and no step is kept.
+  if (await storeBuild()) return null;
 
   let update: Update | null;
   const checking = Date.now();

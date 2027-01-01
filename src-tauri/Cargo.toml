@@ -15,6 +15,11 @@ default-members = [".", "crates/ella-prompts", "crates/ella-prompts-wasm"]
 name = "ella_tauri_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# The Microsoft Store build (`npm run desktop:build:store`): the Store updates
+# it, so it has no self-update of its own (`install::STORE_BUILD`).
+store = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

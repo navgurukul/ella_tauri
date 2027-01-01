@@ -139,6 +139,16 @@ describe("the updater's steps in latency.jsonl", () => {
     );
   });
 
+  it("never looks for an update in the Microsoft Store build, which the Store updates", async () => {
+    tauri.invoke.mockImplementation(async (command: string) => (command === "store_build" ? true : undefined) as never);
+    const report = vi.fn();
+    expect(await downloadUpdateInBackground(report)).toBeNull();
+    expect(tauri.check).not.toHaveBeenCalled();
+    expect(report).not.toHaveBeenCalled();
+    expect(steps()).toEqual([]);
+    tauri.invoke.mockImplementation(async () => undefined);
+  });
+
   it("goes on with the update when the step cannot be written", async () => {
     onWindows(true);
     tauri.invoke.mockRejectedValue(new Error("no such command"));

@@ -55,6 +55,21 @@ pub async fn send_analytics(
         .map_err(|error| format!("background task failed: {error}"))
 }
 
+/// Whether this is the Microsoft Store build, which the Store updates: the
+/// window then never looks for an update of its own (`install::STORE_BUILD`).
+#[tauri::command]
+pub fn store_build() -> bool {
+    crate::install::STORE_BUILD
+}
+
+/// Whether the Store build finds the GitHub copy installed beside it, so
+/// Home can warn that the two share the learners
+/// (`install::store_beside_github`). Always false outside the Store build.
+#[tauri::command]
+pub fn store_beside_github() -> bool {
+    crate::install::store_beside_github()
+}
+
 /// One of the updater's steps, which run in the window, kept in
 /// latency.jsonl as an `ella_update` event. A step the updater does not name
 /// is dropped rather than written, and its words are kept short.
@@ -150,9 +165,15 @@ pub async fn log_out(state: State<'_, AppState>) -> Result<AppSnapshot, String> 
 /// The learner picker: open this learner and sign them in, with their PIN.
 /// How Ella behaves on this laptop while her window is closed. Whether she
 /// starts with the laptop is read from the operating system, which keeps it.
+/// The Microsoft Store build never starts with the laptop: a packaged app's
+/// registry writes are its own, which Windows does not read at start-up.
 #[tauri::command]
 pub fn desktop_settings(app: AppHandle, settings: State<'_, DesktopSettingsStore>) -> DesktopSettings {
     let mut current = settings.get();
+    if crate::install::STORE_BUILD {
+        current.start_with_laptop = false;
+        return current;
+    }
     match app.autolaunch().is_enabled() {
         Ok(on) => current.start_with_laptop = on,
         Err(error) => eprintln!("[settings] could not tell whether Ella starts with the laptop: {error}"),
@@ -171,7 +192,11 @@ pub fn save_desktop_settings(
 ) -> Result<DesktopSettings, String> {
     // Checked before anything changes, so a bad reminder time leaves the
     // laptop's start-up list alone too.
-    let chosen = chosen.checked().map_err(|error| error.to_string())?;
+    let mut chosen = chosen.checked().map_err(|error| error.to_string())?;
+    if crate::install::STORE_BUILD {
+        chosen.start_with_laptop = false;
+        return settings.save(chosen).map_err(|error| error.to_string());
+    }
     let autolaunch = app.autolaunch();
     if autolaunch.is_enabled().ok() != Some(chosen.start_with_laptop) {
         let changed = if chosen.start_with_laptop { autolaunch.enable() } else { autolaunch.disable() };
