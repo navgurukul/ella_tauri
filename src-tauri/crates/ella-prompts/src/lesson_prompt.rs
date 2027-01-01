@@ -260,8 +260,12 @@ pub fn system_prompt(ask: &LessonAsk) -> String {
          Every reply after that begins with a mark in square brackets, which is never said aloud: \
          {USED_MARK} when their last answer {used}, on their own or after putting it right, and \
          otherwise {NOT_USED_MARK}. An answer that only explains the rule, as in the pattern check \
-         or the ending, is not a use. Decide it first, since it decides whether you praise. Then \
-         the reply has two parts.\n\
+         or the ending, is not a use. Nor is the skill's own word or form when it is there but \
+         wrong: a word in a sense that does not fit what they mean, or a form in the wrong place. \
+         Then the mark is {NOT_USED_MARK}, you do not praise it, and you put it right as the lesson \
+         says. A slip elsewhere in the answer does not decide it, nor a word the phone likely \
+         misheard: read that as they meant it. Decide it first, since it decides whether you \
+         praise. Then the reply has two parts.\n\
          1. React to what they said, in at most twenty words:\n\
          - They used the skill well: start with a two-word praise such as Well done! or Nice one!, \
          never the one you used last. Then quote their words and {praise} Never tell them how many \
@@ -942,6 +946,21 @@ mod tests {
         let fluency = system_prompt(&ask(Strand::Fluency, None));
         assert!(fluency.contains("it is not a mistake to correct"));
         assert!(fluency.contains("did what the skill describes"));
+    }
+
+    /// Ella Mobile #856 (audit F13): a lesson praised a learner three times
+    /// for a word in the wrong sense. The skill's own word or form there but
+    /// wrong is not a use and is put right; a slip elsewhere, or a word the
+    /// phone misheard, does not decide it.
+    #[test]
+    fn the_skills_own_word_there_but_wrong_is_put_right_not_praised() {
+        for strand in [Strand::Grammar, Strand::Vocabulary, Strand::Fluency] {
+            let prompt = system_prompt(&ask(strand, None));
+            assert!(prompt.contains("Nor is the skill's own word or form when it is there but wrong"), "{strand:?}");
+            assert!(prompt.contains("Then the mark is [NOT USED], you do not praise it"), "{strand:?}");
+            assert!(prompt.contains("A slip elsewhere in the answer does not decide it"), "{strand:?}");
+            assert!(prompt.contains("nor a word the phone likely misheard"), "{strand:?}");
+        }
     }
 
     #[test]

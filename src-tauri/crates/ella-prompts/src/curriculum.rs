@@ -135,6 +135,39 @@ pub fn skill_at(key: &str) -> Option<(&'static Level, &'static Step, &'static Sk
     })
 }
 
+/// A skill's "I can …" line as the level page shows it: word for word, but a
+/// level it names by its code goes by its name, as every level on the page
+/// does: "learned at B1 level" is "learned in Speaking Freely", and "all B2
+/// grammar" is "all Almost Fluent grammar" (Ella Mobile's `canDo`).
+pub fn can_do(text: &str) -> String {
+    let mut line = text.to_owned();
+    for level in levels() {
+        line = replace_words(&line, &format!("at {} level", level.code), &format!("in {}", level.name));
+    }
+    for level in levels() {
+        line = replace_words(&line, &level.code, &level.name);
+    }
+    line
+}
+
+/// `text` with every `from` that stands as whole words, not inside another
+/// word ("A2" but not "A2B"), made `to`.
+fn replace_words(text: &str, from: &str, to: &str) -> String {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let mut out = String::with_capacity(text.len());
+    let mut start = 0;
+    while let Some(found) = text[start..].find(from) {
+        let at = start + found;
+        let end = at + from.len();
+        let whole = !word(text[..at].chars().last()) && !word(text[end..].chars().next());
+        out.push_str(&text[start..at]);
+        out.push_str(if whole { to } else { from });
+        start = end;
+    }
+    out.push_str(&text[start..]);
+    out
+}
+
 /// The step after `position`: the next one in its level, or Step 1 of the
 /// level above once the last is done. `None` past the top of the ladder, or
 /// for a level the curriculum does not have.
@@ -196,6 +229,39 @@ mod tests {
             .map(|step| step.skills.len())
             .sum();
         assert_eq!(skills, 117);
+    }
+
+    #[test]
+    fn a_skills_line_names_a_level_by_its_name_never_its_code() {
+        assert_eq!(
+            can_do("I can use the grammar structures learned at B1 level accurately in familiar situations."),
+            "I can use the grammar structures learned in Speaking Freely accurately in familiar situations."
+        );
+        assert_eq!(
+            can_do("I can name colours and say numbers 1–10."),
+            "I can name colours and say numbers 1–10."
+        );
+        assert_eq!(can_do("Better than A2"), "Better than Finding My Voice");
+        // Only a code standing alone.
+        assert_eq!(can_do("Flat A2B and B2s"), "Flat A2B and B2s");
+        // The one line on the ladder that names a level.
+        let (_, _, skill) = skill_at("B1:U5-GRA-01").unwrap();
+        assert_eq!(
+            can_do(&skill.text),
+            "I can use all Almost Fluent grammar structures accurately with very few errors."
+        );
+        let code = |text: &str| {
+            levels()
+                .iter()
+                .any(|level| replace_words(text, &level.code, "") != text)
+        };
+        for level in levels() {
+            for step in &level.steps {
+                for skill in &step.skills {
+                    assert!(!code(&can_do(&skill.text)), "{}:{}", level.code, skill.id);
+                }
+            }
+        }
     }
 
     #[test]

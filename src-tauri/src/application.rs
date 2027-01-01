@@ -5227,7 +5227,7 @@ impl AppService {
                     let passed = behind(index, step.number) || progress::passed(skill, &record);
                     skills.push(LevelSkillView {
                         label: skill.label.clone(),
-                        text: skill.text.clone(),
+                        text: curriculum::can_do(&skill.text),
                         passed,
                         standing: progress::standing(passed, &record, aimed.contains(&key)),
                         towards_passing: if passed {
@@ -6080,7 +6080,12 @@ mod tests {
         let recent = vec!["booking-a-cab".to_string(), "street-food".to_string()];
         let topics = service.bootstrap().unwrap().topics;
         assert_eq!(topics, offered_at(&curriculum::start().level, &recent, Some(8)));
-        assert_eq!(topics.last().map(|topic| topic.id.as_str()), Some("market-bargaining"));
+        // Too young for the market's bargaining (10 and up), it is not
+        // offered at all (Ella Mobile #857); at 14 again, it is.
+        assert!(topics.iter().all(|topic| topic.id != "market-bargaining"));
+        service.save_learner("Asha Rao", Some(14)).unwrap();
+        let topics = service.bootstrap().unwrap().topics;
+        assert!(topics.iter().any(|topic| topic.id == "market-bargaining"));
     }
 
     #[test]
@@ -9820,6 +9825,16 @@ mod curriculum_flow_tests {
         for code in ["\"A0\"", "\"A2\"", "\"B1\"", "\"C1\""] {
             assert!(!json.contains(code), "{code} leaked");
         }
+        // Nor in a skill's "I can …" line, which the page shows under its
+        // name (Ella Mobile #858): the level goes by its name there too.
+        for code in ["A0", "A1", "A2", "B1", "B2", "C1"] {
+            assert!(!json.contains(&format!(" {code} ")), "{code} leaked in a line");
+        }
+        let speaking_freely = &levels[3].steps[4];
+        assert!(speaking_freely
+            .skills
+            .iter()
+            .any(|skill| skill.text == "I can use all Almost Fluent grammar structures accurately with very few errors."));
     }
 
     /// Keeps these skills' progress, as a talk's assessment does.

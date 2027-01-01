@@ -4423,6 +4423,8 @@ button.step-row__face:hover .step-row__chevron svg { stroke: var(--ink); }
 }
 .skill-card.is-done .skill-card__topics { color: #3f7a00; }
 .skill-card__name { margin-top: 10px; font-size: 17px; line-height: 1.1; }
+/* Its "I can …" line, quiet under the name. */
+.skill-card__can { margin-top: 4px; font-size: 12.5px; font-weight: 500; line-height: 1.35; color: var(--ink-72); }
 .skill-card__state { margin-top: 6px; font-size: 12.5px; font-weight: 700; color: rgba(38, 38, 38, 0.66); }
 .skill-card.is-done .skill-card__state { color: #3f7a00; }
 .skill-card.is-shown .skill-card__state { color: var(--lv-deep); }
