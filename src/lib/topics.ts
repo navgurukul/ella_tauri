@@ -22,6 +22,7 @@ interface CatalogueTopic {
   opener: string;
   levels: string[];
   min_age?: number;
+  max_age?: number;
 }
 
 const TOPICS: CatalogueTopic[] = catalogue.topics;
@@ -49,31 +50,31 @@ export function openingFor(topicId: string, name: string): string {
   return `${greeting} ${topic.opener}`;
 }
 
+/** Whether a learner of `age` is offered `topic`: always when their age is
+ * not known. Mirrors `TopicEntry::fits_age`. */
+export function fitsAge(topic: Pick<CatalogueTopic, "min_age" | "max_age">, age?: number | null): boolean {
+  if (age == null) return true;
+  return age >= (topic.min_age ?? 0) && (topic.max_age === undefined || age <= topic.max_age);
+}
+
 /**
  * Every topic for a learner at `level`, in Home's order. Mirrors
- * `topics::offered`: the ones not talked about lately first, in catalogue
- * order turned by one place a day, then the `recent` ones (newest first) from
- * the one talked about longest ago, and last of all any the learner is too
- * young for.
+ * `topics::offered`: only those that fit their age (Ella Mobile #857), the
+ * ones not talked about lately first, in catalogue order turned by one place
+ * a day, then the `recent` ones (newest first) from the one talked about
+ * longest ago.
  */
 export function offeredTopics(level: string, recent: string[], day: number, age?: number | null): Topic[] {
-  const atLevel = TOPICS.filter((topic) => topic.levels.includes(level));
-  const pool = atLevel.length > 0 ? atLevel : TOPICS;
+  const fitting = TOPICS.filter((topic) => fitsAge(topic, age));
+  const atLevel = fitting.filter((topic) => topic.levels.includes(level));
+  const pool = atLevel.length > 0 ? atLevel : fitting;
   const fresh = pool.filter((topic) => !recent.includes(topic.id));
   const turn = fresh.length === 0 ? 0 : ((day % fresh.length) + fresh.length) % fresh.length;
   const stale = [...recent]
     .reverse()
     .map((id) => pool.find((topic) => topic.id === id))
     .filter((topic): topic is CatalogueTopic => topic !== undefined);
-  const ordered = [...fresh.slice(turn), ...fresh.slice(0, turn), ...stale];
-  const sunk =
-    age == null
-      ? ordered
-      : [
-          ...ordered.filter((topic) => (topic.min_age ?? 0) <= age),
-          ...ordered.filter((topic) => (topic.min_age ?? 0) > age),
-        ];
-  return sunk.map(shown);
+  return [...fresh.slice(turn), ...fresh.slice(0, turn), ...stale].map(shown);
 }
 
 /** Days since 1 January 1970 for the local calendar day of `date`, which is

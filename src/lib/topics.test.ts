@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import catalogue from "../../shared/topics.json";
-import { catalogueTopic, dayNumber, offeredTopics, openingFor } from "./topics";
+import { catalogueTopic, dayNumber, fitsAge, offeredTopics, openingFor } from "./topics";
 
 const ids = (level: string, recent: string[], day: number, age?: number | null) =>
   offeredTopics(level, recent, day, age).map((topic) => topic.id);
@@ -56,10 +56,28 @@ describe("the topics", () => {
     expect(after.slice(-2)).toEqual([fresh[3], fresh[0]]);
   });
 
-  it("offer a younger learner the grown-up topics last", () => {
-    const twelve = ids("B1", [], 3, 12);
-    expect(twelve[twelve.length - 1]).toBe("job-interview");
-    expect(ids("B1", [], 3, 14)).toEqual(ids("B1", [], 3));
+  it("offer only the topics that fit the learner's age, as on Ella Mobile (#857)", () => {
+    expect(ids("B1", [], 3, 15)).not.toContain("job-interview");
+    expect(ids("B1", [], 3, 16)).toContain("job-interview");
+    expect(ids("A0", [], 3, 30)).not.toContain("a0-school-bag");
+    expect(ids("A0", [], 3, 18)).toContain("a0-school-bag");
+    expect(ids("B2", [], 3, 15)).not.toContain("b2-work-life");
+    // No age: every topic at the level.
+    expect(ids("B2", [], 3)).toContain("b2-work-life");
+    for (const level of ["A0", "A1", "A2", "B1", "B2", "C1"]) {
+      for (const age of [13, 15, 17, 19, 30]) {
+        expect(ids(level, [], 3, age).length, `${level} at ${age}`).toBeGreaterThanOrEqual(10);
+      }
+    }
+  });
+
+  it("keep a topic's age range as the backend does", () => {
+    expect(fitsAge({ min_age: 16 }, null)).toBe(true);
+    expect(fitsAge({ min_age: 16 }, 15)).toBe(false);
+    expect(fitsAge({ min_age: 16 }, 16)).toBe(true);
+    expect(fitsAge({ max_age: 18 }, 18)).toBe(true);
+    expect(fitsAge({ max_age: 18 }, 19)).toBe(false);
+    expect(fitsAge({}, 25)).toBe(true);
   });
 
   it("turn on the local calendar day", () => {

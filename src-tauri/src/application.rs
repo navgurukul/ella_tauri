@@ -6081,7 +6081,12 @@ mod tests {
         let recent = vec!["booking-a-cab".to_string(), "street-food".to_string()];
         let topics = service.bootstrap().unwrap().topics;
         assert_eq!(topics, offered_at(&curriculum::start().level, &recent, Some(8)));
-        assert_eq!(topics.last().map(|topic| topic.id.as_str()), Some("market-bargaining"));
+        // Too young for the market's bargaining (10 and up), it is not
+        // offered at all (Ella Mobile #857); at 14 again, it is.
+        assert!(topics.iter().all(|topic| topic.id != "market-bargaining"));
+        service.save_learner("Asha Rao", Some(14)).unwrap();
+        let topics = service.bootstrap().unwrap().topics;
+        assert!(topics.iter().any(|topic| topic.id == "market-bargaining"));
     }
 
     #[test]
