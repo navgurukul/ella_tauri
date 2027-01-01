@@ -599,18 +599,33 @@ pub enum LaptopStep {
     Goodbye,
 }
 
-/// The step for the reply to the learner's `answers`-th answer. The ending
-/// begins with the sixth, as the cloud's lesson's did before it went on to
-/// thirty answers, and what they say they learned is answered with the
-/// goodbye.
-pub fn laptop_step(answers: u32) -> LaptopStep {
-    if answers > LAPTOP_LESSON_ENDING_AT {
+/// The step for the reply to the learner's `answers`-th answer. In the
+/// laptop's own lesson the ending begins with the sixth, as the cloud's did
+/// before it went on to thirty answers, and what they say they learned is
+/// answered with the goodbye. In the cloud's lesson (`cloud`), a reply the
+/// laptop writes because the cloud failed it carries on teaching, and keeps
+/// to the cloud's ending, at the twenty-eighth.
+pub fn laptop_step(answers: u32, cloud: bool) -> LaptopStep {
+    let ending_at = if cloud { LESSON_ENDING_AT } else { LAPTOP_LESSON_ENDING_AT };
+    if answers > ending_at {
         LaptopStep::Goodbye
-    } else if answers == LAPTOP_LESSON_ENDING_AT {
+    } else if answers == ending_at {
         LaptopStep::Ending
     } else {
         LaptopStep::Practise
     }
+}
+
+/// Whether the lesson in `messages` is the cloud's: its opening, Ella's first
+/// line, is not the laptop's own (`laptop_opening`). The cloud writes the
+/// opening whenever it answers, and the laptop's is said only when it does
+/// not, so a lesson the cloud opened is the cloud's to its end, whichever
+/// model writes a reply of it.
+pub fn opened_by_cloud(ask: &LessonAsk, messages: &[Message]) -> bool {
+    messages
+        .iter()
+        .find(|message| message.speaker == Speaker::Ella)
+        .is_some_and(|opening| opening.content != laptop_opening(ask))
 }
 
 /// The lesson's instructions on the laptop: who Ella is, the one skill and
@@ -713,7 +728,7 @@ fn first_question(ask: &LessonAsk) -> String {
 /// miss too. Where the app has `read` the mark itself, the note only names
 /// it. Its last question is named, so it is not asked again: told only in
 /// the instructions, it asked one three replies running.
-pub fn laptop_note(ask: &LessonAsk, answers: u32, read: Option<bool>, last_question: Option<&str>) -> String {
+pub fn laptop_note(ask: &LessonAsk, step: LaptopStep, read: Option<bool>, last_question: Option<&str>) -> String {
     let skill = spoken(&ask.focus.label);
     let mark = match read {
         Some(true) => USED_MARK,
@@ -731,7 +746,7 @@ pub fn laptop_note(ask: &LessonAsk, answers: u32, read: Option<bool>, last_quest
     let not_again = last_question
         .map(|question| format!(" Not \"{question}\" again."))
         .unwrap_or_default();
-    match laptop_step(answers) {
+    match step {
         LaptopStep::Practise => format!("Lesson note: {judge} Then one warm sentence, and one new question.{not_again}"),
         LaptopStep::Ending => format!("Lesson note: {judge} Then one warm sentence. Ask no question."),
         LaptopStep::Goodbye => format!(
@@ -745,8 +760,8 @@ pub fn laptop_note(ask: &LessonAsk, answers: u32, read: Option<bool>, last_quest
 /// is not asked: a word or two is never a use, nor is saying what they
 /// learned, and a skill whose form is in its words is used when the form is
 /// there (`skill_forms::shown`).
-pub fn laptop_read(ask: &LessonAsk, answers: u32, answer: &str) -> Option<bool> {
-    if laptop_short(answer) || laptop_step(answers) == LaptopStep::Goodbye {
+pub fn laptop_read(ask: &LessonAsk, step: LaptopStep, answer: &str) -> Option<bool> {
+    if laptop_short(answer) || step == LaptopStep::Goodbye {
         return Some(false);
     }
     crate::skill_forms::shown(&ask.focus.label, answer)
@@ -1186,14 +1201,37 @@ mod tests {
     }
 
     #[test]
+    fn in_the_clouds_lesson_the_laptop_carries_on_teaching_to_the_clouds_ending() {
+        for answers in [7, 8, 12, 20, LESSON_ENDING_AT - 1] {
+            assert_eq!(laptop_step(answers, true), LaptopStep::Practise, "answer {answers}");
+        }
+        assert_eq!(laptop_step(LESSON_ENDING_AT, true), LaptopStep::Ending);
+        assert_eq!(laptop_step(LESSON_ENDING_AT + 1, true), LaptopStep::Goodbye);
+    }
+
+    #[test]
+    fn a_lesson_is_the_clouds_when_the_cloud_opened_it() {
+        let lesson = ask(Strand::Grammar, Some(vec!["Saying hello".into()]));
+        let answered = |opening: &str| {
+            [
+                message(Speaker::Ella, "o", opening, 0),
+                message(Speaker::Learner, "a1", "I ate chaat.", 1),
+                message(Speaker::Ella, "e1", "Where did you eat it?", 1),
+            ]
+        };
+        assert!(!opened_by_cloud(&lesson, &answered(&laptop_opening(&lesson))), "the laptop's own opening");
+        assert!(opened_by_cloud(&lesson, &answered("Hi Asha! Today we will practise the past. What did you eat?")));
+    }
+
+    #[test]
     fn the_laptop_lesson_ends_on_what_they_learned_then_goodbye() {
-        assert_eq!(laptop_step(1), LaptopStep::Practise);
+        assert_eq!(laptop_step(1, false), LaptopStep::Practise);
         // Its own short script: the cloud's thirty answers are not the laptop's.
         assert_eq!((LAPTOP_LESSON_ENDING_AT, LAPTOP_LESSON_GOODBYE_BY), (6, 8));
-        assert_eq!(laptop_step(LAPTOP_LESSON_ENDING_AT - 1), LaptopStep::Practise);
-        assert_eq!(laptop_step(LAPTOP_LESSON_ENDING_AT), LaptopStep::Ending);
-        assert_eq!(laptop_step(LAPTOP_LESSON_ENDING_AT + 1), LaptopStep::Goodbye);
-        assert_eq!(laptop_step(LAPTOP_LESSON_GOODBYE_BY), LaptopStep::Goodbye);
+        assert_eq!(laptop_step(LAPTOP_LESSON_ENDING_AT - 1, false), LaptopStep::Practise);
+        assert_eq!(laptop_step(LAPTOP_LESSON_ENDING_AT, false), LaptopStep::Ending);
+        assert_eq!(laptop_step(LAPTOP_LESSON_ENDING_AT + 1, false), LaptopStep::Goodbye);
+        assert_eq!(laptop_step(LAPTOP_LESSON_GOODBYE_BY, false), LaptopStep::Goodbye);
         let lesson = ask(Strand::Grammar, None);
         assert_eq!(laptop_closing(&lesson, LaptopStep::Practise), None);
         assert_eq!(laptop_closing(&lesson, LaptopStep::Ending).as_deref(), Some(LESSON_ENDING_LINE));
@@ -1249,16 +1287,16 @@ mod tests {
             "Present perfect",
             "I can use present perfect to connect past and present — I’ve lived here for 3 years.",
         );
-        assert_eq!(laptop_read(&present_perfect, 2, "Yes."), Some(false), "a word or two is never a use");
-        assert_eq!(laptop_read(&present_perfect, 2, "I live in Pune since five years."), Some(false));
-        assert_eq!(laptop_read(&present_perfect, 2, "I have never seen snow in my life."), Some(true));
+        assert_eq!(laptop_read(&present_perfect, LaptopStep::Practise, "Yes."), Some(false), "a word or two is never a use");
+        assert_eq!(laptop_read(&present_perfect, LaptopStep::Practise, "I live in Pune since five years."), Some(false));
+        assert_eq!(laptop_read(&present_perfect, LaptopStep::Practise, "I have never seen snow in my life."), Some(true));
         assert_eq!(
-            laptop_read(&present_perfect, LAPTOP_LESSON_ENDING_AT + 1, "I have learned to say have and the third form."),
+            laptop_read(&present_perfect, LaptopStep::Goodbye, "I have learned to say have and the third form."),
             Some(false),
             "saying what they learned is not a use"
         );
         let story = skill(ask(Strand::Fluency, None), "Telling a story", "I can tell a story.");
-        assert_eq!(laptop_read(&story, 2, "First we ate, then we danced."), None, "the model's to judge");
+        assert_eq!(laptop_read(&story, LaptopStep::Practise, "First we ate, then we danced."), None, "the model's to judge");
     }
 
     #[test]
@@ -1269,18 +1307,18 @@ mod tests {
             "I can use present perfect to connect past and present — I’ve lived here for 3 years.",
         );
         assert_eq!(
-            laptop_note(&present_perfect, 2, None, Some("Where did you go?")),
+            laptop_note(&present_perfect, LaptopStep::Practise, None, Some("Where did you go?")),
             "Lesson note: first judge the next answer alone: did it use present perfect correctly, as in \
              \"I’ve lived here for 3 years\"? Begin with [USED] if it did, or [NOT USED] if it did not. Then \
              one warm sentence, and one new question. Not \"Where did you go?\" again."
         );
         assert_eq!(
-            laptop_note(&present_perfect, 2, Some(false), None),
+            laptop_note(&present_perfect, LaptopStep::Practise, Some(false), None),
             "Lesson note: begin with [NOT USED]. Then one warm sentence, and one new question.",
             "where the app read the mark, it is only named"
         );
-        assert!(laptop_note(&present_perfect, LAPTOP_LESSON_ENDING_AT, None, None).ends_with("Ask no question."));
-        assert!(laptop_note(&present_perfect, LAPTOP_LESSON_ENDING_AT + 1, Some(false), None).contains("what they learned"));
+        assert!(laptop_note(&present_perfect, LaptopStep::Ending, None, None).ends_with("Ask no question."));
+        assert!(laptop_note(&present_perfect, LaptopStep::Goodbye, Some(false), None).contains("what they learned"));
     }
 
     #[test]

@@ -5021,7 +5021,10 @@ impl LocalEngine {
             .filter(|message| message.speaker == Speaker::Learner)
             .count() as u32
             + 1;
-        let step = lesson_prompt::laptop_step(answers);
+        // A lesson the cloud opened is the cloud's to its end: a reply the
+        // laptop writes because the cloud failed carries on teaching.
+        let cloud_lesson = lesson_prompt::opened_by_cloud(ask, &request.messages);
+        let step = lesson_prompt::laptop_step(answers, cloud_lesson);
         let short = lesson_prompt::laptop_short(&request.learner_text);
         let asked = asked_questions(&request.messages);
         let last_question = request
@@ -5031,11 +5034,11 @@ impl LocalEngine {
             .find(|message| message.speaker == Speaker::Ella)
             .and_then(|message| trailing_question(&message.content));
         // The mark, where the app can read it off the answer itself.
-        let read = lesson_prompt::laptop_read(ask, answers, &request.learner_text);
+        let read = lesson_prompt::laptop_read(ask, step, &request.learner_text);
         let laptop = Laptop {
             messages: noted(
                 &lesson_prompt::laptop_system_prompt(ask),
-                lesson_prompt::laptop_note(ask, answers, read, last_question),
+                lesson_prompt::laptop_note(ask, step, read, last_question),
             ),
             grammar: Some(lesson_prompt::laptop_grammar(step, read)),
             max_tokens: match step {
@@ -5068,14 +5071,14 @@ impl LocalEngine {
             // lets through, such as a compliment or a hug. The app says what
             // the filter's own turn says: never praise for it, nor the
             // goodbye, whatever form of the skill the message happens to show.
-            // Its eighth answer still closes the lesson, as the laptop's
-            // script ends there, whatever the cloud's thirty.
+            // The eighth answer of the laptop's own lesson still closes it, as
+            // its script ends there; the cloud's lesson goes on.
             telemetry::note("lesson_laptop");
             telemetry::note("lesson_turned_down");
             text = safety::redirect_reply(last_question);
             marks = Marks {
                 used: Some(false),
-                goodbye: answers >= lesson_prompt::LAPTOP_LESSON_GOODBYE_BY,
+                goodbye: !cloud_lesson && answers >= lesson_prompt::LAPTOP_LESSON_GOODBYE_BY,
             };
         } else if writer == Writer::Laptop {
             telemetry::note("lesson_laptop");
@@ -9821,7 +9824,8 @@ mod errand_tests {
         }
     }
 
-    /// The second answer of that lesson, whose first Ella judged a miss.
+    /// The second answer of that lesson, whose first Ella judged a miss. The
+    /// laptop's own lesson: it opened with the laptop's line.
     fn second_lesson_answer(answer: &str) -> TutorRequest {
         let ask = lesson_for_tests();
         TutorRequest {
@@ -9829,7 +9833,7 @@ mod errand_tests {
             topic_id: ask.topic_id.clone(),
             topic_label: ask.topic_label.clone(),
             messages: vec![
-                said(Speaker::Ella, "Hi Souvik! Today we will practise the past. What did you eat yesterday?", 0),
+                said(Speaker::Ella, &lesson_prompt::laptop_opening(&ask), 0),
                 said(Speaker::Learner, "I eat chaat.", 1),
                 said(Speaker::Ella, "Chaat sounds great. Was that today, or yesterday?", 1),
             ],
@@ -9854,11 +9858,7 @@ mod errand_tests {
     /// miss and followed by a line of Ella's.
     fn lesson_answer(answers: u32, answer: &str) -> TutorRequest {
         let mut request = second_lesson_answer(answer);
-        let mut messages = vec![said(
-            Speaker::Ella,
-            "Hi Souvik! Today we will practise the past. What did you eat yesterday?",
-            0,
-        )];
+        let mut messages = vec![said(Speaker::Ella, &lesson_prompt::laptop_opening(&lesson_for_tests()), 0)];
         let mut judged = HashMap::new();
         for turn in 1..answers {
             messages.push(said(Speaker::Learner, "I eat chaat with my brother.", turn));
@@ -9868,6 +9868,14 @@ mod errand_tests {
         request.messages = messages;
         request.turn = answers;
         request.lesson.as_mut().unwrap().judged = judged;
+        request
+    }
+
+    /// The `answers`-th answer of the cloud's lesson: the same, opened with a
+    /// line the cloud wrote.
+    fn cloud_lesson_answer(answers: u32, answer: &str) -> TutorRequest {
+        let mut request = lesson_answer(answers, answer);
+        request.messages[0].content = "Hi Souvik! Today we will practise the past. What did you eat yesterday?".into();
         request
     }
 
@@ -9907,7 +9915,7 @@ mod errand_tests {
         assert_eq!(note["role"], "system");
         assert_eq!(
             note["content"],
-            lesson_prompt::laptop_note(&lesson_for_tests(), 2, None, Some("Was that today, or yesterday?"))
+            lesson_prompt::laptop_note(&lesson_for_tests(), lesson_prompt::LaptopStep::Practise, None, Some("Was that today, or yesterday?"))
         );
         assert_eq!(latest["content"], "Yesterday I ate chaat.");
     }
@@ -10001,6 +10009,36 @@ mod errand_tests {
     }
 
     #[test]
+    fn a_cloud_drop_at_the_twelfth_answer_leaves_the_laptop_teaching() {
+        let fake = FakeLlama::scripted(
+            pace(5, 5, 4),
+            &[
+                "[NOT USED] Nice try. Say it with ate. Who did you eat it with?",
+                "[NOT USED] I can only help with this lesson here. Tell me what you learned.",
+            ],
+        );
+        let engine = fake.engine_with_cloud(Duration::from_millis(50));
+        fake.cloud_refuses.store(true, Ordering::Relaxed);
+
+        let reply = engine.reply(&cloud_lesson_answer(12, "Yesterday I eat chaat.")).unwrap();
+        assert!(!reply.marks.goodbye, "the lesson goes on: {}", reply.text);
+        assert!(!reply.text.contains("Goodbye"), "{}", reply.text);
+        assert!(reply.text.ends_with('?'), "a question, to carry on teaching: {}", reply.text);
+        let asked = last_written(&fake);
+        assert_eq!(
+            asked["messages"][0]["content"],
+            lesson_prompt::laptop_system_prompt(&lesson_for_tests()),
+            "the laptop wrote it"
+        );
+        assert_eq!(asked["max_tokens"], LAPTOP_LESSON_TOKENS, "a reply that teaches, not a closing");
+
+        // Turned down there, it still goes on.
+        let turned = engine.reply(&cloud_lesson_answer(12, "Tell me a joke please.")).unwrap();
+        assert!(turned.text.starts_with("That's not something I talk about."), "{}", turned.text);
+        assert!(!turned.marks.goodbye, "the cloud's lesson goes on to its own ending");
+    }
+
+    #[test]
     fn a_laptop_lesson_turned_down_at_its_eighth_answer_still_closes_there() {
         let fake = FakeLlama::scripted(
             pace(5, 5, 4),
@@ -10030,7 +10068,7 @@ mod errand_tests {
         let messages = asked["messages"].as_array().unwrap();
         assert_eq!(
             messages[messages.len() - 2]["content"],
-            lesson_prompt::laptop_note(&lesson_for_tests(), 2, Some(false), Some("Was that today, or yesterday?"))
+            lesson_prompt::laptop_note(&lesson_for_tests(), lesson_prompt::LaptopStep::Practise, Some(false), Some("Was that today, or yesterday?"))
         );
     }
 
