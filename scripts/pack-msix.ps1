@@ -112,7 +112,9 @@ if (-not $makeappx) {
 }
 if (-not $makeappx) { throw "makeappx.exe not found: install the Windows SDK, or set MAKEAPPX" }
 
-New-Item -ItemType Directory -Force (Split-Path -Parent $Out) | Out-Null
+# -Out Ella.msix has no folder to make: Split-Path gives "" and New-Item refuses it.
+$outDir = Split-Path -Parent $Out
+if ($outDir) { New-Item -ItemType Directory -Force $outDir | Out-Null }
 & $makeappx pack /o /h SHA256 /d $layout /p $Out
 if ($LASTEXITCODE -ne 0) { throw "makeappx failed ($LASTEXITCODE)" }
 Write-Host "Packed $Out ($version, $Name)"
